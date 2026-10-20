@@ -1,0 +1,22 @@
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.moved-aside
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Kotlin shared-core framework (built from the Android repo, not committed)
+Frameworks/*.xcframework
+
+# Archives and exports
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
