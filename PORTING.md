@@ -37,12 +37,12 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [x] Name, birthday and which describes you (`BirthDetailsScreen`)
 - [x] Birth time (`BirthTimeScreen`)
 - [x] Birth place (`BirthPlaceScreen`; place search)
-- [ ] Focus (`CosmicFocusScreen`)
-- [ ] Sky assembly (`CosmicProfileBuildingScreen`)
+- [x] Focus (`CosmicFocusScreen`)
+- [x] Sky assembly (`CosmicProfileBuildingScreen`) and the Big Three (`BigThreeRevealView`)
 - [ ] Sign up (`ui/auth/SignupScreen`)
 - [ ] Premium offer (`ui/premium/PremiumScreen`)
 - [ ] Life rating (`SelfRatingScreen`)
-- [ ] Notifications ask (`NotificationsAskScreen`)
+- [x] Notifications ask (`NotificationsAskScreen`)
 - [ ] Check which of these are still reachable: BigThreeReveal, ChartReveal, TeaserReading, Passion,
       PastLives, History, OrbitaraStoryAndComparison, CinematicLaunch
 - [ ] Login (`ui/auth/LoginScreen`)
@@ -125,7 +125,8 @@ One backend for both apps: nothing iPhone-only on the server.
 - [ ] Interpretations and readables, sign readings, aspect snippets, pre-generated content
 - [ ] Tarot data and readings database, tarot synthesis
 - [ ] Compatibility engines and poetry, report builders (natal, year 2027, compatibility)
-- [ ] Numerology, Vimshottari dasha, local natal chart, Western charts, transits 2027
+- [x] Local natal chart and the Western view (`LocalNatalChart`, `westernView`), 750 charts checked
+- [ ] Numerology, Vimshottari dasha, Western charts, transits 2027
 
 ## Differences from Android
 
@@ -144,6 +145,12 @@ One backend for both apps: nothing iPhone-only on the server.
   profile as `timeZoneId`) and a picked place is confirmed on a small map. Popular cities are the
   same lists.
 - The launch screen is the same deep-space colour as Android's splash (#0A0A12), not white.
+- "Drawing your chart…" shows the reader's actual wheel drawing itself (cast on the phone by the
+  shared LocalNatalChart) where Android shows a decorative astrolabe. Same step lines, badges and
+  pacing. Android asks the backend for the chart first; the iPhone will too once Firebase and the
+  backend are wired, with the same on-phone cast as the fallback.
+- The Big Three pages swipe natively; the Sun is engraved line work rather than a glowing disc.
+- The notifications step is only shown while iOS has not asked yet (iOS shows its prompt once).
 
 The design here leads: the user will change Android to follow these.
 

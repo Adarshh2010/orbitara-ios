@@ -50,6 +50,12 @@ struct OnboardingFlow: View {
                     BirthTimeView(profile: $draft, onNext: next)
                 case .birthPlace:
                     BirthPlaceView(profile: $draft, onNext: next)
+                case .focus:
+                    FocusView(profile: $draft, onNext: next)
+                case .skyAssembly:
+                    ChartBuildingView(profile: draft, onNext: next)
+                case .notifications:
+                    NotificationsAskView(onDone: finish)
                 default:
                     PendingStep(step: step, onNext: next)
                 }
