@@ -54,6 +54,8 @@ struct OnboardingFlow: View {
                     FocusView(profile: $draft, onNext: next)
                 case .skyAssembly:
                     ChartBuildingView(profile: draft, onNext: next)
+                case .lifeRating:
+                    LifeRatingView(profile: $draft, onNext: afterLifeRating)
                 case .notifications:
                     NotificationsAskView(onDone: finish)
                 default:
@@ -119,6 +121,18 @@ struct OnboardingFlow: View {
             aboutStage -= 1
         } else if let previous = Step(rawValue: step.rawValue - 1) {
             step = previous
+        }
+    }
+
+    /// The notifications step only while iOS has not asked yet; otherwise onboarding ends here.
+    private func afterLifeRating() {
+        Task {
+            if await NotificationsAskView.needed() {
+                forward = true
+                step = .notifications
+            } else {
+                finish()
+            }
         }
     }
 

@@ -41,7 +41,7 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [x] Sky assembly (`CosmicProfileBuildingScreen`) and the Big Three (`BigThreeRevealView`)
 - [ ] Sign up (`ui/auth/SignupScreen`)
 - [ ] Premium offer (`ui/premium/PremiumScreen`)
-- [ ] Life rating (`SelfRatingScreen`)
+- [x] Life rating (`SelfRatingScreen`)
 - [x] Notifications ask (`NotificationsAskScreen`)
 - [ ] Check which of these are still reachable: BigThreeReveal, ChartReveal, TeaserReading, Passion,
       PastLives, History, OrbitaraStoryAndComparison, CinematicLaunch
@@ -151,6 +151,8 @@ One backend for both apps: nothing iPhone-only on the server.
   backend are wired, with the same on-phone cast as the fallback.
 - The Big Three pages swipe natively; the Sun is engraved line work rather than a glowing disc.
 - The notifications step is only shown while iOS has not asked yet (iOS shows its prompt once).
+- Life rating uses a tick ruler with a haptic at each whole number in place of the magnetic
+  ruler; same eleven rungs, word for word.
 
 The design here leads: the user will change Android to follow these.
 
