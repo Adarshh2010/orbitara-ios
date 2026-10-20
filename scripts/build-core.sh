@@ -26,6 +26,13 @@ if [ -z "${JAVA_HOME:-}" ]; then
   done
 fi
 
+# Kotlin/Native links with Xcode's tools. Use Xcode even when xcode-select still points at the
+# standalone Command Line Tools.
+if [ -z "${DEVELOPER_DIR:-}" ] && [[ "$(xcode-select -p 2>/dev/null)" != *Xcode*.app* ]] \
+  && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+
 "$ANDROID_DIR/gradlew" -p "$ANDROID_DIR/shared" "$TASK" --console=plain
 
 mkdir -p "$IOS_DIR/Frameworks"
