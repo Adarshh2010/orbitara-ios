@@ -19,6 +19,12 @@ struct OnboardingFlow: View {
     @State private var aboutStage: Int
 
     init() {
+        if let preview = DebugLaunch.onboardingStep {
+            _step = State(initialValue: preview)
+            _draft = State(initialValue: DebugLaunch.sampleProfile(upTo: preview))
+            _aboutStage = State(initialValue: DebugLaunch.aboutStage)
+            return
+        }
         // Any progress from a previous, abandoned run. A resumed draft never lands past the chart:
         // that is the right place to pick the story back up.
         let saved = OnboardingDraft.load()
@@ -40,6 +46,10 @@ struct OnboardingFlow: View {
                     WelcomeView(onNext: next, onLogin: {})
                 case .birthday:
                     BirthDetailsView(profile: $draft, stage: $aboutStage, onNext: next)
+                case .birthTime:
+                    BirthTimeView(profile: $draft, onNext: next)
+                case .birthPlace:
+                    BirthPlaceView(profile: $draft, onNext: next)
                 default:
                     PendingStep(step: step, onNext: next)
                 }
@@ -112,7 +122,7 @@ struct OnboardingFlow: View {
     }
 
     private func save() {
-        guard step.rawValue >= 1 else { return }
+        guard step.rawValue >= 1, DebugLaunch.onboardingStep == nil else { return }
         OnboardingDraft(step: step, profile: draft, aboutStage: aboutStage).save()
     }
 }

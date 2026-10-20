@@ -6,6 +6,7 @@ import SwiftUI
 
 /// The page layout for one question.
 struct OnboardingQuestion<Content: View, Button: View>: View {
+    var eyebrow: String?
     let headline: String
     var sub: String?
     @ViewBuilder var content: Content
@@ -13,12 +14,16 @@ struct OnboardingQuestion<Content: View, Button: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let eyebrow {
+                Eyebrow(eyebrow)
+                    .padding(.top, 66)
+            }
             Text(headline)
                 .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 43, tracking: -0.4))
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-                .padding(.top, 84)
+                .padding(.top, eyebrow == nil ? 84 : 10)
             if let sub {
                 Text(sub)
                     .textStyle(.todayBody.size(15, lineHeight: 22))

@@ -54,6 +54,7 @@ final class Appearance {
     }
 
     private static func resolve(defaults: UserDefaults, now: Date) -> Bool {
+        if let forced = DebugLaunch.dark { return forced }
         let until = defaults.double(forKey: overrideUntilKey)
         if until > now.timeIntervalSince1970 {
             return defaults.bool(forKey: overrideDarkKey)

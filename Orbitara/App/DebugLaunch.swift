@@ -1,0 +1,44 @@
+import Foundation
+
+/// Launch switches for checking screens in the Simulator, debug builds only. Passed as launch
+/// arguments, e.g. `xcrun simctl launch <device> com.orbitara.astrology -orbitaraStep birthTime
+/// -orbitaraDark YES`. Arguments are never stored, so they leave the app's own data untouched.
+enum DebugLaunch {
+    #if DEBUG
+    /// The onboarding step to open on, with a sample reader filled in up to that step.
+    static var onboardingStep: OnboardingFlow.Step? {
+        guard let name = UserDefaults.standard.string(forKey: "orbitaraStep") else { return nil }
+        return OnboardingFlow.Step.allCases.first { String(describing: $0) == name }
+    }
+
+    /// Which "About you" question to open on (0 name, 1 birthday, 2 which describes you).
+    static var aboutStage: Int { UserDefaults.standard.integer(forKey: "orbitaraAboutStage") }
+
+    /// Forces night (YES) or day (NO) regardless of the clock.
+    static var dark: Bool? {
+        UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
+    }
+
+    static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile {
+        var p = UserProfile()
+        p.name = "Asha"
+        p.birthDay = 14
+        p.birthMonth = 1
+        p.birthYear = "1999"
+        p.gender = "Female"
+        if step > .birthTime { p.birthTime = "06:40" }
+        if step > .birthPlace {
+            p.birthPlace = "Mumbai, Maharashtra, India"
+            p.latitude = 19.076
+            p.longitude = 72.8777
+            p.timeZoneId = "Asia/Kolkata"
+        }
+        return p
+    }
+    #else
+    static var onboardingStep: OnboardingFlow.Step? { nil }
+    static var aboutStage: Int { 0 }
+    static var dark: Bool? { nil }
+    static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }
+    #endif
+}

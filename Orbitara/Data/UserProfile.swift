@@ -16,6 +16,8 @@ struct UserProfile: Codable, Equatable {
     var coreFocus = ""
     var latitude: Double?
     var longitude: Double?
+    /// The birth place's time zone, from the place search. Android looks it up when casting.
+    var timeZoneId: String?
     var avatarId = ""
     var lifeScore = -1
 }

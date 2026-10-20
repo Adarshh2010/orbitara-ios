@@ -35,8 +35,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 - [x] Welcome: live sky wheel, "Astrology that shows its work.", slide to begin, day/night switch
 - [x] Name, birthday and which describes you (`BirthDetailsScreen`)
-- [ ] Birth time (`BirthTimeScreen`)
-- [ ] Birth place (`BirthPlaceScreen`; place search)
+- [x] Birth time (`BirthTimeScreen`)
+- [x] Birth place (`BirthPlaceScreen`; place search)
 - [ ] Focus (`CosmicFocusScreen`)
 - [ ] Sky assembly (`CosmicProfileBuildingScreen`)
 - [ ] Sign up (`ui/auth/SignupScreen`)
@@ -50,7 +50,11 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 ## Home (`ui/home/`)
 
 - [ ] Today page (`TodayHomeScreen`, `HomeScreen`) with header, backdrop, day/night toggle
-- [ ] Horoscope card, Moon phase, Moon in the real world, daily question card
+- [ ] Horoscope card, Moon phase, Moon in the real world, daily question card. The daily horoscope
+      is 12 a day, one per sign, generated once and cached on the backend
+      (`backend/functions/dailyHoroscope.js`, Firestore `dailyHoroscopes`). The iPhone fetches the
+      same one from `GET /horoscope/daily` as Android (`BackendApiClient`), never generates per
+      reader, and falls back to `PreGeneratedContent.dailyHoroscopeForSign` offline.
 - [ ] On record, Moon history sheet, offer sheet and rotation, add-widget link
 - [ ] Insight banner, mystery blessing card, announcement card
 
@@ -96,6 +100,17 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Data and services (Swift side)
 
+One backend for both apps: nothing iPhone-only on the server.
+
+- Firebase: the same project (`astrocat-22bb8`), with the iPhone added as a second app. Same users,
+  Firestore, cached daily horoscopes, App Check.
+- Backend: the same functions and URL as Android's `BACKEND_URL`, called with the same Firebase ID
+  token and App Check token. The URL and keys go in an uncommitted `Config/Secrets.xcconfig`, as
+  Android keeps them in `local.properties`.
+- RevenueCat: the same project, with App Store products added beside the Play ones under the same
+  entitlements (`pro`, `natal_chart`). Log in with the Firebase UID exactly as `BillingManager`
+  does, so a purchase on either phone unlocks both once signed in.
+
 - [ ] Profile storage (`UserManager`), onboarding draft
 - [ ] Backend client (`BackendApiClient`): Firebase ID token and App Check
 - [ ] Sign in with Apple and Google (`AuthManager`), cloud backup (`CloudBackupManager`)
@@ -121,6 +136,16 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
   until the wheel has been moved (or a saved draft brings the date back), then the same read-back
   card confirms it.
 - Day/night follows the same clock (parchment 7:00 to 18:59) and the same switch override.
+- Every question page uses the same layout (OnboardingQuestion: optional gold label, 38pt serif
+  question, one line under it); Android's older time and place pages use a smaller title.
+- Birth time is chosen on the native time wheel instead of the drawn astrolabe dial; "I don't know
+  my exact birth time" is a choice row and keeps the noon note.
+- Birth place is searched with Apple Maps (no key; returns coordinates and time zone, stored on the
+  profile as `timeZoneId`) and a picked place is confirmed on a small map. Popular cities are the
+  same lists.
+- The launch screen is the same deep-space colour as Android's splash (#0A0A12), not white.
+
+The design here leads: the user will change Android to follow these.
 
 ## Needs the account owner
 
