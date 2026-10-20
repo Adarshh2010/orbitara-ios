@@ -4,22 +4,42 @@ import SwiftUI
 /// then sign-up, the offer, the life rating and the notifications ask. Steps not yet ported show
 /// a stand-in that moves on (see PORTING.md).
 struct OnboardingFlow: View {
-    enum Step: Int, CaseIterable {
+    enum Step: Int, CaseIterable, Codable {
         case welcome, birthday, birthTime, birthPlace, focus, skyAssembly, signup, offer, lifeRating, notifications
+
+        /// The four questions between welcome and the chart show the back button and progress.
+        var showsProgress: Bool { (1 ... 4).contains(rawValue) }
     }
 
     @Environment(ProfileStore.self) private var profiles
-    @State private var step: Step = .welcome
+    @State private var step: Step
     @State private var forward = true
-    @State private var draft = UserProfile()
+    @State private var draft: UserProfile
+    /// Which question the "About you" step is on: 0 name, 1 birthday, 2 which describes you.
+    @State private var aboutStage: Int
+
+    init() {
+        // Any progress from a previous, abandoned run. A resumed draft never lands past the chart:
+        // that is the right place to pick the story back up.
+        let saved = OnboardingDraft.load()
+        _step = State(initialValue: min(saved?.step ?? .welcome, .skyAssembly))
+        _draft = State(initialValue: saved?.profile ?? UserProfile())
+        _aboutStage = State(initialValue: saved?.aboutStage ?? 0)
+    }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Color.canvas.ignoresSafeArea()
+            if step != .welcome {
+                OnboardingSky(signName: sunSignName, showPlate: step != .notifications)
+            }
+
             Group {
                 switch step {
                 case .welcome:
                     WelcomeView(onNext: next, onLogin: {})
+                case .birthday:
+                    BirthDetailsView(profile: $draft, stage: $aboutStage, onNext: next)
                 default:
                     PendingStep(step: step, onNext: next)
                 }
@@ -29,8 +49,42 @@ struct OnboardingFlow: View {
                 insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
                 removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
             ))
+
+            if step.showsProgress {
+                header
+                    .transition(.opacity)
+            }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: step)
+        .onChange(of: draft) { save() }
+        .onChange(of: step) { save() }
+        .onChange(of: aboutStage) { save() }
+    }
+
+    /// Back, and the arc of progress. The arc opens already a fifth full: the welcome step counts,
+    /// and a journey that has visibly begun is far more often finished.
+    private var header: some View {
+        HStack {
+            Button(action: back) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.inkSecondary)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Back")
+            Spacer()
+            OrbitalProgress(step: min(max(step.rawValue, 1), 5), steps: 6)
+                .frame(width: 180)
+            Spacer()
+            Color.clear.frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+    }
+
+    private var sunSignName: String? {
+        guard (1 ... 12).contains(draft.birthMonth), (1 ... 31).contains(draft.birthDay) else { return nil }
+        return SunSign.name(month: draft.birthMonth, day: draft.birthDay)
     }
 
     private func next() {
@@ -38,9 +92,57 @@ struct OnboardingFlow: View {
         if let following = Step(rawValue: step.rawValue + 1) {
             step = following
         } else {
-            profiles.save(draft)
+            finish()
         }
     }
+
+    /// One question back inside "About you" first, then one step.
+    private func back() {
+        forward = false
+        if step == .birthday, aboutStage > 0 {
+            aboutStage -= 1
+        } else if let previous = Step(rawValue: step.rawValue - 1) {
+            step = previous
+        }
+    }
+
+    private func finish() {
+        profiles.save(draft)
+        OnboardingDraft.clear()
+    }
+
+    private func save() {
+        guard step.rawValue >= 1 else { return }
+        OnboardingDraft(step: step, profile: draft, aboutStage: aboutStage).save()
+    }
+}
+
+/// Progress through onboarding, kept so a reader who leaves can pick up where they were
+/// (Android: UserManager.OnboardingDraft).
+struct OnboardingDraft: Codable {
+    var step: OnboardingFlow.Step
+    var profile: UserProfile
+    var aboutStage: Int
+
+    private static let key = "orbitara.onboardingDraft"
+
+    static func load() -> OnboardingDraft? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(OnboardingDraft.self, from: $0) }
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
+
+extension OnboardingFlow.Step: Comparable {
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
 
 /// Stand-in for an onboarding step that has not been ported yet.
@@ -49,16 +151,14 @@ private struct PendingStep: View {
     let onNext: () -> Void
 
     var body: some View {
-        ZStack {
-            OnboardingSky(signName: nil, showPlate: true)
-            VStack(spacing: 18) {
-                Eyebrow("Coming to iPhone")
-                Text(String(describing: step).capitalized)
-                    .textStyle(.heroHeadline)
-                    .foregroundStyle(.ink)
-                PrimaryPill("Continue", action: onNext)
-            }
+        VStack(spacing: 18) {
+            Eyebrow("Coming to iPhone")
+            Text(String(describing: step).capitalized)
+                .textStyle(.heroHeadline)
+                .foregroundStyle(.ink)
+            PrimaryPill("Continue", action: onNext)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -23,18 +23,18 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 - [x] Xcode project, fonts, logo, app icon, colour tokens (light and dark)
 - [x] Shared Kotlin core linked (`OrbitaraCore`): planetary engine, Moon, kundali layout, chart types
-- [ ] Full palette from `theme/Color.kt` (both palettes) and the app's own day/night switch
-- [ ] Type scale from `theme/Type.kt`
-- [ ] Today primitives from `ui/home/today/TodayDesign.kt` (card, eyebrow, hairline, pills)
+- [x] Full palette from `theme/Color.kt` (both palettes) and the app's own day/night switch
+- [x] Type scale from `theme/Type.kt`
+- [x] Today primitives from `ui/home/today/TodayDesign.kt` (card, eyebrow, hairline, pills); skeleton lines still to do
 - [ ] Motion from `theme/Motion.kt`, press feedback from `theme/PressIndication.kt`
-- [ ] Engraved sky (`ui/components/sky/`): star field, constellation lines, engravings, rotation
-- [ ] Root flow from `Navigation.kt`: onboarding until a profile exists, then the main app
-- [ ] Tab bar from `ui/main/` (Home, Ask, Journal, Explore, Profile)
+- [x] Engraved sky (`ui/components/sky/`): star field, constellation lines, engravings, rotation
+- [x] Root flow from `Navigation.kt`: onboarding until a profile exists, then the main app
+- [x] Tab bar from `ui/main/` (Home, Ask, Journal, Explore, Profile)
 
 ## Onboarding (`ui/onboarding/`, in order)
 
-- [ ] Welcome: live sky wheel, "Astrology that shows its work.", slide to begin, day/night switch
-- [ ] Birthday (`BirthDetailsScreen`)
+- [x] Welcome: live sky wheel, "Astrology that shows its work.", slide to begin, day/night switch
+- [x] Name, birthday and which describes you (`BirthDetailsScreen`)
 - [ ] Birth time (`BirthTimeScreen`)
 - [ ] Birth place (`BirthPlaceScreen`; place search)
 - [ ] Focus (`CosmicFocusScreen`)
@@ -116,6 +116,11 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 - Text uses the same variable fonts and axis values; italic Cormorant is slanted the same way
   Android fakes it, until a real italic file is bundled.
+- The tab bar is the native iOS one (floating on iOS 26) in gold, not Android's drawn pill.
+- The birthday is chosen on the native date wheel instead of three dropdowns; Continue stays off
+  until the wheel has been moved (or a saved draft brings the date back), then the same read-back
+  card confirms it.
+- Day/night follows the same clock (parchment 7:00 to 18:59) and the same switch override.
 
 ## Needs the account owner
 
