@@ -27,7 +27,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [x] Type scale from `theme/Type.kt`
 - [x] Today primitives from `ui/home/today/TodayDesign.kt` (card, eyebrow, hairline, pills); skeleton lines still to do
 - [ ] Motion from `theme/Motion.kt`, press feedback from `theme/PressIndication.kt`
-- [x] Engraved sky (`ui/components/sky/`): star field, constellation lines, engravings, rotation
+- [x] Engraved sky (`ui/components/sky/`): star field, constellation lines, engravings, and
+      SkyRotation (own sign on an account's first open, then a fresh plate each launch)
 - [x] Root flow from `Navigation.kt`: onboarding until a profile exists, then the main app
 - [x] Tab bar from `ui/main/` (Home, Ask, Journal, Explore, Profile)
 
@@ -56,7 +57,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [x] Horoscope card: headline, paragraphs, Lean into / Let go of, today at a glance, why, one
       thing to do, mood, colour, number (info sheets, driver sheet, practice line, share: to do)
 - [x] Moon card (MoonPhase.kt) and Moon in the real world; rise and set for the birth place
-- [ ] Daily question card; Moon history sheet ("Last 7 nights"). The daily horoscope
+- [x] Daily question card ("Ask the astrologer"), from the shared question bank
+- [ ] Moon history sheet ("Last 7 nights"). The daily horoscope
       is 12 a day, one per sign, generated once and cached on the backend
       (`backend/functions/dailyHoroscope.js`, Firestore `dailyHoroscopes`). The iPhone fetches the
       same one from `GET /horoscope/daily` as Android (`BackendApiClient`), never generates per
@@ -128,6 +130,7 @@ One backend for both apps: nothing iPhone-only on the server.
 
 ## Shared core, still to move (`shared/` in the Android repo)
 
+- [x] Ask question bank and the day's recommended questions (70,272 cases checked)
 - [ ] Interpretations and readables, sign readings, aspect snippets, pre-generated content
 - [ ] Tarot data and readings database, tarot synthesis
 - [ ] Compatibility engines and poetry, report builders (natal, year 2027, compatibility)

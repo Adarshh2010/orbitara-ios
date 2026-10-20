@@ -16,12 +16,16 @@ struct HomeView: View {
 
     private var sign: String { SunSign.name(month: profile.birthMonth, day: profile.birthDay) }
 
+    /// The reader's own sign on this account's first open here, then a different engraving each
+    /// launch, as Android's SkyRotation decides it.
+    private var topPlate: SkyPlate { SkyRotation.today(sign: SkyPlate.forSign(sign)) }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.canvas.ignoresSafeArea()
-                EngravedSky(plate: SkyPlate.forSign(sign), placement: .headerEnd, intensity: 0.85)
-                LowerSky(plate: Self.footPlate(for: .now))
+                EngravedSky(plate: topPlate, placement: .headerEnd, intensity: 0.85)
+                LowerSky(plate: SkyRotation.forSlot("today_foot", pool: SkyRotation.companions))
 
                 ScrollViewReader { proxy in
                 ScrollView {
@@ -34,6 +38,9 @@ struct HomeView: View {
                             SectionBreak()
                             moonSection
                                 .id("moon")
+                            SectionBreak()
+                            QuestionCardView(profile: profile)
+                                .id("questions")
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
@@ -140,13 +147,6 @@ struct HomeView: View {
                 _ = await DailyHoroscopeService.fetch(sign: sign, date: key)
             }
         }
-    }
-
-    /// A quieter companion constellation at the foot of Today, changing day by day.
-    private static func footPlate(for date: Date) -> SkyPlate {
-        let companions: [SkyPlate] = [.pegasus, .cygnus, .argo, .cassiopeia, .draco, .orion]
-        let day = Calendar.current.ordinality(of: .day, in: .year, for: date) ?? 0
-        return companions[day % companions.count]
     }
 }
 

@@ -8,10 +8,23 @@ final class AppRouter {
     var tab: MainTabView.Destination = .home
     /// Set by "Ask about…" buttons; Ask takes it and clears it.
     var askPrefill: String?
+    /// True when Ask should send [askPrefill] straight away ("Ask this"), not just fill the box.
+    var askSendNow = false
+    /// The Ask topic tab to open on, when the question came from a topic.
+    var askTopic: String?
 
     func ask(_ question: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { askPrefill = String(trimmed.prefix(300)) }
+        askSendNow = false
+        tab = .ask
+    }
+
+    /// Opens Ask on [topic] and sends [question] at once (Android: autoSubmitQuestion).
+    func send(_ question: String, topic: String?) {
+        askPrefill = String(question.prefix(300))
+        askSendNow = true
+        askTopic = topic
         tab = .ask
     }
 }
