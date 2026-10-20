@@ -1,0 +1,36 @@
+import Foundation
+
+/// The reader, as the Android app stores them (data/UserProfile.kt).
+///
+/// Birth year and time are strings because that is how onboarding collects them: the time can be
+/// "unknown", and both travel to the backend as typed.
+struct UserProfile: Codable, Equatable {
+    var name = ""
+    var birthDay = 0
+    var birthMonth = 0
+    var birthYear = ""
+    var birthTime = ""
+    var birthPlace = ""
+    var gender = ""
+    var professionalStatus = ""
+    var coreFocus = ""
+    var latitude: Double?
+    var longitude: Double?
+    var avatarId = ""
+    var lifeScore = -1
+}
+
+/// Trimmed, with runs of spaces collapsed (Android: normalizeDisplayName).
+func normalizeDisplayName(_ raw: String) -> String {
+    raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}
+
+/// Up to two initials, or "?" (Android: initialsFor).
+func initials(for name: String) -> String {
+    let letters = normalizeDisplayName(name)
+        .split(separator: " ")
+        .prefix(2)
+        .compactMap { $0.first?.uppercased() }
+        .joined()
+    return letters.isEmpty ? "?" : letters
+}
