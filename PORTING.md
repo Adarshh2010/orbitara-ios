@@ -1,7 +1,11 @@
 # Porting the Android app to iPhone
 
-The iPhone app is the Android app, screen for screen: same flow, same words, same design. This
-file is the checklist. Tick a box only when the screen builds, runs in the Simulator, and has been
+The iPhone app is the Android app, screen for screen: same flow, same words, same Orbitara look
+(fonts, colour tokens, engravings, the design rules). It behaves like a native iPhone app, though:
+NavigationStack with swipe-back, native sheets, Apple's date and time wheels, a native tab bar,
+native alerts and haptics. Android-only chrome is not copied. Where the iPhone version
+deliberately differs, note it under "Differences from Android" so the later Android redesign can
+follow. This file is the checklist. Tick a box only when the screen builds, runs in the Simulator, and has been
 compared side by side with Android (the Android `design_renders/` images where they exist, else
 the Compose source).
 
@@ -107,6 +111,11 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [ ] Tarot data and readings database, tarot synthesis
 - [ ] Compatibility engines and poetry, report builders (natal, year 2027, compatibility)
 - [ ] Numerology, Vimshottari dasha, local natal chart, Western charts, transits 2027
+
+## Differences from Android
+
+- Text uses the same variable fonts and axis values; italic Cormorant is slanted the same way
+  Android fakes it, until a real italic file is bundled.
 
 ## Needs the account owner
 
