@@ -6,9 +6,14 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		0B1A00000000000000000013 /* OrbitaraCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000012 /* OrbitaraCore.xcframework */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		0B1A00000000000000000001 /* Orbitara.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Orbitara.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B1A00000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0B1A00000000000000000012 /* OrbitaraCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = OrbitaraCore.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -24,6 +29,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0B1A00000000000000000013 /* OrbitaraCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -35,8 +41,17 @@
 			children = (
 				0B1A00000000000000000002 /* Orbitara */,
 				0B1A00000000000000000011 /* Config */,
+				0B1A00000000000000000014 /* Frameworks */,
 				0B1A00000000000000000005 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		0B1A00000000000000000014 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				0B1A00000000000000000012 /* OrbitaraCore.xcframework */,
+			);
+			path = Frameworks;
 			sourceTree = "<group>";
 		};
 		0B1A00000000000000000005 /* Products */ = {
@@ -263,6 +278,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Orbitara;
@@ -300,6 +316,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Orbitara;

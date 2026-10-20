@@ -1,8 +1,11 @@
+import OrbitaraCore
 import SwiftUI
 
-/// Stand-in until the Today page is ported. A first run on the Simulator shows the
-/// brand fonts, colour tokens and the real logo loading correctly.
+/// Stand-in until the Today page is ported: the brand type and tokens, and tonight's Moon from
+/// the shared Kotlin engine, the same code the Android app runs.
 struct RootView: View {
+    @State private var moon: LocalMoonSky?
+
     var body: some View {
         ZStack {
             Color.canvas.ignoresSafeArea()
@@ -12,20 +15,42 @@ struct RootView: View {
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 88)
+                    .frame(width: 64)
                     .foregroundStyle(.ink)
                     .accessibilityHidden(true)
 
-                Text("Orbitara")
-                    .font(OrbitaraFont.serif(46))
-                    .foregroundStyle(.ink)
+                Eyebrow("Tonight's Moon")
 
-                Hairline()
-                    .frame(width: 120)
+                if let moon {
+                    Text(moon.phaseName)
+                        .font(OrbitaraFont.serif(44))
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(.center)
 
-                Eyebrow("For iPhone")
+                    Hairline()
+                        .frame(width: 120)
+
+                    VStack(spacing: 6) {
+                        Text("Moon in \(moon.moonSignWestern)")
+                        Text("\(moon.illuminatedPercent)% lit")
+                    }
+                    .font(OrbitaraFont.sans(16))
+                    .foregroundStyle(.inkSecondary)
+                }
             }
             .padding(.horizontal, 24)
+        }
+        .task {
+            // Phase, sign and the lit fraction are the same everywhere on Earth at one instant,
+            // so no location is needed for these. Rise, set and the tilt of the lit edge do
+            // depend on place, and stay unshown until the app asks for location.
+            moon = Sky.shared.moon(
+                latitude: 0,
+                longitude: 0,
+                zoneId: TimeZone.current.identifier,
+                epochMs: Int64(Date().timeIntervalSince1970 * 1000),
+                placeLabel: ""
+            )
         }
     }
 }

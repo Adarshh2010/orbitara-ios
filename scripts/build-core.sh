@@ -1,0 +1,34 @@
+#!/bin/bash
+# Builds the shared Kotlin core (chart engine, Moon, chart types) from the Android repo and puts
+# OrbitaraCore.xcframework in Frameworks/. Run it after cloning, and after any change to shared/.
+#
+#   scripts/build-core.sh            debug build, faster
+#   scripts/build-core.sh release    optimised, for TestFlight and the App Store
+#
+# The Android repo is expected beside this one, at ../Astrology 2. Set ORBITARA_ANDROID_DIR to
+# use another checkout.
+set -euo pipefail
+
+IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ANDROID_DIR="${ORBITARA_ANDROID_DIR:-$IOS_DIR/../Astrology 2}"
+CONFIG="${1:-debug}"
+case "$CONFIG" in
+  debug) TASK=assembleOrbitaraCoreDebugXCFramework ;;
+  release) TASK=assembleOrbitaraCoreReleaseXCFramework ;;
+  *) echo "usage: $0 [debug|release]" >&2; exit 2 ;;
+esac
+
+if [ -z "${JAVA_HOME:-}" ]; then
+  for candidate in \
+    /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do
+    if [ -d "$candidate" ]; then export JAVA_HOME="$candidate"; break; fi
+  done
+fi
+
+"$ANDROID_DIR/gradlew" -p "$ANDROID_DIR/shared" "$TASK" --console=plain
+
+mkdir -p "$IOS_DIR/Frameworks"
+rm -rf "$IOS_DIR/Frameworks/OrbitaraCore.xcframework"
+cp -R "$ANDROID_DIR/shared/build/XCFrameworks/$CONFIG/OrbitaraCore.xcframework" "$IOS_DIR/Frameworks/"
+echo "Frameworks/OrbitaraCore.xcframework ($CONFIG) is ready."
