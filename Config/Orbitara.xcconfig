@@ -1,0 +1,4 @@
+// Build settings shared by every configuration. Values that must not be committed live in
+// Secrets.xcconfig (see Secrets.example.xcconfig).
+BACKEND_URL = 
+#include? "Secrets.xcconfig"

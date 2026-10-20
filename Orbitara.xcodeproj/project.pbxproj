@@ -14,6 +14,7 @@
 		0B1A00000000000000000001 /* Orbitara.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Orbitara.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B1A00000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0B1A00000000000000000012 /* OrbitaraCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = OrbitaraCore.xcframework; sourceTree = "<group>"; };
+		0B1A00000000000000000015 /* Orbitara.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Orbitara.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -66,6 +67,7 @@
 			isa = PBXGroup;
 			children = (
 				0B1A00000000000000000010 /* Info.plist */,
+				0B1A00000000000000000015 /* Orbitara.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -271,6 +273,7 @@
 		};
 		0B1A0000000000000000000E /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0B1A00000000000000000015 /* Orbitara.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -308,6 +311,7 @@
 		};
 		0B1A0000000000000000000F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0B1A00000000000000000015 /* Orbitara.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;

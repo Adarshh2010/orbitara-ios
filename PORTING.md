@@ -49,8 +49,13 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Home (`ui/home/`)
 
-- [ ] Today page (`TodayHomeScreen`, `HomeScreen`) with header, backdrop, day/night toggle
-- [ ] Horoscope card, Moon phase, Moon in the real world, daily question card. The daily horoscope
+- [x] Today page (`TodayHomeScreen`; `HomeScreen.kt` is the unused legacy one): header with greeting,
+      date and day/night switch, sign plate backdrop, pull to refresh
+- [ ] Today: streak mark, Sun/Rising read-for switch, compact bar on scroll, share moment,
+      tense-sky line, Your person, add-widget link, On record
+- [x] Horoscope card: headline, paragraphs, Lean into / Let go of, today at a glance, why, one
+      thing to do, mood, colour, number (info sheets, driver sheet, practice line, share: to do)
+- [ ] Moon card (MoonPhase.kt), Moon in the real world, daily question card. The daily horoscope
       is 12 a day, one per sign, generated once and cached on the backend
       (`backend/functions/dailyHoroscope.js`, Firestore `dailyHoroscopes`). The iPhone fetches the
       same one from `GET /horoscope/daily` as Android (`BackendApiClient`), never generates per

@@ -9,6 +9,8 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<key>OrbitaraBackendURL</key>
+	<string>$(BACKEND_URL)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>cinzel_regular.ttf</string>

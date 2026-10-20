@@ -20,3 +20,6 @@ Frameworks/*.xcframework
 
 # macOS
 .DS_Store
+
+# Local endpoints and keys
+Config/Secrets.xcconfig

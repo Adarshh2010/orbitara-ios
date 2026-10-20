@@ -1,0 +1,300 @@
+import SwiftUI
+
+/// Today's reading, the hero of Home (Android: ui/home/today/HoroscopeCard.kt).
+///
+/// Collapsed: headline, the first paragraph, Lean into and Let go of, and today at a glance. That
+/// is the whole daily ritual for someone with ten seconds. Tapping opens the rest in place: why
+/// today reads this way, one thing to do, mood, colour and number.
+struct HoroscopeCardView: View {
+    let signName: String
+    let reading: DailyReading?
+
+    @State private var expanded = false
+    @State private var doneTodo = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow("Today · \(signName)")
+                .frame(height: 20)
+                .padding(.bottom, 16)
+            if let reading {
+                content(reading)
+            } else {
+                SkeletonLines(lines: 2, lastLineFraction: 0.55, lineHeight: 22)
+                SkeletonLines(lines: 4)
+                    .padding(.top, 18)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard reading != nil else { return }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { expanded.toggle() }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: expanded)
+    }
+
+    @ViewBuilder
+    private func content(_ r: DailyReading) -> some View {
+        Text(TodayText.sentenceCase(r.headline.isEmpty ? (r.focus.isEmpty ? "Your day, read from the sky" : r.focus) : r.headline))
+            .textStyle(.heroHeadline.size(44, lineHeight: 49).tracking(-0.6))
+            .foregroundStyle(.ink)
+        let paragraphs = TodayText.paragraphs(r.text)
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
+                if i == 0 || expanded {
+                    Text(para)
+                        .textStyle(.todayReading)
+                        .foregroundStyle(i == 0 ? Color.ink : Color.inkSecondary)
+                }
+            }
+        }
+        .padding(.top, 20)
+
+        if !r.embrace.isEmpty || !r.release.isEmpty {
+            Hairline().padding(.top, 28)
+            HStack(alignment: .top, spacing: 20) {
+                tendency("Lean into", r.embrace)
+                Rectangle().fill(.hairline).frame(width: 0.8)
+                tendency("Let go of", r.release)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 22)
+        }
+
+        if !r.scores.isEmpty {
+            TodayAtAGlance(scores: r.scores)
+                .padding(.top, 22)
+        }
+
+        if expanded {
+            details(r)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+
+        HStack(spacing: 4) {
+            Text(expanded ? "Show less" : "Read the full day")
+                .textStyle(.todayCaption.size(14).weight(.medium))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 13, weight: .semibold))
+                .rotationEffect(.degrees(expanded ? 180 : 0))
+        }
+        .foregroundStyle(.gold)
+        .padding(.top, 18)
+    }
+
+    private func tendency(_ title: String, _ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow(title, color: .inkMuted)
+                .padding(.bottom, 10)
+            ForEach(items.prefix(3), id: \.self) { item in
+                Text(item.prefix(1).uppercased() + item.dropFirst())
+                    .textStyle(.todayBody.size(15, lineHeight: 22))
+                    .foregroundStyle(.ink)
+                    .padding(.bottom, 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func details(_ r: DailyReading) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Hairline().padding(.top, 22)
+            if !r.why.isEmpty {
+                Eyebrow("Why today reads this way").padding(.top, 20)
+                HStack(alignment: .top, spacing: 10) {
+                    OrbitMark().frame(width: 13, height: 13).padding(.top, 3)
+                    Text(r.why)
+                        .textStyle(.todayCaption)
+                        .foregroundStyle(.inkMuted)
+                }
+                .padding(.top, 8)
+            }
+            if !r.todo.isEmpty {
+                Eyebrow("One thing to do").padding(.top, 20)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(r.todo)
+                        .textStyle(.todayBody.size(17).weight(.medium))
+                        .foregroundStyle(doneTodo ? Color.inkMuted : Color.ink)
+                    Button(doneTodo ? "Done, in your journal" : "Mark done") {
+                        doneTodo = true
+                    }
+                    .textStyle(.todayCaption.size(14))
+                    .foregroundStyle(doneTodo ? Color.inkMuted : Color.gold)
+                    .disabled(doneTodo)
+                    .frame(minHeight: 40)
+                    .sensoryFeedback(.success, trigger: doneTodo)
+                }
+                .padding(.top, 8)
+            }
+            let stats = [("Mood", r.mood), ("Colour", r.luckyColor), ("Number", r.luckyNumber > 0 ? "\(r.luckyNumber)" : "")].filter { !$0.1.isEmpty }
+            if !stats.isEmpty {
+                Hairline().padding(.top, 22)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], alignment: .leading, spacing: 20) {
+                    ForEach(stats, id: \.0) { label, value in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Eyebrow(label, color: .inkMuted)
+                            Text(value.prefix(1).uppercased() + value.dropFirst())
+                                .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 30, tracking: 0))
+                                .foregroundStyle(.ink)
+                        }
+                    }
+                }
+                .padding(.top, 20)
+            }
+        }
+    }
+}
+
+/// Today at a glance: five areas from the shared reading, each a percentage with a thin bar that
+/// grows in once (Android: TodayAtAGlance, TodayScoreScale).
+struct TodayAtAGlance: View {
+    let scores: [String: Double]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var grown = false
+
+    private static let areas: [(key: String, label: String, color: Color)] = [
+        ("relationship", "Love", .areaRose),
+        ("career", "Work", .areaOchre),
+        ("finances", "Money", .areaSage),
+        ("health", "Health", .areaTeal),
+        ("mind", "Mind", .areaLavender),
+    ]
+
+    var body: some View {
+        let shown = TodayText.displayScores(scores.filter { k, _ in Self.areas.contains { $0.key == k } })
+        let items = Self.areas.compactMap { a in shown[a.key].map { (a.label, a.color, $0) } }
+        if !items.isEmpty {
+            HStack(spacing: 12) {
+                ForEach(items, id: \.0) { label, color, percent in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(percent)%")
+                            .textStyle(.todayBody.size(15).weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.ink)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.inkMuted.opacity(0.18))
+                                Capsule().fill(color)
+                                    .frame(width: geo.size.width * CGFloat(percent) / 100 * (grown ? 1 : 0))
+                            }
+                        }
+                        .frame(height: 3)
+                        Text(label)
+                            .textStyle(.todayCaption.size(11))
+                            .foregroundStyle(.inkMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Today at a glance: " + items.map { "\($0.0) \($0.2) percent" }.joined(separator: ", "))
+            .onAppear {
+                if reduceMotion { grown = true } else {
+                    withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1).delay(0.25)) { grown = true }
+                }
+            }
+        }
+    }
+}
+
+/// The tiny orbit that marks the line a reading came from (Android: ReceiptLine).
+private struct OrbitMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let r = size.width / 2
+            context.stroke(Path(ellipseIn: CGRect(x: 0.6, y: 0.6, width: size.width - 1.2, height: size.height - 1.2)), with: .color(Color.gold.opacity(0.55)), lineWidth: 1)
+            let c = CGPoint(x: size.width * 0.82, y: size.height * 0.28)
+            context.fill(Path(ellipseIn: CGRect(x: c.x - 2, y: c.y - 2, width: 4, height: 4)), with: .color(.gold))
+            _ = r
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Placeholder lines while real content loads: a soft breathing opacity, no sweeping shimmer
+/// (Android: SkeletonLines).
+struct SkeletonLines: View {
+    let lines: Int
+    var lastLineFraction: CGFloat = 0.6
+    var lineHeight: CGFloat = 12
+
+    @State private var dim = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(0 ..< lines, id: \.self) { i in
+                GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.inkMuted.opacity(0.22))
+                        .frame(width: geo.size.width * (i == lines - 1 ? lastLineFraction : 1))
+                }
+                .frame(height: lineHeight)
+            }
+        }
+        .opacity(dim ? 0.35 : 0.75)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) { dim = true }
+        }
+        .accessibilityLabel("Loading")
+    }
+}
+
+/// Text rules for Today, as Android applies them.
+enum TodayText {
+    private static let keepCaps: Set<String> = [
+        "I", "Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto",
+        "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn",
+        "Aquarius", "Pisces", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    ]
+
+    /// "Focus On Close Bonds" to "Focus on close bonds": headlines read like a person wrote them.
+    static func sentenceCase(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        let words = trimmed.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard words.count >= 3 else { return trimmed }
+        let longer = words.filter { w in (w.first?.isLetter ?? false) && w.filter(\.isLetter).count > 3 }
+        guard !longer.isEmpty, longer.allSatisfy({ $0.first?.isUppercase ?? false }) else { return trimmed }
+        return words.enumerated().map { i, w in
+            let bare = w.filter(\.isLetter)
+            if i == 0 { return w }
+            if keepCaps.contains(bare) || (bare.count >= 2 && bare.allSatisfy(\.isUppercase)) { return w }
+            return w.lowercased()
+        }.joined(separator: " ")
+    }
+
+    /// The reading in paragraphs: its own breaks, or two halves of four sentences or more.
+    static func paragraphs(_ text: String) -> [String] {
+        let parts = text.components(separatedBy: "\n").split { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { $0.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if parts.count > 1 { return parts }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentences = trimmed.replacingOccurrences(of: #"(?<=[.!?])\s+(?=[A-Z])"#, with: "\u{1F}", options: .regularExpression)
+            .components(separatedBy: "\u{1F}").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard sentences.count >= 4 else { return [trimmed] }
+        let half = (sentences.count + 1) / 2
+        return [sentences.prefix(half).joined(separator: " "), sentences.dropFirst(half).joined(separator: " ")]
+    }
+
+    /// The day's areas spread around the day's own average onto 45...98, order unchanged
+    /// (Android: TodayScoreScale.displayAll).
+    static func displayScores(_ scores: [String: Double]) -> [String: Int] {
+        guard !scores.isEmpty else { return [:] }
+        let rawMin = 0.12, rawMax = 0.96, spread = 2.2
+        let mean = scores.values.reduce(0, +) / Double(scores.count)
+        return scores.mapValues { raw in
+            let v = min(max(mean + (raw - mean) * spread, rawMin), rawMax)
+            let t = min(max((v - rawMin) / (rawMax - rawMin), 0), 1)
+            return Int((45 + t * (98 - 45)).rounded())
+        }
+    }
+}
+
+extension OrbitaraTextStyle {
+    func tracking(_ value: CGFloat) -> Self {
+        OrbitaraTextStyle(face: face, weight: weight, size: size, lineHeight: lineHeight, tracking: value, italic: italic)
+    }
+}
