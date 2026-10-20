@@ -55,7 +55,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
       tense-sky line, Your person, add-widget link, On record
 - [x] Horoscope card: headline, paragraphs, Lean into / Let go of, today at a glance, why, one
       thing to do, mood, colour, number (info sheets, driver sheet, practice line, share: to do)
-- [ ] Moon card (MoonPhase.kt), Moon in the real world, daily question card. The daily horoscope
+- [x] Moon card (MoonPhase.kt) and Moon in the real world; rise and set for the birth place
+- [ ] Daily question card; Moon history sheet ("Last 7 nights"). The daily horoscope
       is 12 a day, one per sign, generated once and cached on the backend
       (`backend/functions/dailyHoroscope.js`, Firestore `dailyHoroscopes`). The iPhone fetches the
       same one from `GET /horoscope/daily` as Android (`BackendApiClient`), never generates per

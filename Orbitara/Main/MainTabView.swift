@@ -12,17 +12,11 @@ struct MainTabView: View {
         case home, ask, journal, explore, profile
     }
 
-    @SceneStorage("orbitara.selectedTab") private var selectedName = "home"
-
-    private var selection: Binding<Destination> {
-        Binding(
-            get: { Destination(name: selectedName) },
-            set: { selectedName = $0.name }
-        )
-    }
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
-        TabView(selection: selection) {
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
             HomeView(profile: profile)
                 .tabItem { Label("Home", systemImage: "house") }
                 .tag(Destination.home)
@@ -40,28 +34,6 @@ struct MainTabView: View {
                 .tag(Destination.profile)
         }
         .tint(.gold)
-    }
-}
-
-private extension MainTabView.Destination {
-    init(name: String) {
-        switch name {
-        case "ask": self = .ask
-        case "journal": self = .journal
-        case "explore": self = .explore
-        case "profile": self = .profile
-        default: self = .home
-        }
-    }
-
-    var name: String {
-        switch self {
-        case .home: "home"
-        case .ask: "ask"
-        case .journal: "journal"
-        case .explore: "explore"
-        case .profile: "profile"
-        }
     }
 }
 

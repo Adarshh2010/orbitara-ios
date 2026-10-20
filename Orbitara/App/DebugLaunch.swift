@@ -14,6 +14,14 @@ enum DebugLaunch {
     /// Which "About you" question to open on (0 name, 1 birthday, 2 which describes you).
     static var aboutStage: Int { UserDefaults.standard.integer(forKey: "orbitaraAboutStage") }
 
+    /// Opens the main app with the sample reader (`-orbitaraHome YES`), skipping onboarding.
+    static var homeProfile: UserProfile? {
+        UserDefaults.standard.bool(forKey: "orbitaraHome") ? sampleProfile(upTo: .notifications) : nil
+    }
+
+    /// A section of Home to scroll to after launch (`-orbitaraScrollTo moon`).
+    static var scrollTo: String? { UserDefaults.standard.string(forKey: "orbitaraScrollTo") }
+
     /// Forces night (YES) or day (NO) regardless of the clock.
     static var dark: Bool? {
         UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
@@ -38,6 +46,8 @@ enum DebugLaunch {
     #else
     static var onboardingStep: OnboardingFlow.Step? { nil }
     static var aboutStage: Int { 0 }
+    static var homeProfile: UserProfile? { nil }
+    static var scrollTo: String? { nil }
     static var dark: Bool? { nil }
     static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }
     #endif

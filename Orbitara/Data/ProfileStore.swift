@@ -15,6 +15,10 @@ final class ProfileStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        if let preview = DebugLaunch.homeProfile {
+            profile = preview
+            return
+        }
         profile = defaults.data(forKey: Self.profileKey)
             .flatMap { try? JSONDecoder().decode(UserProfile.self, from: $0) }
     }

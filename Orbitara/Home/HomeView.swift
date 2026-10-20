@@ -9,6 +9,7 @@ import SwiftUI
 struct HomeView: View {
     let profile: UserProfile
 
+    @Environment(AppRouter.self) private var router
     @State private var reading: DailyReading?
     @State private var moon: LocalMoonSky?
     @State private var dateKey = DailyHoroscopeService.dateKey()
@@ -22,6 +23,7 @@ struct HomeView: View {
                 EngravedSky(plate: SkyPlate.forSign(sign), placement: .headerEnd, intensity: 0.85)
                 LowerSky(plate: Self.footPlate(for: .now))
 
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         header
@@ -31,6 +33,7 @@ struct HomeView: View {
                             HoroscopeCardView(signName: sign, reading: reading)
                             SectionBreak()
                             moonSection
+                                .id("moon")
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
@@ -41,6 +44,13 @@ struct HomeView: View {
                 }
                 .scrollIndicators(.hidden)
                 .refreshable { await load(force: true) }
+                .task {
+                    if let section = DebugLaunch.scrollTo {
+                        try? await Task.sleep(for: .seconds(2))
+                        proxy.scrollTo(section, anchor: .top)
+                    }
+                }
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -92,22 +102,13 @@ struct HomeView: View {
 
     // MARK: Moon
 
-    @ViewBuilder
     private var moonSection: some View {
-        if let moon {
-            VStack(alignment: .leading, spacing: 0) {
-                Eyebrow("Tonight's Moon")
-                Text(moon.phaseName)
-                    .textStyle(.heroHeadline)
-                    .foregroundStyle(.ink)
-                    .padding(.top, 10)
-                Text("Moon in \(moon.moonSignWestern) · \(moon.illuminatedPercent)% lit")
-                    .textStyle(.todayBody)
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.top, 8)
-            }
-        }
+        MoonCardView(sky: moon, hasLocalHorizon: hasHorizon, onAsk: router.ask)
     }
+
+    /// Android falls back to the birth place when the phone's own location is not available, so
+    /// rise and set are for a real place either way.
+    private var hasHorizon: Bool { profile.latitude != nil && profile.longitude != nil }
 
     // MARK: Loading
 
@@ -126,7 +127,13 @@ struct HomeView: View {
         }
         // Phase and illumination are the same everywhere on Earth; rise and set need a real
         // horizon and are not shown without one.
-        moon = Sky.shared.moon(latitude: 0, longitude: 0, zoneId: TimeZone.current.identifier, epochMs: Int64(Date().timeIntervalSince1970 * 1000), placeLabel: "")
+        moon = Sky.shared.moon(
+            latitude: profile.latitude ?? 0,
+            longitude: profile.longitude ?? 0,
+            zoneId: TimeZone.current.identifier,
+            epochMs: Int64(Date().timeIntervalSince1970 * 1000),
+            placeLabel: ""
+        )
         if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
             let key = DailyHoroscopeService.dateKey(tomorrow)
             if DailyHoroscopeService.cached(sign: sign, date: key) == nil {

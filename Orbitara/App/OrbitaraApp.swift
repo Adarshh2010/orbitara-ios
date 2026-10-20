@@ -4,6 +4,7 @@ import SwiftUI
 struct OrbitaraApp: App {
     @State private var appearance = Appearance.shared
     @State private var profiles = ProfileStore.shared
+    @State private var router = AppRouter()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -15,6 +16,7 @@ struct OrbitaraApp: App {
             RootView()
                 .environment(appearance)
                 .environment(profiles)
+                .environment(router)
                 .preferredColorScheme(appearance.colorScheme)
         }
         .onChange(of: scenePhase) { _, phase in
