@@ -40,13 +40,13 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 - [x] Birth place (`BirthPlaceScreen`; place search)
 - [x] Focus (`CosmicFocusScreen`)
 - [x] Sky assembly (`CosmicProfileBuildingScreen`) and the Big Three (`BigThreeRevealView`)
-- [ ] Sign up (`ui/auth/SignupScreen`)
+- [x] Sign up (`ui/auth/SignupScreen`): email, Sign in with Apple, Google; links the anonymous session
 - [ ] Premium offer (`ui/premium/PremiumScreen`)
 - [x] Life rating (`SelfRatingScreen`)
 - [x] Notifications ask (`NotificationsAskScreen`)
 - [ ] Check which of these are still reachable: BigThreeReveal, ChartReveal, TeaserReading, Passion,
       PastLives, History, OrbitaraStoryAndComparison, CinematicLaunch
-- [ ] Login (`ui/auth/LoginScreen`)
+- [x] Login (`ui/auth/LoginScreen`): restores the profile from the cloud backup, forgot password
 
 ## Home (`ui/home/`)
 
@@ -68,7 +68,10 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Ask (`ui/ask/`)
 
-- [ ] Ask screen, prompts, visuals, system notice card (`viewmodel/AskViewModel`)
+- [x] Ask: topics, openers, Surprise me, the question library, POST /ask with the same body as
+      Android, follow-ups, "what this reading draws on", notice cards with Android's titles
+- [ ] Ask: AskVisuals (living sky, orbit while writing), composer ideas and voice, deep reading
+      pill, question meter, your-person prompt, Ask language, purchases from notices
 
 ## Journal (`ui/journal/`)
 
@@ -82,7 +85,11 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Profile (`ui/profile/`)
 
-- [ ] Profile screen, streak roadmap, notification settings, chart print studio
+- [x] Profile: header, Big Three (fills a question into Ask), birth chart wheel, account,
+      library, chart details, notifications, dark mode, help, rate, terms, log out, delete account
+- [ ] Profile: Pro and membership card, invite, compatibility, Your 2027, your person, streaks,
+      Ask language, avatar picker, edit name and missing birth details, streak roadmap,
+      notification settings sheet, chart print studio
 - [ ] Admin panel (admins only)
 
 ## Chart (`ui/natal/`)
@@ -119,9 +126,12 @@ One backend for both apps: nothing iPhone-only on the server.
   entitlements (`pro`, `natal_chart`). Log in with the Firebase UID exactly as `BillingManager`
   does, so a purchase on either phone unlocks both once signed in.
 
-- [ ] Profile storage (`UserManager`), onboarding draft
-- [ ] Backend client (`BackendApiClient`): Firebase ID token and App Check
-- [ ] Sign in with Apple and Google (`AuthManager`), cloud backup (`CloudBackupManager`)
+- [x] Profile storage (`UserManager`), onboarding draft
+- [x] Backend client (`BackendApiClient`): Firebase ID token, x-client-id, time zone; one retry
+      on 401. App Check (App Attest) waits for the developer account; the server is in monitor mode
+- [x] Sign in with Apple and Google (`AuthManager`), cloud backup (`CloudBackupManager`; the profile
+      fields only, same documents, merged so Android's streak and journal stay), account deletion
+      with Apple token revocation
 - [ ] Subscriptions and credits via RevenueCat (`SubscriptionManager`, `BillingManager`)
 - [ ] Analytics and Crashlytics, remote config, streaks, journal, tarot history, chart cache
 - [ ] Notifications: daily loop, push via Firebase and APNs
@@ -153,6 +163,9 @@ One backend for both apps: nothing iPhone-only on the server.
 - Birth place is searched with Apple Maps (no key; returns coordinates and time zone, stored on the
   profile as `timeZoneId`) and a picked place is confirmed on a small map. Popular cities are the
   same lists.
+- Sign-up and log in use the onboarding look (serif title, one card, native fields with password
+  autofill) instead of Android's dark glass panel, and add Sign in with Apple above Google.
+- Ask opens on the topic of the reader's focus; Android opens with no topic chosen.
 - The launch screen is the same deep-space colour as Android's splash (#0A0A12), not white.
 - "Drawing your chart…" shows the reader's actual wheel drawing itself (cast on the phone by the
   shared LocalNatalChart) where Android shows a decorative astrolabe. Same step lines, badges and
@@ -165,9 +178,25 @@ One backend for both apps: nothing iPhone-only on the server.
 
 The design here leads: the user will change Android to follow these.
 
+## Apple features (App of the Day)
+
+Built in Apple's own technologies, not only ported, because editorial featuring is the goal.
+
+- [x] Sign in with Apple beside Google and email, held to the same log in / sign up rules
+- [ ] WidgetKit: Home Screen, Lock Screen and StandBy widgets (today's reading, the Moon)
+- [ ] Live Activity and Dynamic Island for the Moon and big transits
+- [ ] App Intents: Siri, Shortcuts and Spotlight ("Ask Orbitara…", "Today's horoscope")
+- [ ] Full Dynamic Type and VoiceOver pass on every screen
+- [ ] In-app events on the App Store (eclipses, retrogrades, new and full Moons)
+- [ ] App Attest for App Check, StoreKit 2 purchases through RevenueCat, push via APNs
+- [ ] Fast cold launch, no crashes, a minimal privacy label
+
 ## Needs the account owner
 
-- [ ] Firebase: add the iOS app (bundle ID `com.orbitara.astrology`), download `GoogleService-Info.plist`
-- [ ] Apple Developer membership; then Sign in with Apple, push notifications, in-app purchases
+- [x] Firebase: add the iOS app (bundle ID `com.orbitara.astrology`), download `GoogleService-Info.plist`
+- [x] Google Sign-In iOS client ID (comes in `GoogleService-Info.plist`); no place-search key
+      needed (Apple Maps)
+- [ ] Firebase console: turn on Apple under Authentication > Sign-in method
+- [ ] Apple Developer membership; then Sign in with Apple on a device, App Attest, push
+      notifications, in-app purchases
 - [ ] RevenueCat: iOS app and App Store products matching the Play ones
-- [ ] Google Sign-In iOS client ID; place-search key for iOS

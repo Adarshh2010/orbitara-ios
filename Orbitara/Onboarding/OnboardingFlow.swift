@@ -17,6 +17,7 @@ struct OnboardingFlow: View {
     @State private var draft: UserProfile
     /// Which question the "About you" step is on: 0 name, 1 birthday, 2 which describes you.
     @State private var aboutStage: Int
+    @State private var showsLogin = false
 
     init() {
         if let preview = DebugLaunch.onboardingStep {
@@ -43,7 +44,7 @@ struct OnboardingFlow: View {
             Group {
                 switch step {
                 case .welcome:
-                    WelcomeView(onNext: next, onLogin: {})
+                    WelcomeView(onNext: next, onLogin: { showsLogin = true })
                 case .birthday:
                     BirthDetailsView(profile: $draft, stage: $aboutStage, onNext: next)
                 case .birthTime:
@@ -54,6 +55,8 @@ struct OnboardingFlow: View {
                     FocusView(profile: $draft, onNext: next)
                 case .skyAssembly:
                     ChartBuildingView(profile: draft, onNext: next)
+                case .signup:
+                    AuthView(isSignup: true, onBack: back, onSuccess: next)
                 case .lifeRating:
                     LifeRatingView(profile: $draft, onNext: afterLifeRating)
                 case .notifications:
@@ -77,6 +80,20 @@ struct OnboardingFlow: View {
         .onChange(of: draft) { save() }
         .onChange(of: step) { save() }
         .onChange(of: aboutStage) { save() }
+        .fullScreenCover(isPresented: $showsLogin) {
+            AuthView(
+                isSignup: false,
+                onBack: { showsLogin = false },
+                onSuccess: { showsLogin = false },
+                onNeedsProfile: {
+                    showsLogin = false
+                    // Do not attach an anonymous reader's draft to an existing account.
+                    draft = UserProfile()
+                    aboutStage = 0
+                    step = .birthday
+                }
+            )
+        }
     }
 
     /// Back, and the arc of progress. The arc opens already a fifth full: the welcome step counts,
@@ -108,7 +125,7 @@ struct OnboardingFlow: View {
     private func next() {
         forward = true
         if let following = Step(rawValue: step.rawValue + 1) {
-            step = following
+            step = following == .signup && AuthService.shared.isSignedIn ? .offer : following
         } else {
             finish()
         }
@@ -120,7 +137,8 @@ struct OnboardingFlow: View {
         if step == .birthday, aboutStage > 0 {
             aboutStage -= 1
         } else if let previous = Step(rawValue: step.rawValue - 1) {
-            step = previous
+            // A signed-in reader never sees sign-up again (Android does the same).
+            step = previous == .signup && AuthService.shared.isSignedIn ? .skyAssembly : previous
         }
     }
 

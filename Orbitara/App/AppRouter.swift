@@ -13,6 +13,14 @@ final class AppRouter {
     /// The Ask topic tab to open on, when the question came from a topic.
     var askTopic: String?
 
+    init() {
+        switch DebugLaunch.tab {
+        case "ask": tab = .ask
+        case "profile": tab = .profile
+        default: break
+        }
+    }
+
     func ask(_ question: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { askPrefill = String(trimmed.prefix(300)) }

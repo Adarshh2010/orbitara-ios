@@ -1,3 +1,5 @@
+import FirebaseCore
+import GoogleSignIn
 import SwiftUI
 
 @main
@@ -8,6 +10,8 @@ struct OrbitaraApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // The same Firebase project as Android (GoogleService-Info.plist), before anything reads Auth.
+        FirebaseApp.configure()
         TabBarStyle.apply()
     }
 
@@ -18,6 +22,7 @@ struct OrbitaraApp: App {
                 .environment(profiles)
                 .environment(router)
                 .preferredColorScheme(appearance.colorScheme)
+                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { appearance.refresh() }

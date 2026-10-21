@@ -22,6 +22,9 @@ enum DebugLaunch {
     /// A section of Home to scroll to after launch (`-orbitaraScrollTo moon`).
     static var scrollTo: String? { UserDefaults.standard.string(forKey: "orbitaraScrollTo") }
 
+    /// The main tab to open on (`-orbitaraTab ask` or `profile`).
+    static var tab: String? { UserDefaults.standard.string(forKey: "orbitaraTab") }
+
     /// Forces night (YES) or day (NO) regardless of the clock.
     static var dark: Bool? {
         UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
@@ -48,6 +51,7 @@ enum DebugLaunch {
     static var aboutStage: Int { 0 }
     static var homeProfile: UserProfile? { nil }
     static var scrollTo: String? { nil }
+    static var tab: String? { nil }
     static var dark: Bool? { nil }
     static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }
     #endif

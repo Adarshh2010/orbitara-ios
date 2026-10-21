@@ -23,13 +23,16 @@ final class ProfileStore {
             .flatMap { try? JSONDecoder().decode(UserProfile.self, from: $0) }
     }
 
-    func save(_ profile: UserProfile) {
+    /// Saves the profile here and, for a signed-in account, to the cloud backup too ([backup]
+    /// false when the profile has just come from there).
+    func save(_ profile: UserProfile, backup: Bool = true) {
         var normalized = profile
         normalized.name = normalizeDisplayName(profile.name)
         if let data = try? JSONEncoder().encode(normalized) {
             defaults.set(data, forKey: Self.profileKey)
         }
         self.profile = normalized
+        if backup { Task { await CloudBackup.sync(normalized) } }
     }
 
     /// Signing out, or deleting the account: back to onboarding.

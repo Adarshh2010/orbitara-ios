@@ -69,6 +69,6 @@ enum SkyRotation {
         defaults.set(recent.joined(separator: ","), forKey: "orbitara.sky.recent.\(slot)")
     }
 
-    /// The signed-in account, once Firebase Auth is on iOS; "local" until then, as on Android.
-    private static var accountKey: String { "local" }
+    /// The Firebase account (anonymous included), or "local" before there is one, as on Android.
+    private static var accountKey: String { AuthService.shared.accountKey }
 }

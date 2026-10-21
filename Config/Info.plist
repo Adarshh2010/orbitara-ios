@@ -18,5 +18,18 @@
 		<string>dmsans_regular.ttf</string>
 		<string>newsreader_variable.ttf</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>google-sign-in</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.707810943785-rhp3fso8o5f6gfk3o09r6vf46hhja14d</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>707810943785-rhp3fso8o5f6gfk3o09r6vf46hhja14d.apps.googleusercontent.com</string>
 </dict>
 </plist>
