@@ -170,10 +170,11 @@ One backend for both apps: nothing iPhone-only on the server.
 
 - Text uses the same variable fonts and axis values; italic Cormorant is slanted the same way
   Android fakes it, until a real italic file is bundled.
-- The tab bar is Orbitara's floating dock, the same as Android's pill (64 pt capsule, hairline rim,
-  a gold rule gliding to the chosen tab, filled gold icon), drawn over iOS glass. Android now uses
-  the same icons (house, two speech bubbles, closed book, sparkles, person in a circle) and the
-  same soft shadow.
+- The tab bar is Orbitara's floating dock, identical on both phones: a glass capsule with a fine
+  metallic rim (gold at the top fading into the hairline) and a deep soft shadow; the chosen tab
+  is a jewel (espresso by day, gold by night) holding its icon and name and gliding between tabs;
+  the other tabs show icons only. Icons: house, two speech bubbles, closed book, sparkles, person
+  in a circle.
 - The birthday is chosen on the native date wheel instead of three dropdowns; Continue stays off
   until the wheel has been moved (or a saved draft brings the date back), then the same read-back
   card confirms it.
