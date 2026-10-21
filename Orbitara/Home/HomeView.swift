@@ -132,6 +132,8 @@ struct HomeView: View {
                 reading = fresh
             }
         }
+        WidgetBridge.save(profile: profile, sign: sign, reading: reading, dateKey: today)
+        await DailyReminders.reschedule(profile: profile)
         // Phase and illumination are the same everywhere on Earth; rise and set need a real
         // horizon and are not shown without one.
         moon = Sky.shared.moon(
@@ -145,6 +147,7 @@ struct HomeView: View {
             let key = DailyHoroscopeService.dateKey(tomorrow)
             if DailyHoroscopeService.cached(sign: sign, date: key) == nil {
                 _ = await DailyHoroscopeService.fetch(sign: sign, date: key)
+                await DailyReminders.reschedule(profile: profile)
             }
         }
     }

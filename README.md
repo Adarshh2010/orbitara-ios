@@ -35,23 +35,33 @@ xcodebuild -project Orbitara.xcodeproj -scheme Orbitara -destination 'generic/pl
 
 ```
 Orbitara/
-  OrbitaraApp.swift      app entry
-  RootView.swift         first screen (stand-in until Today is ported)
-  Theme/
-    Typography.swift     the Android app's fonts (OrbitaraFont)
-    TodayDesign.swift    Eyebrow, Hairline, PrimaryPill: ports of the Android Today primitives
-  Assets.xcassets        colour tokens (light + dark), logo, app icon
-  Resources/Fonts        same .ttf files as app/src/main/res/font on Android
-Config/Info.plist        font registration and export-compliance flag
-Frameworks/              OrbitaraCore.xcframework, built by scripts/build-core.sh (not committed)
-scripts/build-core.sh    builds the shared Kotlin core from the Android repo
+  App/          entry, root, router, Siri and Spotlight shortcuts, debug launch switches
+  Onboarding/   welcome, the four questions, the chart drawing itself, the big three, rating
+  Auth/         sign up and log in (email, Sign in with Apple, Google)
+  Home/         Today: the daily reading, the Moon, the question of the day
+  Ask/          the astrologer chat on POST /ask
+  Journal/      the journal and its writing page
+  Explore/      tonight's sky, the tools, signs, long reads, Tarot, Numerology, the birth chart
+  Profile/      Settings-style profile, notifications, account deletion
+  Premium/      the Orbitara Pro purchase sheet (RevenueCat)
+  Main/         the five tabs and Orbitara's floating dock
+  Data/         accounts, backend, cloud backup, journal store, reminders, purchases, widgets
+  Sky/ Chart/   the engraved sky and the natal wheel
+  Theme/        type scale, Today primitives, day and night
+OrbitaraWidgets/  WidgetKit: Today and Moon tonight (Home Screen, Lock Screen, StandBy)
+Config/           Info.plist, entitlements, xcconfig (secrets in the uncommitted Secrets.xcconfig)
+Frameworks/       OrbitaraCore.xcframework, built by scripts/build-core.sh (not committed)
 ```
+
+PORTING.md is the checklist of what is ported and what differs from Android;
+ANTIGRAVITY_FINAL.md lists what is left and the steps only the account owner can do.
 
 ## The shared core
 
 `OrbitaraCore` is the Android repo's `shared/` module (Kotlin Multiplatform): the chart engine,
-the Moon, the kundali layout and the chart types. It is the same code as the Android app's,
-checked value for value against it by that module's `AndroidParityTest`. Swift reaches it through
+the Moon, the kundali layout, the chart types, the Ask question bank, the long reads, sign
+readings, sky events, tarot and numerology. It is the same code as the Android app's,
+checked value for value against it by that module's parity tests. Swift reaches it through
 `Sky` (for example `Sky.shared.moon(...)`), which takes epoch milliseconds and zone ids.
 
 Files dropped into `Orbitara/` are picked up by Xcode automatically (synchronized folder),
@@ -68,7 +78,7 @@ asset tokens, never literals. Reader-facing copy follows the Android banned-word
 1. **Shared core.** The chart engine, interpretations, tarot and report builders (about 20k
    lines of pure Kotlin in the Android repo) move into a Kotlin Multiplatform module that
    this app uses as a framework, so both apps compute the same chart and show the same words.
-   Done so far: the planetary engine, the Moon, the kundali layout and the chart types.
+   Done so far: see PORTING.md, "Shared core".
 2. **Screens.** Every Android screen rebuilt in SwiftUI, matching the design.
 3. **iPhone parts.** Sign in with Apple and Google, App Store subscriptions (RevenueCat),
    notifications (Firebase + APNs), palm-scan camera, WidgetKit widgets.

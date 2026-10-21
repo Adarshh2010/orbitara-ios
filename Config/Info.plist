@@ -2,22 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<key>UILaunchScreen</key>
-	<dict>
-		<key>UIColorName</key>
-		<string>LaunchBackground</string>
-	</dict>
-	<key>OrbitaraBackendURL</key>
-	<string>$(BACKEND_URL)</string>
-	<key>UIAppFonts</key>
-	<array>
-		<string>cinzel_regular.ttf</string>
-		<string>cormorantgaramond_regular.ttf</string>
-		<string>dmsans_regular.ttf</string>
-		<string>newsreader_variable.ttf</string>
-	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -28,8 +12,34 @@
 				<string>com.googleusercontent.apps.707810943785-rhp3fso8o5f6gfk3o09r6vf46hhja14d</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.orbitara.astrology</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>orbitara</string>
+			</array>
+		</dict>
 	</array>
 	<key>GIDClientID</key>
 	<string>707810943785-rhp3fso8o5f6gfk3o09r6vf46hhja14d.apps.googleusercontent.com</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>OrbitaraBackendURL</key>
+	<string>$(BACKEND_URL)</string>
+	<key>OrbitaraRevenueCatKey</key>
+	<string>$(REVENUECAT_API_KEY)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>cinzel_regular.ttf</string>
+		<string>cormorantgaramond_regular.ttf</string>
+		<string>dmsans_regular.ttf</string>
+		<string>newsreader_variable.ttf</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 </dict>
 </plist>

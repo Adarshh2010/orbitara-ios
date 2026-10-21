@@ -8,6 +8,7 @@ struct AskView: View {
     @State private var suggestions: [String] = []
     @State private var showsLibrary = false
     @State private var showsLogin = false
+    @State private var paywall: PaywallView.Reason?
     @FocusState private var composing: Bool
 
     var body: some View {
@@ -20,13 +21,31 @@ struct AskView: View {
                         .transition(.opacity)
                 }
                 VStack(spacing: 0) {
-                    header
                     topics
                     conversation
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Ask")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if let available = model.questionsAvailable {
+                        Text(available == 1 ? "1 question" : "\(available) questions")
+                            .textStyle(.todayCaption)
+                            .foregroundStyle(.inkSecondary)
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showsLibrary = true
+                    } label: {
+                        Image(systemName: "books.vertical")
+                    }
+                    .accessibilityLabel("Every question")
+                    CelestialThemeSwitch(width: 48, height: 26)
+                }
+            }
             .sheet(isPresented: $showsLibrary) {
                 AskLibrary(category: model.category, isPremium: model.isPremium) { question, category in
                     model.setCategory(category)
@@ -34,6 +53,7 @@ struct AskView: View {
                     model.submit(profile: profile, question: question)
                 }
             }
+            .sheet(item: $paywall) { PaywallView(reason: $0) }
             .fullScreenCover(isPresented: $showsLogin) {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
                          onNeedsProfile: {
@@ -56,25 +76,6 @@ struct AskView: View {
             .onChange(of: router.askPrefill) { consumePrefill() }
             .onChange(of: model.category) { shuffle() }
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Orbitara").textStyle(.heroHeadline.size(30, lineHeight: 36))
-                Eyebrow("Astrologer")
-            }
-            Spacer()
-            if let available = model.questionsAvailable {
-                Text("\(available) questions")
-                    .textStyle(.todayCaption)
-                    .foregroundStyle(.inkSecondary)
-            }
-            CelestialThemeSwitch(width: 48, height: 26)
-        }
-        .foregroundStyle(.ink)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
     }
 
     private var topics: some View {
@@ -170,7 +171,12 @@ struct AskView: View {
             case .signIn:
                 SecondaryPill(title: "Log In") { showsLogin = true }
                     .padding(.top, 16)
-            case .allowance, .configuration:
+            case .allowance:
+                PrimaryPill(notice.title == "You're out of questions" ? "Get Pro" : "See what's included") {
+                    paywall = notice.title == "You're out of questions" ? .questions : model.category == "Intimacy" ? .intimacy : .deepReading
+                }
+                .padding(.top, 16)
+            case .configuration:
                 EmptyView()
             }
         }
@@ -201,40 +207,46 @@ struct AskView: View {
         }
     }
 
+    /// The composer, as Messages draws one: a rounded field on the bar's material, and a send
+    /// button that only lights up when there is something to send.
     private var composer: some View {
         VStack(spacing: 8) {
             if model.isPremium {
                 Toggle("Deep reading", isOn: $model.deepAnalysis)
                     .textStyle(.todayCaption).tint(.gold)
                     .disabled(model.isLoading)
+                    .padding(.horizontal, 6)
             }
-            HStack(alignment: .bottom, spacing: 12) {
+            HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask anything…", text: $model.draft, axis: .vertical)
                     .lineLimit(1 ... 5)
                     .textStyle(.todayBody)
                     .focused($composing)
+                    .submitLabel(.send)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.8))
                     .accessibilityLabel("Your question")
+                let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button {
                     composing = false
                     model.submit(profile: profile)
                 } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.canvas)
-                        .frame(width: 44, height: 44)
-                        .background(Color.ink, in: Circle())
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(empty || model.isLoading ? Color.inkMuted : Color.gold)
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel("Send question")
-                .disabled(model.isLoading || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(model.isLoading || empty)
+                .sensoryFeedback(.impact(weight: .light), trigger: model.messages.count)
             }
-            .padding(10)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.hairline))
         }
         .foregroundStyle(.ink)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(Color.canvas)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private func messageView(_ message: AskMessage) -> some View {

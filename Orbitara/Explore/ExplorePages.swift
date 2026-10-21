@@ -1,0 +1,482 @@
+import OrbitaraCore
+import SwiftUI
+
+/// Native grouped-list styling on Orbitara's paper: card rows, hairline separators, the
+/// canvas behind.
+private extension View {
+    func orbitaraList() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Color.canvas.ignoresSafeArea())
+            .listRowBackground(Color.card)
+            .tint(.gold)
+    }
+}
+
+// MARK: - The sky now
+
+/// The live sky as an almanac prints it: symbol, body, sign and degree, with a scale of the sign
+/// under each (Android: SkyNowCard). Tap a planet to read what it means.
+struct SkyNowPage: View {
+    let sky: LiveSkyModel
+    let userSign: String?
+    @Binding var path: [ExploreRoute]
+
+    var body: some View {
+        let ordered = WesternSky.ordered(sky.bodies ?? [])
+        List {
+            Section {
+                ForEach(ordered.filter { WesternSky.visible.contains($0.id) }) { body in
+                    row(body)
+                }
+            } footer: {
+                Text("Worked out for right now · tap a planet to read what it means")
+            }
+            let nodes = ordered.filter { !WesternSky.visible.contains($0.id) }
+            if !nodes.isEmpty {
+                Section("The nodes") {
+                    ForEach(nodes) { row($0) }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .orbitaraList()
+        .navigationTitle("The sky now")
+        .navigationBarTitleDisplayMode(.large)
+    }
+
+    private func row(_ body: SkyBody) -> some View {
+        NavigationLink(value: ExploreRoute.planet(body.id)) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(body.symbol)
+                        .textStyle(.ritual.size(19, lineHeight: 22))
+                        .frame(width: 30)
+                    Text(body.displayName)
+                        .textStyle(.todayBody.size(16).weight(.medium))
+                    Spacer()
+                    if body.isRetrograde { Mark(text: "Rx") }
+                    Text("\(body.sign)  \(body.degree)°")
+                        .textStyle(.todayBody.size(15))
+                        .foregroundStyle(.inkSecondary)
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.ink)
+                SignScale(fraction: body.longitude.truncatingRemainder(dividingBy: 30) / 30)
+                    .frame(height: 6)
+                    .padding(.leading, 40)
+            }
+            .padding(.vertical, 4)
+        }
+        .accessibilityLabel("\(body.displayName) in \(body.sign), \(body.degree) degrees" + (body.isRetrograde ? ", retrograde" : ""))
+    }
+}
+
+/// An almanac scale of one sign, 0° to 30°: a hairline, ticks every 10°, and a gold mark at the
+/// body's own degree, settling in once when the page opens.
+private struct SignScale: View {
+    let fraction: Double
+    @State private var shown = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Canvas { context, size in
+            let y = size.height / 2
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addLine(to: CGPoint(x: size.width, y: y))
+            context.stroke(line, with: .color(.hairline), lineWidth: 0.8)
+            for t in 0 ... 3 {
+                let x = size.width * CGFloat(t) / 3
+                var tick = Path()
+                tick.move(to: CGPoint(x: x, y: y - 2.5))
+                tick.addLine(to: CGPoint(x: x, y: y + 2.5))
+                context.stroke(tick, with: .color(.hairline), lineWidth: 0.8)
+            }
+            let x = size.width * shown
+            var travelled = Path()
+            travelled.move(to: CGPoint(x: 0, y: y))
+            travelled.addLine(to: CGPoint(x: x, y: y))
+            context.stroke(travelled, with: .color(Color.gold.opacity(0.55)), lineWidth: 1.2)
+            context.fill(Path(ellipseIn: CGRect(x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2)), with: .color(.gold))
+        }
+        .onAppear {
+            if reduceMotion { shown = fraction } else { withAnimation(.easeOut(duration: 1.1)) { shown = fraction } }
+        }
+        .onChange(of: fraction) { _, value in withAnimation(.easeInOut(duration: 0.6)) { shown = value } }
+        .accessibilityHidden(true)
+    }
+}
+
+/// One planet: where it is, what it means in plain words, a line of astronomy, whether it is up,
+/// and a question to ask (Android: ExplorePlanetSheet).
+struct PlanetPage: View {
+    let sky: LiveSkyModel
+    let id: String
+    let userSign: String?
+    let onAsk: (String) -> Void
+
+    var body: some View {
+        if let body = sky.bodies?.first(where: { $0.id == id }) {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(body.symbol).textStyle(.ritual.size(44, lineHeight: 48))
+                        Text("\(body.displayName) in \(body.sign)")
+                            .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
+                        Text("\(body.degree)° \(body.sign)" + (body.isRetrograde ? " · retrograde" : ""))
+                            .textStyle(.todayCaption)
+                            .foregroundStyle(.inkSecondary)
+                    }
+                    .foregroundStyle(.ink)
+                    .padding(.vertical, 8)
+                    Text(WesternSky.story(body))
+                        .textStyle(.todayBody)
+                        .foregroundStyle(.ink)
+                }
+                Section {
+                    if let house = userSign.flatMap({ WesternSky.house(from: $0, to: body.sign) }) {
+                        LabeledContent("Your house", value: WesternSky.ordinal(house))
+                    }
+                    if sky.ascendant != nil, WesternSky.visible.contains(body.id) {
+                        LabeledContent(sky.upNow.contains(body.id) ? "Up now" : "Below the horizon",
+                                       value: sky.upNow.contains(body.id) ? "Look for it now" : "Not visible from here")
+                    }
+                    if let astronomy = WesternSky.astronomy(body.id) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Astronomy").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                            Text(astronomy).textStyle(.todayBody.size(15))
+                        }
+                    }
+                } footer: {
+                    Text("Tracked from the real sky, minute by minute.")
+                }
+                Section {
+                    Button("Ask about \(body.displayName)") {
+                        onAsk("What does \(body.displayName) in \(body.sign) mean for me right now?")
+                    }
+                    .textStyle(.todayBody.weight(.semibold))
+                }
+            }
+            .listStyle(.insetGrouped)
+            .orbitaraList()
+            .navigationTitle(body.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            ContentUnavailableView("The sky couldn't be worked out just now.", systemImage: "moon.stars")
+        }
+    }
+}
+
+// MARK: - Events
+
+/// Every upcoming sky event, newest status first (Android: EventsList in the events sheet).
+struct EventsPage: View {
+    let events: [CosmicEventsRepository.CelestialEvent]
+    @Binding var path: [ExploreRoute]
+
+    var body: some View {
+        List {
+            ForEach(events, id: \.id) { event in
+                NavigationLink(value: ExploreRoute.event(event.id)) {
+                    HStack(spacing: 14) {
+                        DateBlock(date: SkyDates.date(event.date))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.title).textStyle(.todayBody.size(16).weight(.medium)).foregroundStyle(.ink)
+                            if !event.subtitle.isEmpty {
+                                Text(event.subtitle).textStyle(.todayCaption.size(13)).foregroundStyle(.inkSecondary).lineLimit(2)
+                            }
+                            Text(SkyDates.when(event))
+                                .textStyle(.todayCaption.size(12))
+                                .foregroundStyle(event.isActive ? Color.ink : Color.inkMuted)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .orbitaraList()
+        .navigationTitle("Coming up in the sky")
+        .navigationBarTitleDisplayMode(.large)
+        .overlay {
+            if events.isEmpty {
+                ContentUnavailableView("Nothing in the sky just now", systemImage: "sparkles")
+            }
+        }
+    }
+}
+
+/// A month over a day, like a desk calendar.
+private struct DateBlock: View {
+    let date: Date
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
+                .textStyle(.todayCaption.size(9).weight(.medium).tracking(1.2))
+                .foregroundStyle(.inkMuted)
+            Text(date.formatted(.dateTime.day()))
+                .textStyle(.heroHeadline.size(20, lineHeight: 22))
+                .foregroundStyle(.ink)
+        }
+        .frame(width: 44)
+        .padding(.vertical, 5)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 0.8))
+        .accessibilityHidden(true)
+    }
+}
+
+/// One sky event: what is happening, what astrology makes of it, and a question to ask about it
+/// (Android: CelestialEventDetailSheet).
+struct EventPage: View {
+    let event: CosmicEventsRepository.CelestialEvent
+    let onAsk: (String) -> Void
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(event.type.label.uppercased() + " · " + (event.statusLabel ?? SkyDates.display(event)))
+                        .textStyle(.todayCaption.size(11).weight(.medium).tracking(1.2))
+                        .foregroundStyle(.gold)
+                    Text(event.title)
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
+                        .foregroundStyle(.ink)
+                    if !event.subtitle.isEmpty {
+                        Text(event.subtitle).textStyle(.todayBody.size(15)).foregroundStyle(.inkSecondary)
+                    }
+                    Text(SkyDates.display(event)).textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                }
+                .padding(.vertical, 8)
+            }
+            Section("What's happening") {
+                Text(event.description_).textStyle(.todayBody).foregroundStyle(.ink)
+            }
+            Section("In astrology") {
+                Text(event.impact).textStyle(.todayBody).foregroundStyle(.ink)
+            }
+            Section {
+                Button("Ask how it affects you") {
+                    let timing = event.isActive ? "is happening now"
+                        : event.isUpcoming ? "is coming on \(SkyDates.display(event))"
+                        : "was on \(SkyDates.display(event))"
+                    onAsk("The \(event.title) \(timing). How does this \(event.type.label.lowercased()) affect me, based on my birth chart? What should I keep in mind?")
+                }
+                .textStyle(.todayBody.weight(.semibold))
+            }
+        }
+        .listStyle(.insetGrouped)
+        .orbitaraList()
+        .navigationTitle(event.type.label)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Long reads
+
+/// One long read: its eyebrow, title and old line, the sections, then three or four pages to
+/// read next, each pushed on top so a reader can follow one into the next (Android: ReadablePage).
+struct ReadablePage: View {
+    let id: String
+    @Binding var path: [ExploreRoute]
+
+    var body: some View {
+        if let page = Readables.shared.get(id: id) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let plate = page.plate, FeatureEngraving.image(plate, dark: true) != nil {
+                        FeatureEngraving(name: plate)
+                            .frame(height: 160)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 20)
+                    }
+                    Eyebrow(page.eyebrow)
+                    Text(page.title)
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 36, lineHeight: 41, tracking: -0.4))
+                        .foregroundStyle(.ink)
+                        .padding(.top, 8)
+                    Text("\(page.kind.label) · \(page.minutes) min")
+                        .textStyle(.todayCaption)
+                        .foregroundStyle(.inkMuted)
+                        .padding(.top, 6)
+                    if let quote = page.quote {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("“\(quote.text)”").textStyle(.ritual.size(20, lineHeight: 28)).foregroundStyle(.ink)
+                            Text(quote.source).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                        }
+                        .padding(.leading, 14)
+                        .overlay(alignment: .leading) { Rectangle().fill(Color.gold).frame(width: 1.5) }
+                        .padding(.top, 26)
+                    }
+                    ForEach(Array(page.sections.enumerated()), id: \.offset) { _, section in
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let heading = section.heading {
+                                Text(heading).textStyle(.ritual.size(22, lineHeight: 28)).foregroundStyle(.ink)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            Text(section.body).textStyle(.todayReading).foregroundStyle(.ink)
+                        }
+                        .padding(.top, 28)
+                    }
+                    let related = page.related.compactMap { Readables.shared.get(id: $0) }
+                    if !related.isEmpty {
+                        Eyebrow("Keep reading", color: .inkMuted)
+                            .padding(.top, 40)
+                        VStack(spacing: 0) {
+                            ForEach(related, id: \.id) { next in
+                                Button {
+                                    path.append(.read(next.id))
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(next.title).textStyle(.ritual.size(20, lineHeight: 25)).foregroundStyle(.ink)
+                                            Text("The story of \(next.shortName) · \(next.minutes) min").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.inkMuted)
+                                    }
+                                    .padding(.vertical, 14)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Hairline()
+                            }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.canvas.ignoresSafeArea())
+            .navigationTitle(page.shortName.prefix(1).uppercased() + page.shortName.dropFirst())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: "\(page.title)\n\n\(page.sections.first?.body ?? "")\n\nFrom Orbitara") {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView("This read isn't available", systemImage: "book.closed")
+        }
+    }
+}
+
+/// Every long read, grouped as Android groups them, searchable.
+struct ReadablesIndex: View {
+    @Binding var path: [ExploreRoute]
+    @State private var query = ""
+
+    private var pages: [Readable] {
+        Readables.shared.ids().compactMap { Readables.shared.get(id: $0) }
+    }
+
+    var body: some View {
+        let kinds: [Readable.Kind] = [.sign, .planet, .house, .angle, .motion]
+        List {
+            ForEach(kinds, id: \.self) { kind in
+                let matching = pages
+                    .filter { $0.kind == kind }
+                    .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.eyebrow.localizedCaseInsensitiveContains(query) }
+                    .sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+                if !matching.isEmpty {
+                    Section(kind.label) {
+                        ForEach(matching, id: \.id) { page in
+                            NavigationLink(value: ExploreRoute.read(page.id)) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(page.title).textStyle(.ritual.size(19, lineHeight: 24)).foregroundStyle(.ink)
+                                    Text("\(page.minutes) min").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .orbitaraList()
+        .searchable(text: $query, prompt: "Signs, planets, houses")
+        .navigationTitle("Long reads")
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+// MARK: - Birth chart
+
+/// The reader's whole chart (Android: ui/natal/NatalWheelScreen.kt): the wheel, the big three,
+/// and every placement with its house. Tap a planet on the wheel or in the list to ask about it.
+struct BirthChartPage: View {
+    let profile: UserProfile
+    let onAsk: (String) -> Void
+
+    @State private var chart: CastChart?
+    @State private var selected: String?
+
+    var body: some View {
+        List {
+            if let chart {
+                Section {
+                    NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selected,
+                               onPlanetTap: { body in
+                                   withAnimation(.easeOut(duration: 0.2)) { selected = body.name }
+                               })
+                        .aspectRatio(1, contentMode: .fit)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                    if chart.timeUnknown {
+                        Text("Cast for 12:00. Add your birth time and your ascendant and houses appear; your planets read the same either way.")
+                            .textStyle(.todayCaption)
+                            .foregroundStyle(.inkSecondary)
+                    }
+                }
+                Section("Your big three") {
+                    LabeledContent("Sun", value: chart.sun)
+                    LabeledContent("Moon", value: chart.moon)
+                    LabeledContent("Rising", value: chart.rising ?? "Add birth time")
+                }
+                Section {
+                    ForEach(chart.bodies, id: \.name) { body in
+                        Button {
+                            selected = body.name
+                            onAsk("What does my \(WesternSky.displayName(body.name)) in \(WesternSky.sign(of: body.longitude))" + (body.house > 0 && !chart.timeUnknown ? " in the \(WesternSky.ordinal(body.house)) house" : "") + " mean for me?")
+                        } label: {
+                            HStack {
+                                Text(WesternSky.symbol(body.name)).frame(width: 26)
+                                Text(WesternSky.displayName(body.name)).textStyle(.todayBody.weight(.medium))
+                                if body.isRetrograde { Mark(text: "Rx") }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(WesternSky.sign(of: body.longitude)).textStyle(.todayBody.size(15))
+                                    if body.house > 0, !chart.timeUnknown {
+                                        Text("\(WesternSky.ordinal(body.house)) house").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                                    }
+                                }
+                                .foregroundStyle(.inkSecondary)
+                            }
+                            .foregroundStyle(.ink)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(selected == body.name ? Color.cardInset : Color.card)
+                        .accessibilityHint("Asks about this placement")
+                    }
+                } header: {
+                    Text("Placements")
+                } footer: {
+                    Text("Western (tropical) zodiac, whole-sign houses. Tap a placement to ask about it.")
+                }
+            } else {
+                ContentUnavailableView("Add your birth date to see your chart", systemImage: "circle.dashed")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .orbitaraList()
+        .navigationTitle("Birth chart")
+        .navigationBarTitleDisplayMode(.large)
+        .task(id: profile) { chart = CastChart(profile) }
+    }
+}

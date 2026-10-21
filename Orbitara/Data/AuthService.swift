@@ -153,6 +153,8 @@ final class AuthService {
     func signOut() {
         ProfileStore.shared.clear()
         JournalStore.shared.clear()
+        WidgetBridge.clear()
+        Task { await PurchaseService.shared.signOut() }
         OnboardingDraft.clear()
         CloudBackup.clearSyncState()
         SkyRotation.onSignedOut()

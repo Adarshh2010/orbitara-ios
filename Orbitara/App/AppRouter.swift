@@ -5,6 +5,9 @@ import SwiftUI
 /// SubscriptionManager.prefillQuestion). Buttons across the app hand a question to Ask this way.
 @Observable
 final class AppRouter {
+    /// The one router, so Siri and Shortcuts can open a tab or hand Ask a question.
+    static let shared = AppRouter()
+
     var tab: MainTabView.Destination = .home
     /// Set by "Ask about…" buttons; Ask takes it and clears it.
     var askPrefill: String?

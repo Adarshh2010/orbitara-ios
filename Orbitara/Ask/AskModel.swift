@@ -81,7 +81,7 @@ final class AskModel {
             return
         }
         guard category != "Intimacy" || isPremium else {
-            notice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro", text: "This reading is part of Orbitara Pro. App Store purchases are not available on iPhone yet.")
+            notice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro", text: "This reading is part of Orbitara Pro.")
             return
         }
         var history: [[String: String]] = []
@@ -144,9 +144,9 @@ final class AskModel {
             case 401:
                 notice = AskNotice(kind: .retry, title: "Couldn't complete that", text: "We couldn't confirm it's you. Try again; if it keeps happening, sign out and back in.")
             case 402:
-                notice = AskNotice(kind: .allowance, title: "You're out of questions", text: "You've used all your questions. App Store question packs are not available on iPhone yet.")
+                notice = AskNotice(kind: .allowance, title: "You're out of questions", text: "You've used all your questions. Orbitara Pro gives you more, every day.")
             case 403:
-                notice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro", text: "This reading is part of Orbitara Pro. App Store purchases are not available on iPhone yet.")
+                notice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro", text: "This reading is part of Orbitara Pro.")
             case 409:
                 notice = AskNotice(kind: .retry, title: "Taking a moment", text: "Your question is still being processed. Wait a moment, then tap Retry.")
             case 429:

@@ -82,9 +82,16 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Explore (`ui/explore/`)
 
-- [ ] Explore screen and sections: Western, orbit, live sky, long reads
-- [ ] Planet sheet, event detail sheet, feature info sheet
-- [ ] Sound sanctuary, soul metrics, and any remaining Explore screens
+- [x] Explore: date, Tonight (orbit ring turned to the horizon, the two leading planets, the Moon
+      line, what is up now, Mercury's direction and next station, the Moon's house for you, the next
+      sky event), the big three (pages from SignReadings), tools (Birth chart, Intimacy, Tarot,
+      Numerology, Journal), the twelve signs and sign pages, today's three long reads
+- [x] Pushed pages: the sky now (almanac table), each planet, coming up in the sky, each event,
+      every long read with Keep reading, a searchable index of long reads, the birth chart
+- [x] Tarot (card of the day, the three-card spread for Pro, the paragraph that reads them
+      together, Read it against my chart) and Numerology (personal year and day)
+- [ ] Explore: Year ahead, Compatibility, Palm reading, Orba, Sound; the feature info sheet; the
+      retrograde guide on event pages; remote feature flags
 
 ## Profile (`ui/profile/`)
 
@@ -97,7 +104,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Chart (`ui/natal/`)
 
-- [ ] Natal wheel screen and wheel, big three intro, planet and house sheets
+- [x] Birth chart page: the wheel, the big three, every placement with its house (tap to ask)
+- [ ] Chart: big three intro on first open, planet and house sheets, chart story reader, report PDF
 
 ## Partner and compatibility (`ui/partner/`, `ui/compatibility/`)
 
@@ -105,7 +113,7 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Tarot (`ui/tarot/`)
 
-- [ ] Tarot screen, reading screen and body, card artwork
+- [x] Tarot screen and reading (card faces drawn natively; see Explore)
 
 ## Orba (`ui/void_/`)
 
@@ -113,7 +121,8 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Premium (`ui/premium/`)
 
-- [ ] Paywalls: Pro, natal chart unlock, compatibility report, year forecast, partner change
+- [x] Pro paywall (Premium/PaywallView)
+- [ ] Paywalls: natal chart unlock, compatibility report, year forecast, partner change
 - [ ] Buy credits, welcome and celebration screens, purchase feedback
 
 ## Data and services (Swift side)
@@ -135,17 +144,24 @@ One backend for both apps: nothing iPhone-only on the server.
 - [x] Sign in with Apple and Google (`AuthManager`), cloud backup (`CloudBackupManager`; the profile
       fields only, same documents, merged so Android's streak and journal stay), account deletion
       with Apple token revocation
-- [ ] Subscriptions and credits via RevenueCat (`SubscriptionManager`, `BillingManager`)
+- [x] Pro subscription via RevenueCat (same project and `pro` entitlement; logged in with the Firebase
+      uid): a native purchase sheet with live prices, Restore, Apple's subscription terms; offered
+      from Ask notices, three-card Tarot, Intimacy and Profile; Manage opens Apple's own sheet
+- [ ] Credit packs, natal chart unlock, compatibility report, 2027 forecast, partner change
 - [ ] Analytics and Crashlytics, remote config, streaks, tarot history, chart cache
-- [ ] Notifications: daily loop, push via Firebase and APNs
-- [ ] Widgets in WidgetKit (`widget/`)
+- [x] Notifications: morning reading (with that day's real headline) and night reflection (that day's
+      journal question), planned seven days ahead on the phone; settings page in Profile
+- [ ] Push via Firebase and APNs (needs the developer account), Android's DailyLoop planning
+- [x] Widgets in WidgetKit: Today (small, medium, Lock Screen) and Moon tonight (small, Lock Screen, StandBy)
 - [ ] Palm scan camera, sharing cards, review prompt, deep links, referral
 
 ## Shared core, still to move (`shared/` in the Android repo)
 
 - [x] Ask question bank and the day's recommended questions (70,272 cases checked)
-- [ ] Interpretations and readables, sign readings, aspect snippets, pre-generated content
-- [ ] Tarot data and readings database, tarot synthesis
+- [x] Long reads (readables), sign readings, the twelve signs, sky events to 2028, tarot deck and
+      readings, numerology (all with parity tests)
+- [ ] Interpretations, aspect snippets, pre-generated content, retrograde guide
+- [x] Tarot data and readings database, tarot synthesis
 - [ ] Compatibility engines and poetry, report builders (natal, year 2027, compatibility)
 - [x] Local natal chart and the Western view (`LocalNatalChart`, `westernView`), 750 charts checked
 - [ ] Numerology, Vimshottari dasha, Western charts, transits 2027
@@ -154,7 +170,10 @@ One backend for both apps: nothing iPhone-only on the server.
 
 - Text uses the same variable fonts and axis values; italic Cormorant is slanted the same way
   Android fakes it, until a real italic file is bundled.
-- The tab bar is the native iOS one (floating on iOS 26) in gold, not Android's drawn pill.
+- The tab bar is Orbitara's floating dock, the same as Android's pill (64 pt capsule, hairline rim,
+  a gold rule gliding to the chosen tab, filled gold icon), drawn over iOS glass. Android now uses
+  the same icons (house, two speech bubbles, closed book, sparkles, person in a circle) and the
+  same soft shadow.
 - The birthday is chosen on the native date wheel instead of three dropdowns; Continue stays off
   until the wheel has been moved (or a saved draft brings the date back), then the same read-back
   card confirms it.
@@ -169,6 +188,15 @@ One backend for both apps: nothing iPhone-only on the server.
 - Sign-up and log in use the onboarding look (serif title, one card, native fields with password
   autofill) instead of Android's dark glass panel, and add Sign in with Apple above Google.
 - Ask opens on the topic of the reader's focus; Android opens with no topic chosen.
+- Explore uses a native large title and pushes its deeper pages (sky table, planets, events, long
+  reads, the chart, Tarot) instead of Android's bottom sheets; signs and the big three are sheets
+  with detents. The sky now shows the bodies the phone computes (Sun to Saturn and the nodes).
+- Tarot cards are drawn natively (frame, number, suit emblem, name) rather than Android's canvas art.
+- Navigation bar titles use the serif; profile notifications open a native settings page.
+- Profile is an iOS Settings-style grouped list (large title, SF Symbol rows, log out and delete
+  at the end). Journal has a large title, a compose button and swipe to edit or delete. Ask has a
+  native inline bar (questions left, the question library, day and night) and a Messages-style
+  composer.
 - The launch screen is the same deep-space colour as Android's splash (#0A0A12), not white.
 - "Drawing your chart…" shows the reader's actual wheel drawing itself (cast on the phone by the
   shared LocalNatalChart) where Android shows a decorative astrolabe. Same step lines, badges and
@@ -186,9 +214,9 @@ The design here leads: the user will change Android to follow these.
 Built in Apple's own technologies, not only ported, because editorial featuring is the goal.
 
 - [x] Sign in with Apple beside Google and email, held to the same log in / sign up rules
-- [ ] WidgetKit: Home Screen, Lock Screen and StandBy widgets (today's reading, the Moon)
+- [x] WidgetKit: Home Screen, Lock Screen and StandBy widgets (today's reading, the Moon)
 - [ ] Live Activity and Dynamic Island for the Moon and big transits
-- [ ] App Intents: Siri, Shortcuts and Spotlight ("Ask Orbitara…", "Today's horoscope")
+- [x] App Intents: Siri, Shortcuts and Spotlight (Today, Ask Orbitara, Moon tonight)
 - [ ] Full Dynamic Type and VoiceOver pass on every screen
 - [ ] In-app events on the App Store (eclipses, retrogrades, new and full Moons)
 - [ ] App Attest for App Check, StoreKit 2 purchases through RevenueCat, push via APNs

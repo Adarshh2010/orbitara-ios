@@ -4,10 +4,9 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Profile (Android: ui/profile/ProfileScreen.kt): who the reader is, their Big Three and wheel,
-/// then the grouped rows: account, library, chart, preferences, support, log out and delete.
-/// Rows Android has for features not on iPhone yet (Pro, invites, compatibility, 2027, your
-/// person, streaks, Ask language) come back as those features are ported (see PORTING.md).
+/// Profile (Android: ui/profile/ProfileScreen.kt), laid out like iOS Settings: a large title, the
+/// reader at the top with their big three, their wheel, then grouped rows for the account, the
+/// library, the chart's details, preferences and support, with log out and delete at the end.
 struct ProfileView: View {
     let profile: UserProfile
 
@@ -20,32 +19,157 @@ struct ProfileView: View {
     @State private var confirmsLogOut = false
     @State private var showsDelete = false
     @State private var notificationsOn: Bool?
+    @State private var showsPaywall = false
+    @State private var managesSubscription = false
 
     private var auth: AuthService { .shared }
     private var account: AccountState { .shared }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+            List {
+                Section {
                     header
                     if !bigThree.isEmpty {
                         ProfileBigThree(placements: bigThree) { router.ask($0) }
-                            .padding(.top, 22)
+                            .padding(.vertical, 4)
                     }
-                    if let chart {
-                        Eyebrow("Your birth chart", color: .inkMuted)
-                            .padding(.top, 32)
-                        chartCard(chart)
-                            .padding(.top, 12)
-                    }
-                    groups
-                        .padding(.top, 32)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 40)
+                .listRowBackground(Color.card)
+
+                if let chart {
+                    Section {
+                        NavigationLink {
+                            BirthChartPage(profile: profile) { router.send($0, topic: nil) }
+                        } label: {
+                            NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant)
+                                .aspectRatio(1, contentMode: .fit)
+                                .padding(.vertical, 8)
+                                .accessibilityLabel("Your birth chart. Opens the full chart.")
+                        }
+                        if chart.timeUnknown {
+                            Text("Cast for 12:00. Add your birth time and your ascendant and houses appear; your planets read the same either way.")
+                                .textStyle(.todayCaption)
+                                .foregroundStyle(.inkSecondary)
+                        }
+                    } header: {
+                        Text("Your birth chart")
+                    }
+                    .listRowBackground(Color.card)
+                }
+
+                Section("Account") {
+                    Button {
+                        if account.isPremium { managesSubscription = true } else { showsPaywall = true }
+                    } label: {
+                        LabeledContent {
+                            Text(account.isPremium ? "Manage" : "")
+                        } label: {
+                            Label(account.isPremium ? "Orbitara Pro" : "Get Orbitara Pro", systemImage: "sparkles")
+                                .foregroundStyle(account.isPremium ? Color.ink : Color.gold)
+                        }
+                    }
+                    if auth.isSignedIn {
+                        LabeledContent {
+                            Text(account.questionsAvailable.map { $0 == 1 ? "1 left" : "\($0) left" } ?? "—")
+                        } label: {
+                            Label("Questions", systemImage: "bubble.left")
+                        }
+                        if let email = auth.email, !email.isEmpty {
+                            LabeledContent {
+                                Text(email).lineLimit(1).truncationMode(.middle)
+                            } label: {
+                                Label("Signed in as", systemImage: "envelope")
+                            }
+                        }
+                    } else {
+                        Button {
+                            showsLogin = true
+                        } label: {
+                            Label("Log in", systemImage: "person.crop.circle")
+                                .foregroundStyle(.gold)
+                        }
+                    }
+                }
+                .listRowBackground(Color.card)
+
+                Section("Library") {
+                    Button {
+                        router.tab = .journal
+                    } label: {
+                        LabeledContent {
+                            let written = JournalStore.shared.entries.count
+                            Text(written == 0 ? "" : String(written))
+                        } label: {
+                            Label("Journal", systemImage: "book.closed")
+                        }
+                    }
+                }
+                .listRowBackground(Color.card)
+
+                Section {
+                    detail("Date of birth", "calendar", birthDateText)
+                    detail("Birth time", "clock", birthTimeText)
+                    detail("Birth place", "mappin.and.ellipse", profile.birthPlace.isEmpty ? nil : profile.birthPlace)
+                } header: {
+                    Text("Your chart")
+                } footer: {
+                    if missingDetails.isEmpty {
+                        Text("Birth details are locked to keep your chart exact.")
+                    }
+                }
+                .listRowBackground(Color.card)
+
+                Section("Preferences") {
+                    NavigationLink {
+                        NotificationSettingsView(profile: profile)
+                    } label: {
+                        LabeledContent {
+                            Text(notificationSummary)
+                        } label: {
+                            Label("Daily notifications", systemImage: "bell")
+                        }
+                    }
+                    Toggle(isOn: Binding(get: { appearance.isDark }, set: { appearance.set(dark: $0) })) {
+                        Label("Dark mode", systemImage: "moon")
+                    }
+                    .sensoryFeedback(.selection, trigger: appearance.isDark)
+                }
+                .listRowBackground(Color.card)
+
+                Section("Support") {
+                    Button {
+                        if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
+                    } label: {
+                        Label("Help", systemImage: "questionmark.circle")
+                    }
+                    Button {
+                        requestReview()
+                    } label: {
+                        Label("Rate Orbitara", systemImage: "star")
+                    }
+                    Link(destination: URL(string: "https://myorbitara.app/terms.html")!) {
+                        Label("Terms of use", systemImage: "doc.text")
+                    }
+                    Link(destination: URL(string: "https://myorbitara.app/privacy.html")!) {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
+                }
+                .listRowBackground(Color.card)
+
+                if auth.isSignedIn {
+                    Section {
+                        Button("Log out") { confirmsLogOut = true }
+                            .foregroundStyle(.ink)
+                        Button("Delete account", role: .destructive) { showsDelete = true }
+                    }
+                    .listRowBackground(Color.card)
+                }
             }
-            .scrollIndicators(.hidden)
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .foregroundStyle(.ink)
+            .tint(.gold)
             .background {
                 ZStack {
                     Color.canvas
@@ -53,7 +177,12 @@ struct ProfileView: View {
                 }
                 .ignoresSafeArea()
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Profile")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CelestialThemeSwitch(width: 48, height: 26)
+                }
+            }
             .task(id: profile) { chart = CastChart(profile) }
             .task(id: auth.accountKey) {
                 AccountState.shared.reset(for: auth.accountKey)
@@ -66,6 +195,8 @@ struct ProfileView: View {
                 Text("Your chart and readings stay in your account. Log in again to see them.")
             }
             .sheet(isPresented: $showsDelete) { DeleteAccountSheet() }
+            .sheet(isPresented: $showsPaywall) { PaywallView() }
+            .manageSubscriptionsSheet(isPresented: $managesSubscription)
             .fullScreenCover(isPresented: $showsLogin) {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
                          onNeedsProfile: {
@@ -84,17 +215,16 @@ struct ProfileView: View {
             Avatar(name: profile.name, size: 64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name.isEmpty ? "Add your name" : profile.name)
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 28, lineHeight: 33, tracking: -0.3))
                     .foregroundStyle(profile.name.isEmpty ? Color.inkMuted : Color.ink)
                     .lineLimit(1)
                 Text(account.isPremium ? "Orbitara Pro" : "Free plan")
                     .textStyle(.todayBody.size(15, lineHeight: 20).weight(.medium))
                     .foregroundStyle(account.isPremium ? Color.gold : Color.inkSecondary)
             }
-            Spacer(minLength: 0)
-            CelestialThemeSwitch(width: 48, height: 26)
         }
-        .padding(.top, 16)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 
     private var bigThree: [(String, String)] {
@@ -105,84 +235,26 @@ struct ProfileView: View {
         return [("Sun", SunSign.name(month: profile.birthMonth, day: profile.birthDay))]
     }
 
-    private func chartCard(_ chart: CastChart) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return VStack(alignment: .leading, spacing: 12) {
-            NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant)
-                .aspectRatio(1, contentMode: .fit)
-                .padding(12)
-            if chart.timeUnknown {
-                Text("Cast for 12:00. Add your birth time and your ascendant and houses appear; your planets read the same either way.")
-                    .textStyle(.todayCaption)
-                    .foregroundStyle(.inkSecondary)
-                    .padding([.horizontal, .bottom], 16)
+    /// A locked detail of the chart, or "Add" when it is missing.
+    private func detail(_ title: String, _ symbol: String, _ value: String?) -> some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                Text(value ?? "Add").lineLimit(1)
+                if value != nil {
+                    Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.inkMuted)
+                        .accessibilityLabel("Locked")
+                }
             }
+        } label: {
+            Label(title, systemImage: symbol)
         }
-        .background(Color.card, in: shape)
-        .overlay(shape.strokeBorder(Color.hairline, lineWidth: 0.6))
     }
 
-    // MARK: Groups
-
-    private var groups: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            ProfileGroup(title: "Account") {
-                if auth.isSignedIn {
-                    let left = account.questionsAvailable
-                    ProfileRow(title: "Questions", symbol: "bubble.left",
-                               value: left.map { $0 == 1 ? "1 left" : "\($0) left" }, chevron: false, last: auth.email == nil)
-                    if let email = auth.email, !email.isEmpty {
-                        ProfileRow(title: "Signed in as", symbol: "envelope", value: email, chevron: false, last: true)
-                    }
-                } else {
-                    ProfileRow(title: "Log in", symbol: "person.crop.circle", accent: true, last: true) { showsLogin = true }
-                }
-            }
-
-            ProfileGroup(title: "Library") {
-                let written = JournalStore.shared.entries.count
-                ProfileRow(title: "Journal", symbol: "book", value: written == 0 ? nil : String(written), last: true) { router.tab = .journal }
-            }
-
-            ProfileGroup(title: "Your chart", footer: missingDetails.isEmpty ? "Birth details are locked to keep your chart exact." : nil) {
-                ProfileRow(title: "Date of birth", symbol: "calendar", value: birthDateText ?? "Add", chevron: false, locked: birthDateText != nil)
-                ProfileRow(title: "Birth time", symbol: "clock", value: birthTimeText ?? "Add", chevron: false, locked: birthTimeText != nil)
-                ProfileRow(title: "Birth place", symbol: "mappin.and.ellipse",
-                           value: profile.birthPlace.isEmpty ? "Add" : profile.birthPlace,
-                           chevron: false, locked: !profile.birthPlace.isEmpty, last: true)
-            }
-
-            ProfileGroup(title: "Preferences") {
-                ProfileRow(title: "Daily notifications", symbol: "bell",
-                           value: notificationsOn.map { $0 ? "On" : "Off" }) {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                }
-                ProfileToggleRow(title: "Dark mode", symbol: "moon", isOn: Binding(
-                    get: { appearance.isDark },
-                    set: { appearance.set(dark: $0) }
-                ))
-            }
-
-            ProfileGroup(title: "Support") {
-                ProfileRow(title: "Help", symbol: "envelope") {
-                    if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
-                }
-                ProfileRow(title: "Rate Orbitara", symbol: "star") { requestReview() }
-                ProfileRow(title: "Terms of use", symbol: "doc.text") {
-                    if let url = URL(string: "https://myorbitara.app/terms.html") { openURL(url) }
-                }
-                ProfileRow(title: "Privacy policy", symbol: "lock.shield", last: true) {
-                    if let url = URL(string: "https://myorbitara.app/privacy.html") { openURL(url) }
-                }
-            }
-
-            if auth.isSignedIn {
-                ProfileGroup(title: nil) {
-                    ProfileRow(title: "Log out", chevron: false) { confirmsLogOut = true }
-                    ProfileRow(title: "Delete account", chevron: false, destructive: true, last: true) { showsDelete = true }
-                }
-            }
-        }
+    private var notificationSummary: String {
+        guard let on = notificationsOn else { return "" }
+        guard on else { return "Off" }
+        let count = DailyReminders.slots.filter(DailyReminders.isOn).count
+        return count == 0 ? "Off" : count == DailyReminders.slots.count ? "On" : "\(count) on"
     }
 
     private var birthDateText: String? {
@@ -287,116 +359,5 @@ private struct ProfileBigThree: View {
         case "Moon": "What does my Moon in \(sign) need from the people close to me?"
         default: "How do people see me with \(sign) rising, and how can I use that?"
         }
-    }
-}
-
-/// A titled group of rows on one card (Android: ProfileGroup).
-struct ProfileGroup<Content: View>: View {
-    let title: String?
-    var footer: String?
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title {
-                Eyebrow(title, color: .inkMuted)
-                    .padding(.leading, 4)
-            }
-            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-            VStack(spacing: 0) { content }
-                .background(Color.card, in: shape)
-                .overlay(shape.strokeBorder(Color.hairline, lineWidth: 0.6))
-            if let footer {
-                Text(footer)
-                    .textStyle(.todayCaption)
-                    .foregroundStyle(.inkMuted)
-                    .padding(.horizontal, 4)
-            }
-        }
-    }
-}
-
-/// One row (Android: ProfileRow): an icon, the title, an optional value, and a chevron or lock.
-struct ProfileRow: View {
-    let title: String
-    var symbol: String?
-    var value: String?
-    var chevron = true
-    var locked = false
-    var accent = false
-    var destructive = false
-    var last = false
-    var action: (() -> Void)?
-
-    var body: some View {
-        let row = HStack(spacing: 14) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: 16))
-                    .foregroundStyle(accent ? Color.gold : Color.inkSecondary)
-                    .frame(width: 22)
-            }
-            Text(title)
-                .textStyle(.bodyLarge)
-                .foregroundStyle(destructive ? Color.red : accent ? Color.gold : Color.ink)
-            Spacer(minLength: 12)
-            if let value {
-                Text(value)
-                    .textStyle(.bodyMedium)
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            if locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.inkMuted)
-            } else if chevron, action != nil {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.inkMuted)
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
-
-        VStack(spacing: 0) {
-            if let action {
-                Button(action: action) { row }
-                    .buttonStyle(.plain)
-            } else {
-                row
-                    .accessibilityElement(children: .combine)
-            }
-            if !last {
-                Hairline().padding(.leading, symbol == nil ? 16 : 52)
-            }
-        }
-    }
-}
-
-/// A row with a switch (Android: ProfileRow with `toggle`).
-struct ProfileToggleRow: View {
-    let title: String
-    let symbol: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.inkSecondary)
-                    .frame(width: 22)
-                Text(title)
-                    .textStyle(.bodyLarge)
-                    .foregroundStyle(.ink)
-            }
-        }
-        .tint(.gold)
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
-        .sensoryFeedback(.selection, trigger: isOn)
     }
 }

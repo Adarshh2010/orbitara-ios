@@ -11,7 +11,34 @@
 		0B1A00000000000000000021 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000031 /* FirebaseAuth */; };
 		0B1A00000000000000000022 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000032 /* GoogleSignIn */; };
 		0B1A00000000000000000023 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000033 /* FirebaseFirestore */; };
+		0B1A00000000000000000024 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000034 /* RevenueCat */; };
+		0B1A00000000000000000057 /* OrbitaraCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000012 /* OrbitaraCore.xcframework */; };
+		0B1A0000000000000000005C /* OrbitaraWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000050 /* OrbitaraWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		0B1A0000000000000000005E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0B1A00000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0B1A00000000000000000052;
+			remoteInfo = OrbitaraWidgetsExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0B1A0000000000000000005B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				0B1A0000000000000000005C /* OrbitaraWidgetsExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0B1A00000000000000000001 /* Orbitara.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Orbitara.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -19,12 +46,32 @@
 		0B1A00000000000000000012 /* OrbitaraCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = OrbitaraCore.xcframework; sourceTree = "<group>"; };
 		0B1A00000000000000000015 /* Orbitara.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Orbitara.xcconfig; sourceTree = "<group>"; };
 		0B1A00000000000000000016 /* Orbitara.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Orbitara.entitlements; sourceTree = "<group>"; };
+		0B1A00000000000000000050 /* OrbitaraWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OrbitaraWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0B1A0000000000000000005A /* Exceptions for "OrbitaraWidgets" folder in "OrbitaraWidgetsExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				OrbitaraWidgets.entitlements,
+			);
+			target = 0B1A00000000000000000052 /* OrbitaraWidgetsExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0B1A00000000000000000002 /* Orbitara */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Orbitara;
+			sourceTree = "<group>";
+		};
+		0B1A00000000000000000051 /* OrbitaraWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0B1A0000000000000000005A /* Exceptions for "OrbitaraWidgets" folder in "OrbitaraWidgetsExtension" target */,
+			);
+			path = OrbitaraWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -38,6 +85,15 @@
 				0B1A00000000000000000021 /* FirebaseAuth in Frameworks */,
 				0B1A00000000000000000022 /* GoogleSignIn in Frameworks */,
 				0B1A00000000000000000023 /* FirebaseFirestore in Frameworks */,
+				0B1A00000000000000000024 /* RevenueCat in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B1A00000000000000000054 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B1A00000000000000000057 /* OrbitaraCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -48,6 +104,7 @@
 			isa = PBXGroup;
 			children = (
 				0B1A00000000000000000002 /* Orbitara */,
+				0B1A00000000000000000051 /* OrbitaraWidgets */,
 				0B1A00000000000000000011 /* Config */,
 				0B1A00000000000000000014 /* Frameworks */,
 				0B1A00000000000000000005 /* Products */,
@@ -66,6 +123,7 @@
 			isa = PBXGroup;
 			children = (
 				0B1A00000000000000000001 /* Orbitara.app */,
+				0B1A00000000000000000050 /* OrbitaraWidgetsExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -90,10 +148,12 @@
 				0B1A00000000000000000007 /* Sources */,
 				0B1A00000000000000000003 /* Frameworks */,
 				0B1A00000000000000000008 /* Resources */,
+				0B1A0000000000000000005B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				0B1A0000000000000000005D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0B1A00000000000000000002 /* Orbitara */,
@@ -103,10 +163,31 @@
 				0B1A00000000000000000031 /* FirebaseAuth */,
 				0B1A00000000000000000032 /* GoogleSignIn */,
 				0B1A00000000000000000033 /* FirebaseFirestore */,
+				0B1A00000000000000000034 /* RevenueCat */,
 			);
 			productName = Orbitara;
 			productReference = 0B1A00000000000000000001 /* Orbitara.app */;
 			productType = "com.apple.product-type.application";
+		};
+		0B1A00000000000000000052 /* OrbitaraWidgetsExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0B1A00000000000000000056 /* Build configuration list for PBXNativeTarget "OrbitaraWidgetsExtension" */;
+			buildPhases = (
+				0B1A00000000000000000053 /* Sources */,
+				0B1A00000000000000000054 /* Frameworks */,
+				0B1A00000000000000000055 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0B1A00000000000000000051 /* OrbitaraWidgets */,
+			);
+			name = OrbitaraWidgetsExtension;
+			productName = OrbitaraWidgetsExtension;
+			productReference = 0B1A00000000000000000050 /* OrbitaraWidgetsExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -119,6 +200,9 @@
 				LastUpgradeCheck = 2710;
 				TargetAttributes = {
 					0B1A00000000000000000006 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					0B1A00000000000000000052 = {
 						CreatedOnToolsVersion = 27.1;
 					};
 				};
@@ -136,18 +220,27 @@
 			packageReferences = (
 				0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				0B1A00000000000000000042 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */,
 			);
 			productRefGroup = 0B1A00000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				0B1A00000000000000000006 /* Orbitara */,
+				0B1A00000000000000000052 /* OrbitaraWidgetsExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0B1A00000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B1A00000000000000000055 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -164,7 +257,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0B1A00000000000000000053 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0B1A0000000000000000005D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0B1A00000000000000000052 /* OrbitaraWidgetsExtension */;
+			targetProxy = 0B1A0000000000000000005E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0B1A0000000000000000000C /* Debug */ = {
@@ -364,6 +472,62 @@
 			};
 			name = Release;
 		};
+		0B1A00000000000000000058 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OrbitaraWidgets/OrbitaraWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OrbitaraWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Orbitara;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.orbitara.astrology.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		0B1A00000000000000000059 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OrbitaraWidgets/OrbitaraWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OrbitaraWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Orbitara;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.orbitara.astrology.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -381,6 +545,15 @@
 			buildConfigurations = (
 				0B1A0000000000000000000E /* Debug */,
 				0B1A0000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0B1A00000000000000000056 /* Build configuration list for PBXNativeTarget "OrbitaraWidgetsExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B1A00000000000000000058 /* Debug */,
+				0B1A00000000000000000059 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -404,6 +577,14 @@
 				minimumVersion = 9.2.0;
 			};
 		};
+		0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/RevenueCat/purchases-ios-spm.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -421,6 +602,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFirestore;
+		};
+		0B1A00000000000000000034 /* RevenueCat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */;
+			productName = RevenueCat;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

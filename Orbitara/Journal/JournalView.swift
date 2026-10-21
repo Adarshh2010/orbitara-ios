@@ -13,34 +13,59 @@ struct JournalView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.canvas.ignoresSafeArea()
-                EngravedSky(plate: SkyRotation.forSlot("journal_top"), placement: .headerEnd, intensity: 0.6)
-                LowerSky(plate: SkyRotation.forSlot("journal_foot", pool: SkyRotation.companions), intensity: 0.45)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header
-                        if store.loadFailed {
-                            loadError
-                        } else if store.entries.isEmpty {
-                            starters
-                                .padding(.top, 12)
-                        } else {
-                            ForEach(store.entries) { entry in
-                                JournalEntryRow(entry: entry,
-                                                onEdit: { composing = entry },
-                                                onDelete: { toDelete = entry },
-                                                onTalk: { talk(about: entry) })
+            List {
+                if store.loadFailed {
+                    loadError
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else if store.entries.isEmpty {
+                    starters
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    ForEach(store.entries) { entry in
+                        JournalEntryRow(entry: entry,
+                                        onEdit: { composing = entry },
+                                        onDelete: { toDelete = entry },
+                                        onTalk: { talk(about: entry) })
+                            .listRowBackground(Color.clear)
+                            .listRowSeparatorTint(Color.hairline)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("Delete", systemImage: "trash", role: .destructive) { toDelete = entry }
                             }
-                            Hairline()
-                        }
+                            .swipeActions(edge: .leading) {
+                                if !entry.isSavedReading {
+                                    Button("Edit", systemImage: "pencil") { composing = entry }
+                                        .tint(.gold)
+                                }
+                            }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 40)
                 }
-                .refreshable { store.reload() }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    Color.canvas
+                    EngravedSky(plate: SkyRotation.forSlot("journal_top"), placement: .headerEnd, intensity: 0.6)
+                    LowerSky(plate: SkyRotation.forSlot("journal_foot", pool: SkyRotation.companions), intensity: 0.45)
+                }
+                .ignoresSafeArea()
+            }
+            .refreshable { store.reload() }
+            .navigationTitle("Journal")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        newEntry(prompt: nil)
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("New entry")
+                }
+            }
+            .tint(.gold)
+            .sensoryFeedback(.selection, trigger: composing?.id)
             .fullScreenCover(item: $composing) { entry in
                 JournalComposer(entry: entry, isNew: !store.entries.contains { $0.id == entry.id })
             }
@@ -56,32 +81,6 @@ struct JournalView: View {
                 Button("OK", role: .cancel) {}
             }
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 6) {
-                Eyebrow("Wellness")
-                Text("Journal")
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 44, tracking: 0))
-                    .foregroundStyle(.ink)
-            }
-            Spacer()
-            Button {
-                newEntry(prompt: nil)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(.ink)
-                    .frame(width: 40, height: 40)
-                    .overlay(Circle().strokeBorder(Color.hairline, lineWidth: 0.8))
-            }
-            .buttonStyle(.orbitaraPress)
-            .accessibilityLabel("New entry")
-            .sensoryFeedback(.selection, trigger: composing?.id)
-        }
-        .padding(.top, 20)
-        .padding(.bottom, 8)
     }
 
     /// The empty page: a few plain ways to begin, each opening the page with that line.
@@ -147,7 +146,6 @@ private struct JournalEntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Hairline()
             HStack(spacing: 0) {
                 Text(entry.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().hour().minute()))
                     .textStyle(.todayCaption)
@@ -189,7 +187,7 @@ private struct JournalEntryRow: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.bottom, 4)
         }
         .contextMenu {
             if !entry.isSavedReading {

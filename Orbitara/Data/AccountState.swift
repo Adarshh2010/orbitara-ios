@@ -8,7 +8,9 @@ import Observation
 final class AccountState {
     static let shared = AccountState()
 
-    private(set) var isPremium = false
+    /// Pro, by the server's account state or by the App Store, whichever says so first.
+    var isPremium: Bool { serverPremium || PurchaseService.shared.isPro }
+    private(set) var serverPremium = false
     private(set) var natalChartUnlocked = false
     /// Today's Pro questions plus any bought or earned ones; nil until the server has answered.
     private(set) var questionsAvailable: Int?
@@ -28,7 +30,7 @@ final class AccountState {
 
     func apply(_ json: [String: Any]) {
         owner = AuthService.shared.accountKey
-        isPremium = json["isPremium"] as? Bool ?? false
+        serverPremium = json["isPremium"] as? Bool ?? false
         natalChartUnlocked = json["natalChartUnlocked"] as? Bool ?? false
         let questions = max(0, (json["questions"] as? Int) ?? (json["credits"] as? Int) ?? 0)
         questionsAvailable = max(0, (json["questionsAvailable"] as? Int) ?? questions)
@@ -38,7 +40,7 @@ final class AccountState {
     func reset(for account: String) {
         guard owner != account else { return }
         owner = account
-        isPremium = false
+        serverPremium = false
         natalChartUnlocked = false
         questionsAvailable = nil
     }
