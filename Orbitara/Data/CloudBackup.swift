@@ -4,10 +4,12 @@ import MapKit
 
 /// The reader's profile in the cloud, so it follows them to a new phone, Android or iPhone
 /// (Android: data/CloudBackupManager.kt). The same two documents, with the same fields:
-/// users/{uid}/backups/latest holds the profile, users/{uid} the identity mirror. Writes merge, so
-/// the streak and journal Android keeps there are never touched from here.
+/// users/{uid}/backups/latest holds the profile and the journal, users/{uid} the identity mirror.
+/// Writes merge, so the streak Android keeps there is never touched from here.
 enum CloudBackup {
     private static let blockedKey = "orbitara.backup.uploadBlockedUid"
+    /// Android's cap (CloudBackupManager.MAX_JOURNAL_BYTES), under Firestore's 1 MB document limit.
+    private static let maxJournalBytes = 700_000
 
     /// Brings the account's saved profile onto this phone after a log in. Nil when the account has
     /// no complete profile in the cloud, or the read failed (then uploads stay off until a later
@@ -20,6 +22,9 @@ enum CloudBackup {
             let hasProfile = !((backup.get("profile_name") as? String) ?? "").isEmpty
             let source = hasProfile ? backup : try await users.getDocument(source: .server)
             UserDefaults.standard.removeObject(forKey: blockedKey)
+            if let journal = backup.get("journal") as? String, !journal.isEmpty {
+                JournalStore.shared.mergeRestored(journal)
+            }
             guard source.exists, var profile = profile(from: source, fallbackName: user.displayName) else { return nil }
             await locate(&profile)
             return profile
@@ -54,6 +59,8 @@ enum CloudBackup {
             "profile_coreFocus": profile.coreFocus,
         ]
         if (0 ... 10).contains(profile.lifeScore) { backup["profile_lifeScore"] = profile.lifeScore }
+        // The reader's own words are the one thing they could not recreate on a new phone.
+        if let journal = JournalStore.shared.exportJSON(maxBytes: maxJournalBytes) { backup["journal"] = journal }
 
         var mirror: [String: Any] = [
             "uid": user.uid,

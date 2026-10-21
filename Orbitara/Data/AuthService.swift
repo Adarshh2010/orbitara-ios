@@ -152,6 +152,7 @@ final class AuthService {
     /// Signs out and forgets this reader on this phone (Android: AuthManager.logout).
     func signOut() {
         ProfileStore.shared.clear()
+        JournalStore.shared.clear()
         OnboardingDraft.clear()
         CloudBackup.clearSyncState()
         SkyRotation.onSignedOut()

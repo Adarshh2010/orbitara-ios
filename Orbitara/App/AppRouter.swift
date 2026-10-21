@@ -16,6 +16,8 @@ final class AppRouter {
     init() {
         switch DebugLaunch.tab {
         case "ask": tab = .ask
+        case "journal": tab = .journal
+        case "explore": tab = .explore
         case "profile": tab = .profile
         default: break
         }

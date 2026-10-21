@@ -140,7 +140,8 @@ struct ProfileView: View {
             }
 
             ProfileGroup(title: "Library") {
-                ProfileRow(title: "Journal", symbol: "book", last: true) { router.tab = .journal }
+                let written = JournalStore.shared.entries.count
+                ProfileRow(title: "Journal", symbol: "book", value: written == 0 ? nil : String(written), last: true) { router.tab = .journal }
             }
 
             ProfileGroup(title: "Your chart", footer: missingDetails.isEmpty ? "Birth details are locked to keep your chart exact." : nil) {

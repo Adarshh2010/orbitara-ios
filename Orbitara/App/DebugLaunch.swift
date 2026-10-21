@@ -22,7 +22,7 @@ enum DebugLaunch {
     /// A section of Home to scroll to after launch (`-orbitaraScrollTo moon`).
     static var scrollTo: String? { UserDefaults.standard.string(forKey: "orbitaraScrollTo") }
 
-    /// The main tab to open on (`-orbitaraTab ask` or `profile`).
+    /// The main tab to open on (`-orbitaraTab ask`, `journal`, `explore` or `profile`).
     static var tab: String? { UserDefaults.standard.string(forKey: "orbitaraTab") }
 
     /// Forces night (YES) or day (NO) regardless of the clock.

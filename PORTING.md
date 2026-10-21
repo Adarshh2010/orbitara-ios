@@ -75,7 +75,10 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 
 ## Journal (`ui/journal/`)
 
-- [ ] Journal screen and prompts
+- [x] Journal: starters, entries (date, mood, question, words, Talk it through), the writing page
+      with the day's question and mood words, edit and delete; stored in Android's JSON with iOS
+      file protection, backed up and restored with the cloud backup
+- [ ] Journal: saving readings from Ask into the journal ("ask:" entries display already)
 
 ## Explore (`ui/explore/`)
 
@@ -133,7 +136,7 @@ One backend for both apps: nothing iPhone-only on the server.
       fields only, same documents, merged so Android's streak and journal stay), account deletion
       with Apple token revocation
 - [ ] Subscriptions and credits via RevenueCat (`SubscriptionManager`, `BillingManager`)
-- [ ] Analytics and Crashlytics, remote config, streaks, journal, tarot history, chart cache
+- [ ] Analytics and Crashlytics, remote config, streaks, tarot history, chart cache
 - [ ] Notifications: daily loop, push via Firebase and APNs
 - [ ] Widgets in WidgetKit (`widget/`)
 - [ ] Palm scan camera, sharing cards, review prompt, deep links, referral

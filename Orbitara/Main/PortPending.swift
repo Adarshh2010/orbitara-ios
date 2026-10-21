@@ -24,10 +24,6 @@ struct PortPending: View {
     }
 }
 
-struct JournalView: View {
-    var body: some View { PortPending(title: "Journal", source: "ui/journal/JournalScreen.kt") }
-}
-
 struct ExploreView: View {
     let profile: UserProfile
     var body: some View { PortPending(title: "Explore", source: "ui/explore/ExploreScreen.kt") }
