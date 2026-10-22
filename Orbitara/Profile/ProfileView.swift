@@ -178,11 +178,6 @@ struct ProfileView: View {
                 .ignoresSafeArea()
             }
             .navigationTitle("Profile")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CelestialThemeSwitch(width: 48, height: 26)
-                }
-            }
             .task(id: profile) { chart = CastChart(profile) }
             .task(id: auth.accountKey) {
                 AccountState.shared.reset(for: auth.accountKey)

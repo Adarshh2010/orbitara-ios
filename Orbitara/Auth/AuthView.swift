@@ -100,6 +100,7 @@ struct AuthView: View {
         }
         isLoading = true
         error = nil
+        notice = nil
         Task {
             let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
             let result = await AuthService.shared.sendPasswordReset(email: address)

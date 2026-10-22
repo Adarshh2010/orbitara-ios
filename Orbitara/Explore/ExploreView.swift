@@ -71,11 +71,6 @@ struct ExploreView: View {
                 .ignoresSafeArea()
             }
             .navigationTitle("Explore")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CelestialThemeSwitch(width: 48, height: 26)
-                }
-            }
             .refreshable { refresh() }
             .navigationDestination(for: ExploreRoute.self) { route in
                 destination(route)

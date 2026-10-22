@@ -25,7 +25,6 @@ struct AskView: View {
                     conversation
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationTitle("Ask")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -43,7 +42,6 @@ struct AskView: View {
                         Image(systemName: "books.vertical")
                     }
                     .accessibilityLabel("Every question")
-                    CelestialThemeSwitch(width: 48, height: 26)
                 }
             }
             .sheet(isPresented: $showsLibrary) {
@@ -76,6 +74,8 @@ struct AskView: View {
             .onChange(of: router.askPrefill) { consumePrefill() }
             .onChange(of: model.category) { shuffle() }
         }
+        // Outside the navigation stack, so it sits above the app's dock rather than behind it.
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
     }
 
     private var topics: some View {

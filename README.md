@@ -89,3 +89,13 @@ asset tokens, never literals. Reader-facing copy follows the Android banned-word
 - [ ] Export a 1024 px master of the app icon (the current one is the 512 px Play icon scaled up).
 - [ ] Bundle the full font families (Cormorant italic and weights, DM Sans weights).
 - [ ] Set the development team in Signing & Capabilities.
+
+## Authentication email and checks
+
+Password-reset emails use Firebase Authentication's email template and sender settings. The
+account owner is configuring `support@myorbitara.app` and its domain manually; the iOS app does
+not override the sender or require mailbox credentials. Failed delivery requests show an error
+and can be retried, while unknown accounts receive the same generic confirmation.
+
+Run `bash scripts/check-ask-answer.sh` for the Ask response-parser checks. They exercise the
+production parser locally without sending questions or emails, or spending account credits.

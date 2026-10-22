@@ -96,12 +96,26 @@ final class AuthService {
         }
     }
 
-    /// Always reports success, so the reply cannot be used to probe which emails are registered.
+    /// Keep registered and unknown addresses indistinguishable, but report transport failures
+    /// so an offline reader is not told an email is on its way.
     func sendPasswordReset(email: String) async -> AuthOutcome {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !email.isEmpty else { return .failure("Please enter your email address first.") }
-        try? await Auth.auth().sendPasswordReset(withEmail: email)
-        return .success
+        guard Self.looksLikeEmail(email) else { return .failure(Self.badEmail) }
+        do {
+            try await Auth.auth().sendPasswordReset(withEmail: email)
+            return .success
+        } catch {
+            switch Self.code(of: error) {
+            case .userNotFound: return .success
+            case .networkError:
+                return .failure("We couldn't send the reset email. Check your connection and try again.")
+            case .tooManyRequests:
+                return .failure("Too many attempts. Please wait a minute and try again.")
+            default:
+                return .failure("We couldn't send the reset email just now. Please try again.")
+            }
+        }
     }
 
     // MARK: Google

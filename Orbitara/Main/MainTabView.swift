@@ -52,9 +52,9 @@ struct MainTabView: View {
             if !keyboardUp {
                 OrbitaraDock(selection: Binding(get: { router.tab }, set: { router.tab = $0 }))
                     .background(alignment: .bottom) {
-                        LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas.opacity(0.92), Color.canvas],
+                        // Only within the dock's own height: nothing placed above the dock is covered.
+                        LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas.opacity(0.85), Color.canvas],
                                        startPoint: .top, endPoint: .bottom)
-                            .frame(height: 110)
                             .ignoresSafeArea(edges: .bottom)
                             .allowsHitTesting(false)
                     }
