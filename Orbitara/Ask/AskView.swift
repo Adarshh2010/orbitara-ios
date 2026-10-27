@@ -165,7 +165,9 @@ struct AskView: View {
                 if let milestoneLine { Text(milestoneLine).textStyle(.todayCaption).padding(12).background(Color.card, in: Capsule()).padding(.top, 8).accessibilityAddTraits(.updatesFrequently) }
             }
             .background(QuietPresentationProbe(surface: presentationSurface).frame(width: 0, height: 0))
+            .appliesNavigationInset()
         }
+        .measuresNavigationInset()
         // Outside the navigation stack, so it sits above the app's dock rather than behind it.
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         #if DEBUG

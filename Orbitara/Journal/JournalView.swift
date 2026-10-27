@@ -10,6 +10,11 @@ struct JournalView: View {
     @State private var chosenPrompt: String?
     @State private var toDelete: JournalEntry?
     @State private var deleteFailed = false
+    @AppStorage("orbitara.journal.theme") private var themeKey = JournalTheme.yourDay.rawValue
+    @State private var promptOffset = 0
+
+    private var theme: JournalTheme { JournalTheme(rawValue: themeKey) ?? .yourDay }
+    private var prompt: String { theme.question(on: .now, offset: promptOffset) }
 
     var body: some View {
         NavigationStack {
@@ -18,11 +23,29 @@ struct JournalView: View {
                     loadError
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                } else if store.entries.isEmpty {
-                    starters
+                } else {
+                    daily
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                } else {
+                        .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 28, trailing: 24))
+                    pagesHeader
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 4, trailing: 24))
+                    if store.entries.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("A thought, a day, something to remember.")
+                                .textStyle(.todayReading.size(21, lineHeight: 30))
+                                .foregroundStyle(.inkSecondary)
+                            Text("Your saved words will appear here.")
+                                .textStyle(.todayCaption)
+                                .foregroundStyle(.inkMuted)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 8, trailing: 24))
+                    }
+
                     ForEach(store.entries) { entry in
                         JournalEntryRow(entry: entry,
                                         onEdit: { composing = entry },
@@ -80,29 +103,89 @@ struct JournalView: View {
             .alert("Couldn't delete the entry. Please try again.", isPresented: $deleteFailed) {
                 Button("OK", role: .cancel) {}
             }
+            .appliesNavigationInset()
+        }
+        .measuresNavigationInset()
+    }
+
+    /// Today's page (Android: JournalHome's daily prompt): the date, a theme to write in, one
+    /// question that holds for the day, and the way in.
+    private var daily: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .textStyle(.todayCaption)
+                .foregroundStyle(.inkSecondary)
+            ScrollView(.horizontal) {
+                HStack(spacing: 22) {
+                    ForEach(JournalTheme.allCases) { choice in
+                        Button {
+                            themeKey = choice.rawValue
+                            promptOffset = 0
+                        } label: {
+                            VStack(alignment: .leading, spacing: 7) {
+                                Text(choice.label)
+                                    .textStyle(.todayCaption.size(13))
+                                    .foregroundStyle(choice == theme ? Color.ink : Color.inkSecondary)
+                                Rectangle().fill(choice == theme ? Color.gold : .clear).frame(width: 24, height: 1)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(choice == theme ? .isSelected : [])
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .padding(.top, 12)
+            .sensoryFeedback(.selection, trigger: themeKey)
+            Text(theme.invitation)
+                .textStyle(.todayCaption)
+                .foregroundStyle(.inkSecondary)
+                .padding(.top, 14)
+            Text(prompt)
+                .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 30, lineHeight: 36, tracking: -0.2))
+                .foregroundStyle(.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+                .id(prompt)
+                .transition(.opacity)
+            Button {
+                newEntry(prompt: prompt)
+            } label: {
+                Text("Write an entry")
+                    .textStyle(.todayBody.size(15).weight(.semibold))
+                    .foregroundStyle(.primaryInk)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(.primaryFill, in: Capsule())
+            }
+            .buttonStyle(.orbitaraPress)
+            .padding(.top, 22)
+            Button("Another question") {
+                withAnimation(.easeInOut(duration: 0.3)) { promptOffset += 1 }
+            }
+            .textStyle(.todayCaption.size(13))
+            .foregroundStyle(.gold)
+            .frame(minHeight: 44)
+            .buttonStyle(.plain)
         }
     }
 
-    /// The empty page: a few plain ways to begin, each opening the page with that line.
-    private var starters: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Eyebrow("Start with", color: .inkMuted)
-                .padding(.bottom, 6)
-            let lines = ["Write about your day", "Who made you smile today?", "How are you feeling right now?", "One good thing that happened"]
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                Button {
-                    newEntry(prompt: line)
-                } label: {
-                    Text(line)
-                        .textStyle(.ritual.size(24, lineHeight: 30))
-                        .foregroundStyle(.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 16)
-                        .contentShape(Rectangle())
+    private var pagesHeader: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            HStack(alignment: .firstTextBaseline) {
+                Text("Your pages")
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 27, lineHeight: 33, tracking: 0))
+                    .foregroundStyle(.ink)
+                Spacer()
+                if !store.entries.isEmpty {
+                    Text("\(store.entries.count) \(store.entries.count == 1 ? "entry" : "entries")")
+                        .textStyle(.todayCaption.size(11))
+                        .foregroundStyle(.inkSecondary)
                 }
-                .buttonStyle(.plain)
-                if index < lines.count - 1 { Hairline() }
             }
+            .padding(.top, 24)
         }
     }
 

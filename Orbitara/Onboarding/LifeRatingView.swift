@@ -60,10 +60,12 @@ struct LifeRatingView: View {
                     Text(level.recognition)
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 18, lineHeight: 27, tracking: 0))
                         .foregroundStyle(.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
                     Text(level.next)
                         .textStyle(.bodySmall.size(13, lineHeight: 18))
                         .foregroundStyle(.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 14)
                 }
                 .padding(20)

@@ -31,6 +31,12 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             List {
+                Text("Profile")
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 44, tracking: -0.3))
+                    .foregroundStyle(.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 0, trailing: 4))
                 Section {
                     header
                     NavigationLink("Edit profile") { EditProfileView(profile: profile) }
@@ -238,6 +244,7 @@ struct ProfileView: View {
                 .ignoresSafeArea()
             }
             .navigationTitle("Profile")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showsInvite) { InviteView(profile: profile) }
             .task { consumeInvite() }
             .onChange(of: router.inviteRequested) { consumeInvite() }
@@ -265,7 +272,9 @@ struct ProfileView: View {
                              OnboardingDraft.clear()
                          })
             }
+            .appliesNavigationInset()
         }
+        .measuresNavigationInset()
     }
 
     // MARK: Header

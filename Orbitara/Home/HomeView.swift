@@ -149,7 +149,9 @@ struct HomeView: View {
             .background { HomeOfferHost(profile: profile, sign: sign) }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showsMoonHistory) { MoonHistoryView(profile: profile, onAsk: router.ask) }
+            .appliesNavigationInset()
         }
+        .measuresNavigationInset()
         .task(id: ChartProfileKey(profile: profile)) {
             await chartModel.load(profile)
             if DebugLaunch.page == "moonHistory" { showsMoonHistory = true }

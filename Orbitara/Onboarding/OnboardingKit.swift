@@ -14,27 +14,39 @@ struct OnboardingQuestion<Content: View, Button: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let eyebrow {
-                Eyebrow(eyebrow)
-                    .padding(.top, 66)
+            // The question scrolls when a step holds more than the screen does, so nothing is ever
+            // squeezed or cut; the one button stays where the thumb expects it.
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let eyebrow {
+                        Eyebrow(eyebrow)
+                            .padding(.top, 66)
+                    }
+                    Text(headline)
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 43, tracking: -0.4))
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, eyebrow == nil ? 84 : 10)
+                    if let sub {
+                        Text(sub)
+                            .textStyle(.todayBody.size(15, lineHeight: 22))
+                            .foregroundStyle(.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 14)
+                    }
+                    content
+                        .padding(.top, 40)
+                        .padding(.bottom, 24)
+                }
+                .frame(maxWidth: .infinity)
             }
-            Text(headline)
-                .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 43, tracking: -0.4))
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-                .padding(.top, eyebrow == nil ? 84 : 10)
-            if let sub {
-                Text(sub)
-                    .textStyle(.todayBody.size(15, lineHeight: 22))
-                    .foregroundStyle(.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 14)
-            }
-            content
-                .padding(.top, 40)
-            Spacer(minLength: 24)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             button
+                .padding(.top, 8)
                 .padding(.bottom, 18)
         }
         .padding(.horizontal, 24)

@@ -79,7 +79,9 @@ struct ExploreView: View {
             .navigationTitle("Explore")
             .refreshable { refresh() }
             .navigationDestination(for: ExploreRoute.self) { route in
-                destination(route)
+                // Also set here: a page opened by a link can be pushed before Explore's first
+                // page has ever been on screen.
+                destination(route).appliesNavigationInset()
             }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
             .fullScreenCover(item: $wellness) { page in
@@ -144,7 +146,9 @@ struct ExploreView: View {
                     refresh()
                 }
             }
+            .appliesNavigationInset()
         }
+        .measuresNavigationInset()
     }
 
     private func refresh() {
