@@ -134,7 +134,7 @@ struct HomeView: View {
                 .task {
                     if let section = router.homeSection ?? DebugLaunch.scrollTo {
                         try? await Task.sleep(for: .seconds(2))
-                        proxy.scrollTo(section, anchor: .top)
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.6)) { proxy.scrollTo(section, anchor: .top) }
                         router.homeSection = nil
                     }
                 }

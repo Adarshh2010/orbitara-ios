@@ -71,6 +71,14 @@ struct SoundView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in audio.pause() }
         .onDisappear { audio.pause(); audio.stop(); paywall = false }
         .modifier(RemoteFeatureGate(key: "sound", title: "Sound"))
+        #if DEBUG
+        .task {
+            // Store recordings (`-orbitaraLive YES`): press play so the breathing circle moves.
+            guard DebugLaunch.live, !audio.isPlaying else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            togglePlay()
+        }
+        #endif
         .sensoryFeedback(.success, trigger: finished)
         .sensoryFeedback(.selection, trigger: selectedHz)
     }

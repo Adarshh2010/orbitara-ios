@@ -29,8 +29,6 @@ struct SkyNowPage: View {
                 ForEach(ordered.filter { WesternSky.visible.contains($0.id) }) { body in
                     row(body)
                 }
-            } footer: {
-                Text("Worked out for right now · tap a planet to read what it means")
             }
             let nodes = ordered.filter { !WesternSky.visible.contains($0.id) }
             if !nodes.isEmpty {

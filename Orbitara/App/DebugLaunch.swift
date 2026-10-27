@@ -37,6 +37,9 @@ enum DebugLaunch {
     /// Opens a tarot reading straight away (`-orbitaraTarot daily` or `three`), for store captures.
     static var tarot: String? { UserDefaults.standard.string(forKey: "orbitaraTarot") }
 
+    /// Plays demo states out in time instead of all at once (`-orbitaraLive YES`), for recordings.
+    static var live: Bool { UserDefaults.standard.bool(forKey: "orbitaraLive") }
+
     /// Forces night (YES) or day (NO) regardless of the clock.
     static var dark: Bool? {
         UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
@@ -67,6 +70,7 @@ enum DebugLaunch {
     static var askDemo: String? { nil }
     static var chartSystem: String? { nil }
     static var tarot: String? { nil }
+    static var live: Bool { false }
     static var page: String? { nil }
     static var dark: Bool? { nil }
     static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }

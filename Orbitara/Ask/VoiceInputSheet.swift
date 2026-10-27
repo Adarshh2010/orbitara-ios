@@ -1,3 +1,4 @@
+import OrbitaraCore
 import SwiftUI
 
 struct VoiceInputSheet: View {
@@ -23,13 +24,14 @@ struct VoiceInputSheet: View {
                         .textStyle(.ritual.size(26, lineHeight: 32))
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 96)
-                    Text("Review your words before sending. Voice input doesn’t use a question.")
-                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                        .multilineTextAlignment(.center)
+                    if model.transcript.isEmpty, !failed, let example {
+                        Text("“\(example)”")
+                            .textStyle(.ritual.size(19, lineHeight: 25))
+                            .foregroundStyle(.inkMuted)
+                            .multilineTextAlignment(.center)
+                            .transition(.opacity)
+                    }
                     controls
-                    Text("Apple converts your speech to text. Some phones or languages need a connection. Orbitara doesn’t store your audio.")
-                        .textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                        .multilineTextAlignment(.center)
                 }
                 .padding(24)
             }
@@ -58,6 +60,15 @@ struct VoiceInputSheet: View {
         case .failed: "Voice"
         }
     }
+
+    /// One question the reader could say, from a free topic, as Android offers it.
+    @State private var example: String? = {
+        let topics = AskQuestionBank.shared.topics.filter { !$0.isPro }
+        guard let topic = topics.randomElement() else { return nil }
+        return AskQuestionBank.shared.shuffled(topic: topic, personName: YourPersonStore.shared.current?.firstName, count: 1).first
+    }()
+
+    private var failed: Bool { if case .failed = model.stage { true } else { false } }
 
     private var words: String {
         if case .failed(let failure) = model.stage { return failure.message }

@@ -20,15 +20,6 @@ struct SkyLiveControl: View {
             }
             .buttonStyle(.borderless).tint(.gold)
             .disabled(owner != AuthService.shared.accountKey || store.isWorking(target))
-            Text("Follow for up to 8 hours. Countdown times use calculated sky events. Other details refresh when you open Orbitara.")
-                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            if target == "moon" {
-                Text("Moonrise and moonset use your saved birth-place coordinates and this iPhone’s clock. Without coordinates, only the Moon phase is shown.")
-                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            } else {
-                Text("Timed updates become available within 8 hours of the event. Peak-night updates are available on the dates shown.")
-                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            }
             if let message = store.message, store.messageTarget == target {
                 Text(message).textStyle(.todayCaption).foregroundStyle(.inkSecondary).accessibilityAddTraits(.updatesFrequently)
             }
@@ -42,10 +33,6 @@ struct SkyLiveManagementView: View {
     @State private var owner = AuthService.shared.accountKey
     var body: some View {
         List {
-            Section {
-                Text("Follow the Moon from Today, or open a sky event in Explore and choose Follow on Lock Screen.")
-                Text("You can follow two updates at a time. Orbitara refreshes their sky facts while open and marks older snapshots for refresh. Countdown clocks use the calculated event times.")
-            }.listRowBackground(Color.card)
             if !store.authorized {
                 Section {
                     Text("Live Activities are turned off for Orbitara. You can allow them in this iPhone’s Settings.")

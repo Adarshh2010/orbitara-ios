@@ -245,6 +245,9 @@ struct TarotReadingView: View {
             let already = model.hasDaily
             if !already { _ = model.drawDaily() }
             flipped = [already]
+            #if DEBUG
+            if DebugLaunch.tarot != nil { flipped = [false] }
+            #endif
         }
         .onChange(of: allFlipped) { _, done in if done { revealHaptic += 1 } }
     }
@@ -411,10 +414,6 @@ private struct TarotSections: View {
                 .opacity(index < visible ? 1 : 0)
                 .offset(y: index < visible ? 0 : 12)
             }
-            Text("Cards are drawn at random from a full 78-card deck. Each reading is based on the card’s traditional meaning.")
-                .textStyle(.todayCaption)
-                .foregroundStyle(.inkMuted)
-                .opacity(visible >= sections.count ? 1 : 0)
         }
         .task {
             if reduceMotion { visible = sections.count; return }
@@ -744,8 +743,6 @@ struct NumerologyPage: View {
                         onAsk("I'm in a personal year \(year.int32Value) in numerology. What does that mean for my year, read with my birth chart?")
                     }
                     .textStyle(.todayBody.weight(.semibold))
-                } footer: {
-                    Text("Traditional numerology from your birthday and today's date. No astronomy is involved.")
                 }
             }
             if year == nil {

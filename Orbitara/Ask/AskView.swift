@@ -125,7 +125,7 @@ struct AskView: View {
                 shuffle()
                 #if DEBUG
                 if let demo = DebugLaunch.askDemo.flatMap({ AskDemo.all[$0] }) {
-                    model.showDemo(question: demo.question, answer: demo.answer, category: demo.category)
+                    model.showDemo(question: demo.question, answer: demo.answer, category: demo.category, live: DebugLaunch.live)
                 }
                 if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); debugVoice = true } }
                 #endif

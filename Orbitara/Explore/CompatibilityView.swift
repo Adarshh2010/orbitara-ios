@@ -86,8 +86,6 @@ struct CompatibilityView: View {
                     }
                     .textStyle(.todayBody.weight(.semibold))
                     Button("Change your person") { editing = true }
-                } footer: {
-                    Text("Checking is free. Orbitara compares your two sun signs: the angle between them, their elements and their modes.")
                 }
                 .listRowBackground(Color.card)
             } else if userSign == nil {
@@ -113,8 +111,6 @@ struct CompatibilityView: View {
             }
             Section {
                 NavigationLink("Compatibility report") { CompatibilityReportEntry(profile: profile) }
-            } footer: {
-                Text("A separate report for any couple. Creating one doesn’t change Your person.")
             }.listRowBackground(Color.card)
         }
         .listStyle(.insetGrouped)
@@ -200,8 +196,6 @@ struct PersonEditor: View {
                     TextField("Their name", text: $name)
                         .textContentType(.givenName)
                         .textInputAutocapitalization(.words)
-                } footer: {
-                    Text("Add their name so the reading knows who it is for.")
                 }
                 Section {
                     DatePicker("Date of birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
@@ -209,8 +203,6 @@ struct PersonEditor: View {
                         .labelsHidden()
                 } header: {
                     Text("Date of birth")
-                } footer: {
-                    Text("Enter their full date of birth. The reading is calculated from it.")
                 }
                 if let message {
                     Section { Text(message).foregroundStyle(.red) }
@@ -219,7 +211,7 @@ struct PersonEditor: View {
                     Section {
                         Button("Get one extra change") { showsPurchase = true }.disabled(saving)
                     } footer: {
-                        Text("One-time purchase. Your person changes only when you tap Save.")
+                        Text("One-time purchase.")
                     }
                 }
             }

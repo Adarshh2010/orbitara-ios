@@ -32,14 +32,10 @@ struct CompatibilityReportEntry: View {
                 }
             } header: {
                 Text("Who is this report for?")
-            } footer: {
-                Text("Enter their full date of birth. This is separate from Your person and doesn’t change who your love questions are read against.")
             }.listRowBackground(Color.card)
             Section {
                 Button("Read the free preview") { prepare() }
                     .disabled(!dateConfirmed || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } footer: {
-                Text("The preview is free. Opening it doesn’t use a report allowance. Birth times aren’t assumed; an uncertain Moon sign is left out.")
             }.listRowBackground(Color.card)
             if let message { Section { Text(message).foregroundStyle(.red) } }
             if !saved.isEmpty, AuthService.shared.isSignedIn {
@@ -95,7 +91,7 @@ struct ReportReaderView: View {
                 if model.owner == AuthService.shared.accountKey {
                     ReportReaderContent(document: model.document)
                     if model.checking { ProgressView("Checking your report…") }
-                    if model.writing { ProgressView("Writing your report… This can take a couple of minutes.") }
+                    if model.writing { ProgressView("Writing your report…") }
                     if let notice = model.notice {
                         Text(notice).textStyle(.todayBody).foregroundStyle(.inkSecondary).accessibilityAddTraits(.updatesFrequently)
                     }
@@ -157,9 +153,9 @@ struct ReportReaderView: View {
                 Text("Attraction, feelings, how you talk, love, friction and repair, the long run, things to do together, questions and a closing letter.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Get one report") { showsPurchase = true }
-                Text("One purchase for one couple. Pro doesn’t include report allowances.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text("One-time purchase.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
             }
-            Button("Check status and purchases") {
+            Button("Restore purchase") {
                 Task {
                     _ = await PurchaseService.shared.checkProduct(model.prepared.kind.product)
                     await model.checkStatus()

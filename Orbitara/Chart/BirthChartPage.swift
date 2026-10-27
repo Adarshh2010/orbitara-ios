@@ -71,6 +71,14 @@ struct BirthChartPage: View {
             }
         }
         .onAppear { hostTab = router.tab; presentIntroductionIfNeeded() }
+        #if DEBUG
+        .task {
+            // Store recordings (`-orbitaraChart flip`): the Western wheel, then the Vedic kundali.
+            guard DebugLaunch.chartSystem == "flip" else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            withAnimation(.easeInOut(duration: 0.4)) { system = .vedic }
+        }
+        #endif
         .task(id: LoadKey(profile: profile, attempt: attempt, uid: AuthService.shared.accountKey)) {
             guard profileOwner == AuthService.shared.accountKey else { model.cancel(); return }
             await model.load(profile)
@@ -124,7 +132,6 @@ struct BirthChartPage: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your sky, the moment you arrived").textStyle(.ritual.size(28, lineHeight: 34)).foregroundStyle(.ink)
-                Text("Tap any planet or house to read what it means for you.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 if let note = s.note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted) }
             }.padding(.vertical, 6)
             Picker("Zodiac", selection: $system) {

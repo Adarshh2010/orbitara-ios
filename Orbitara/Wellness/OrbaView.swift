@@ -2,7 +2,13 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// A private, foreground-only minute. The thought is never persisted or sent by this view.
+/// Orba (Android: ui/void_/VoidScreen.kt and VoidExperience.kt): a full-screen, 60-second reset,
+/// always at night. The reader writes one thought; for a minute the disc and the words inside it
+/// shrink together while short breathing lines change, until the disc becomes one point of warm
+/// light that brightens once and goes out.
+///
+/// The thought is never persisted or sent by this view. It leaves only if the reader taps
+/// "Talk it through", which hands it to Ask.
 struct OrbaView: View {
     private enum Phase { case input, breathing, complete }
     @Environment(\.dismiss) private var dismiss
@@ -12,7 +18,6 @@ struct OrbaView: View {
     @State private var thought = ""
     @State private var elapsed = 0.0
     @State private var lastTick = ProcessInfo.processInfo.systemUptime
-    @State private var paused = false
     @State private var muted = false
     @State private var audio = WellnessAudio()
     @FocusState private var writing: Bool
@@ -23,157 +28,317 @@ struct OrbaView: View {
         WellnessCopy.shared?.timeline.first(where: { progress >= $0.start && progress < $0.end })?.text
             ?? "You are here. That is enough."
     }
+    private var placeholder: String {
+        let first = ProfileStore.shared.profile?.name.split(separator: " ").first.map(String.init) ?? ""
+        return first.isEmpty ? "Write what is bothering you" : "Write what is bothering you, \(first)"
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    if phase == .input { input }
-                    else if phase == .breathing { experience }
-                    else { completion }
-                    if let error = audio.error {
-                        Text(error).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    }
-                }
-                .frame(maxWidth: 540)
-                .frame(maxWidth: .infinity)
-                .padding(24)
+        ZStack {
+            Color.canvas.ignoresSafeArea()
+            if !reduceMotion {
+                LoopingVideo(name: "wellness_sky_loop")
+                    .opacity(0.65)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background {
-                ZStack {
-                    Color.canvas
-                    EngravedSky(plate: SkyRotation.forSlot("orba"), placement: .footerEnd, intensity: 0.4)
-                }.ignoresSafeArea()
+            EngravedSky(plate: SkyRotation.forSlot("orba"), placement: .low, intensity: 0.45)
+                .ignoresSafeArea()
+
+            Group {
+                switch phase {
+                case .input: input
+                case .breathing: experience
+                case .complete: completion
+                }
             }
-            .navigationTitle("Orba")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Close Orba")
+            .transition(.opacity)
+
+            if !reduceMotion {
+                VStack {
+                    Spacer()
+                    // The video's licence (CC BY 4.0) asks for this line.
+                    Text("Sky: ESO/B. Tafreshi (CC BY 4.0)")
+                        .font(OrbitaraFont.sans(10))
+                        .foregroundStyle(Color.inkMuted.opacity(0.5))
+                        .padding(.bottom, 2)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        muted.toggle()
-                        if muted { audio.pause() }
-                        else if phase == .breathing && !paused { _ = audio.play("orba_piano", volume: 0.35) }
-                    } label: {
-                        Image(systemName: muted ? "speaker.slash" : "speaker.wave.2").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(muted ? "Unmute piano" : "Mute piano")
-                }
+                .ignoresSafeArea(.keyboard)
+                .allowsHitTesting(false)
             }
         }
+        .animation(.easeInOut(duration: 0.7), value: phase)
         .preferredColorScheme(.dark)
         .tint(.gold)
-        .onReceive(Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()) { _ in tick() }
+        .onAppear { if !muted { _ = audio.play("orba_piano", volume: 0.35) } }
+        .onReceive(Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()) { _ in tick() }
         .onChange(of: scenePhase) { _, value in
-            if value != .active && phase == .breathing { pause() }
+            if value != .active { audio.pause() } else if !muted, phase != .complete { _ = audio.play("orba_piano", volume: 0.35) }
             lastTick = ProcessInfo.processInfo.systemUptime
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
-            if phase == .breathing { pause() }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in audio.pause() }
         .onDisappear { audio.pause(); audio.stop(); thought = "" }
         .modifier(RemoteFeatureGate(key: "orba", title: "Orba"))
         .sensoryFeedback(.success, trigger: phase == .complete)
+        #if DEBUG
+        .task {
+            // Store recordings (`-orbitaraLive YES`): a thought is written, then let go.
+            guard DebugLaunch.live, thought.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            for ch in "I keep replaying what I said in the meeting." {
+                thought.append(ch)
+                try? await Task.sleep(for: .milliseconds(55))
+            }
+            try? await Task.sleep(for: .seconds(0.9))
+            begin()
+        }
+        #endif
+    }
+
+    private func closeButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 17, weight: .regular)).foregroundStyle(.inkMuted)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(label)
     }
 
     private var input: some View {
-        VStack(spacing: 20) {
-            Eyebrow("Orbitara wellness")
-            Text("Set down one thought").textStyle(.heroHeadline.size(34, lineHeight: 40))
-                .accessibilityAddTraits(.isHeader)
-            Text("Write what is on your mind. For the next minute, just breathe and watch it drift away.")
-                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-            disc(progress: 0).frame(height: writing ? 150 : 260)
-            TextField("Write what is bothering you", text: $thought, axis: .vertical)
-                .lineLimit(2 ... 5).textStyle(.todayBody).focused($writing)
-                .padding(18).background(Color.card, in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline))
-                .accessibilityLabel("The thought you want to set down")
-                .privacySensitive()
-                .onChange(of: thought) { _, value in if value.count > 400 { thought = String(value.prefix(400)) } }
-            PrimaryPill("Begin") { begin() }
-                .disabled(thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Text("Inspired by pixelthoughts.co").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+        VStack(spacing: 0) {
+            HStack { closeButton("Close Orba") { dismiss() }; Spacer() }
+                .padding(.horizontal, 8)
+            VStack(spacing: 10) {
+                Text("Set down one thought")
+                    .font(OrbitaraFont.serif(writing ? 24 : 32))
+                    .foregroundStyle(.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if !writing {
+                    Text("Write what is on your mind. For the next minute, just breathe and watch it drift away.")
+                        .textStyle(.todayBody.size(15, lineHeight: 22))
+                        .foregroundStyle(.inkSecondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 28)
+            .padding(.top, writing ? 4 : 20)
+            Spacer(minLength: 12)
+            OrbaDisc(text: "", progress: 0, firm: !thought.trimmingCharacters(in: .whitespaces).isEmpty, breathe: !reduceMotion)
+                .frame(width: 280, height: 280)
+                .scaleEffect(writing ? 0.65 : 1)
+            Spacer(minLength: 12)
+            VStack(spacing: 16) {
+                TextField("", text: $thought, prompt: Text(placeholder).foregroundStyle(Color.inkMuted))
+                    .textStyle(.todayBody)
+                    .foregroundStyle(.ink)
+                    .focused($writing)
+                    .submitLabel(.done)
+                    .onSubmit { begin() }
+                    .privacySensitive()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.separator, lineWidth: 0.8))
+                    .accessibilityLabel("The thought you want to set down")
+                    .onChange(of: thought) { _, value in if value.count > 400 { thought = String(value.prefix(400)) } }
+                if !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    PrimaryPill("Begin") { begin() }
+                        .frame(minWidth: 160)
+                        .transition(.opacity)
+                }
+                if !writing {
+                    Text("Inspired by pixelthoughts.co")
+                        .font(OrbitaraFont.custom(.sans, size: 11, italic: true))
+                        .foregroundStyle(.inkMuted)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, writing ? 8 : 24)
+            .animation(.easeOut(duration: 0.3), value: thought.isEmpty)
         }
-        .multilineTextAlignment(.center).foregroundStyle(.ink)
+        .animation(.spring(response: 0.4, dampingFraction: 1), value: writing)
+        .onAppear {
+            Task { try? await Task.sleep(for: .seconds(0.5)); if DebugLaunch.live == false { writing = true } }
+        }
     }
 
     private var experience: some View {
-        VStack(spacing: 28) {
-            disc(progress: progress).frame(height: 290)
-            Text(line).textStyle(.heroHeadline.size(26, lineHeight: 34))
-                .multilineTextAlignment(.center).foregroundStyle(.ink)
-                .frame(minHeight: 80).accessibilityAddTraits(.updatesFrequently)
-            ProgressView(value: progress).tint(.gold)
-                .accessibilityLabel("Your minute").accessibilityValue("\(Int(elapsed)) of 60 seconds")
-            SecondaryPill(title: paused ? "Resume" : "Pause") {
-                if paused {
-                    lastTick = ProcessInfo.processInfo.systemUptime
-                    paused = false
-                    if !muted { _ = audio.play("orba_piano", volume: 0.35) }
-                } else { pause() }
+        ZStack(alignment: .topLeading) {
+            GeometryReader { geo in
+                OrbaDisc(text: thought, progress: progress, firm: true, breathe: !reduceMotion)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                Text(line)
+                    .font(OrbitaraFont.serif(26))
+                    .foregroundStyle(.ink)
+                    .multilineTextAlignment(.center)
+                    .frame(width: geo.size.width - 64)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2 + 150)
+                    .id(line)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.9), value: line)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
-            if paused { Text("Your minute is paused.").textStyle(.todayCaption).foregroundStyle(.inkSecondary) }
+            HStack {
+                closeButton("End early") { dismiss() }
+                Spacer()
+                Button {
+                    muted.toggle()
+                    if muted { audio.pause() } else { _ = audio.play("orba_piano", volume: 0.35) }
+                } label: {
+                    Image(systemName: muted ? "speaker.slash" : "speaker.wave.2").font(.system(size: 17))
+                        .foregroundStyle(.inkMuted).frame(width: 44, height: 44)
+                }
+                .opacity(0.7)
+                .accessibilityLabel(muted ? "Unmute" : "Mute")
+            }
+            .padding(.horizontal, 8)
         }
     }
 
     private var completion: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "sparkle").font(.system(size: 52, weight: .ultraLight)).foregroundStyle(.gold)
-                .padding(.top, 70).accessibilityHidden(true)
-            Text("That was your minute.").textStyle(.heroHeadline.size(34, lineHeight: 40))
+        VStack(spacing: 0) {
+            Text("That was your minute.")
+                .font(OrbitaraFont.serif(32))
+                .foregroundStyle(.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("Take one more slow breath before you go.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-            PrimaryPill("Done") { dismiss() }
-            SecondaryPill(title: "Talk it through") {
-                let clean = thought.trimmingCharacters(in: .whitespacesAndNewlines)
-                let prompt = "Something has been on my mind:\n\n\(clean)\n\nHelp me think this through calmly. Keep it kind and plain. If my chart is relevant, use it briefly; if not, leave astrology out."
-                thought = ""
-                dismiss()
-                onTalk(prompt)
+            Text("Take one more slow breath before you go.")
+                .textStyle(.todayBody.size(15, lineHeight: 22))
+                .foregroundStyle(.inkSecondary)
+                .padding(.top, 12)
+            VStack(spacing: 12) {
+                PrimaryPill("Done") { dismiss() }
+                    .frame(maxWidth: .infinity)
+                SecondaryPill(title: "Talk it through") {
+                    let clean = thought.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let prompt = "Something has been on my mind:\n\n\(clean)\n\nHelp me think this through calmly. Keep it kind and plain. If my chart is relevant, use it briefly; if not, leave astrology out."
+                    thought = ""
+                    dismiss()
+                    onTalk(prompt)
+                }
             }
+            .frame(maxWidth: 280)
+            .padding(.top, 48)
         }
-        .multilineTextAlignment(.center).foregroundStyle(.ink)
-    }
-
-    private func disc(progress: Double) -> some View {
-        let eased = 1 - pow(1 - progress, 3)
-        let scale = reduceMotion ? 1 : 1 - 0.96 * eased
-        return ZStack {
-            Circle().strokeBorder(Color.gold.opacity(0.18), lineWidth: 0.8).frame(width: 260, height: 260)
-            Circle().fill(Color.card).overlay(Circle().strokeBorder(Color.gold.opacity(0.6), lineWidth: 1))
-                .frame(width: 208, height: 208)
-            Text(thought).privacySensitive().textStyle(.todayBody.weight(.medium)).foregroundStyle(.ink)
-                .multilineTextAlignment(.center).lineLimit(4).frame(width: 150)
-                .opacity(phase == .input ? 1 : max(0, 1 - progress / 0.48))
-        }
-        .scaleEffect(scale)
-        .opacity(reduceMotion ? 1 : min(1, (1 - progress) / 0.15))
-        .offset(y: reduceMotion ? 0 : -80 * eased)
-        .accessibilityHidden(true)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func begin() {
-        guard !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard phase == .input, !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         writing = false
         elapsed = 0
         lastTick = ProcessInfo.processInfo.systemUptime
-        paused = false
         phase = .breathing
-        if !muted { _ = audio.play("orba_piano", volume: 0.35) }
+        if !muted, !audio.isPlaying { _ = audio.play("orba_piano", volume: 0.35) }
     }
 
-    private func pause() { paused = true; audio.pause() }
-
+    /// The minute only runs while Orba is on screen; a pause holds it rather than jumping ahead.
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         defer { lastTick = now }
-        guard phase == .breathing, !paused, scenePhase == .active else { return }
-        elapsed = min(60, elapsed + min(0.25, max(0, now - lastTick)))
+        guard phase == .breathing, scenePhase == .active else { return }
+        elapsed = min(60, elapsed + min(0.1, max(0, now - lastTick)))
         if elapsed >= 60 { phase = .complete; audio.pause(); audio.stop() }
+    }
+}
+
+/// The disc (Android: OrbaDisc and VoidExperience): a plain filled disc with a gold ring and one
+/// quiet outer ring, the thought inside it. Over the minute both shrink together and rise a little,
+/// slowly at first so the words stay readable, then the disc gives way to a point of warm light.
+private struct OrbaDisc: View {
+    let text: String
+    let progress: Double
+    var firm = true
+    var breathe = true
+
+    @State private var breathIn = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let shrink = Self.smoothStep(0.04, 0.88, progress)
+            let scale = 1 - (1 - 0.03) * shrink
+            let cy = progress > 0 ? h * 0.42 : h / 2
+            let center = CGPoint(x: w / 2, y: cy - cy * 0.5 * shrink)
+            let discAlpha = 1 - Self.smoothStep(0.84, 0.92, progress)
+            let textAlpha = 1 - Self.smoothStep(0.70, 0.84, progress)
+            let starIn = Self.smoothStep(0.84, 0.93, progress)
+            let starAlpha = starIn * (1 - Self.smoothStep(0.95, 1, progress))
+            let ring = firm ? 1.0 : 0.45
+            ZStack {
+                if discAlpha > 0.01 {
+                    ZStack {
+                        Circle().strokeBorder(Color.gold.opacity(0.18 * ring * (1 - shrink)), lineWidth: 0.8)
+                            .frame(width: 208 * 1.35, height: 208 * 1.35)
+                        Circle().fill(Color.cardElevated)
+                            .overlay(Circle().strokeBorder(Color.gold.opacity(0.6 * ring), lineWidth: 1))
+                            .frame(width: 208, height: 208)
+                        if !text.isEmpty {
+                            Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                                .privacySensitive()
+                                .font(OrbitaraFont.sans(16, .medium))
+                                .lineSpacing(3)
+                                .foregroundStyle(.ink)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(4)
+                                .frame(width: 208 * 0.7)
+                                .opacity(textAlpha)
+                        }
+                    }
+                    .scaleEffect(scale * (breathe ? (breathIn ? 1.015 : 0.985) : 1))
+                    .opacity(discAlpha)
+                }
+                if starAlpha > 0.01 {
+                    let glow = 3 + 9 * starIn
+                    Circle()
+                        .fill(RadialGradient(colors: [Color(red: 1, green: 0.96, blue: 0.85).opacity(0.55 * starAlpha), .clear],
+                                             center: .center, startRadius: 0, endRadius: glow * 2.6))
+                        .frame(width: glow * 5.2, height: glow * 5.2)
+                    Circle().fill(Color(red: 1, green: 0.96, blue: 0.85).opacity(starAlpha)).frame(width: 4.4, height: 4.4)
+                }
+            }
+            .position(center)
+        }
+        .onAppear {
+            guard breathe else { return }
+            withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) { breathIn = true }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func smoothStep(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
+        let t = min(max((x - e0) / (e1 - e0), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+}
+
+/// A muted video that loops forever behind the page (Android: CosmicVideoLoopPlayer).
+private struct LoopingVideo: UIViewRepresentable {
+    let name: String
+
+    func makeUIView(context: Context) -> PlayerView {
+        let view = PlayerView()
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mp4") else { return view }
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        view.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        player.play()
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: PlayerView, coordinator: ()) {
+        uiView.playerLayer.player?.pause()
+        uiView.looper = nil
+    }
+
+    final class PlayerView: UIView {
+        var looper: AVPlayerLooper?
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 }

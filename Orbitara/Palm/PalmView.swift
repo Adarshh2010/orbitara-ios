@@ -33,7 +33,6 @@ struct PalmView: View {
                 if importing { ProgressView("Preparing your photo…") }
                 if model.isLoading {
                     ProgressView("Reading the visible lines in your photo…")
-                    Text("This can take a moment. You can return to this reading later.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 } else if let reading = model.reading {
                     if reading.isValidPalm { resultView(reading) }
                     else {
@@ -67,7 +66,6 @@ struct PalmView: View {
                 if model.photo != nil, !busy {
                     Button("Start over") { confirmsReset = true }.frame(minHeight: 44)
                 }
-                disclosure
                 } else { ProgressView("Opening your palm reader…") }
             }.padding(24)
         }
@@ -223,14 +221,6 @@ struct PalmView: View {
         Button("Read it against my chart") { onAsk(askDraft(reading)) }.frame(minHeight: 44)
         ShareLink(item: shareText(reading)) { Label("Share reading", systemImage: "square.and.arrow.up") }.frame(minHeight: 44)
         Text("The reading begins with your photograph. Its language draws on the classical palmistry tradition described in Cheiro’s Palmistry for All.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-    }
-
-    private var disclosure: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Hairline()
-            Text("A traditional reading for reflection, based on the visible features of your photograph. Palm lines do not establish personality, health or lifespan.")
-            Text("Your photo is sent to Orbitara’s reading service when you confirm. Your photo and reading expire on this phone after 24 hours. Start over or log out to remove them sooner.")
-        }.textStyle(.todayCaption).foregroundStyle(.inkMuted)
     }
 
     private func shareText(_ reading: PalmReading) -> String {

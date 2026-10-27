@@ -184,11 +184,23 @@ final class AskModel {
 
     #if DEBUG
     /// A finished conversation for store screenshots; debug builds only.
-    func showDemo(question: String, answer: String, category: String) {
+    func showDemo(question: String, answer: String, category: String, live: Bool = false) {
         self.category = category
-        append(AskMessage(isUser: true, text: question), category: category)
         let parsed = AskAnswer.parse(answer)
-        append(AskMessage(isUser: false, text: parsed.text, answer: parsed), category: category)
+        guard live else {
+            append(AskMessage(isUser: true, text: question), category: category)
+            append(AskMessage(isUser: false, text: parsed.text, answer: parsed), category: category)
+            return
+        }
+        // Store recordings: the question arrives, the real reading state shows, then the answer.
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            append(AskMessage(isUser: true, text: question), category: category)
+            isLoading = true
+            try? await Task.sleep(for: .seconds(2.4))
+            isLoading = false
+            append(AskMessage(isUser: false, text: parsed.text, answer: parsed), category: category)
+        }
     }
     #endif
 
