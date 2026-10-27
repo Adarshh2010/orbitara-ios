@@ -26,7 +26,7 @@ struct AuthView: View {
                 subtitle: isSignup
                     ? "Create your private account so your birth chart, readings, and progress stay with you."
                     : "Your chart, readings, questions and streak are where you left them.",
-                primaryTitle: needsRestore ? "Try loading my chart again" : isSignup ? "Save My Profile & Continue" : "Log In",
+                primaryTitle: needsRestore ? "Try loading my chart again" : isSignup ? "Save my profile and continue" : "Log In",
                 isSignup: isSignup,
                 isLoading: isLoading,
                 error: error,

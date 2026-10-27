@@ -1,9 +1,10 @@
 import RevenueCat
 import SwiftUI
 
-/// Orbitara Pro (Android: ui/premium/PremiumScreen.kt and ProPaywallContent.kt), as an iPhone
-/// purchase sheet: what Pro opens, the plans with their real App Store prices, Continue,
-/// Restore, and the subscription terms Apple asks every app to show.
+/// Orbitara Pro (Android: ui/premium/PremiumScreen.kt and ProPaywallContent.kt), drawn as
+/// Android draws it: a serif promise over the reader's own constellation, everything Pro opens,
+/// and a pinned footer with the three plans at their live App Store prices, the button, and the
+/// renewal line with Terms, Privacy and Restore. No countdowns, reviews or invented figures.
 struct PaywallView: View {
     /// Why the paywall opened, which picks its headline.
     enum Reason {
@@ -14,8 +15,8 @@ struct PaywallView: View {
             case .general: "Your whole sky,\nfully open."
             case .deepReading: "There’s more\nto your question."
             case .intimacy: "Understand how\nyou connect."
-            case .tarot: "Explore past, present\nand future together."
-            case .questions: "One question.\nA wider perspective."
+            case .tarot: "One question.\nA wider perspective."
+            case .questions: "There’s more\nto your question."
             case .palm: "Your palm,\na closer reading."
             }
         }
@@ -26,7 +27,7 @@ struct PaywallView: View {
             case .deepReading: "Longer answers with more personal context."
             case .intimacy: "Explore your relationship questions with deeper, personal readings."
             case .tarot: "Open the three-card spread, with more ways to explore what’s on your mind."
-            case .questions: "Personal answers. No pause between asks."
+            case .questions: "Keep exploring love, work and what comes next with Orbitara Pro."
             case .palm: "Open the life line and mounts chapters alongside your heart and head reading."
             }
         }
@@ -48,157 +49,340 @@ struct PaywallView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            topBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    FeatureEngraving(name: "phoenix")
-                        .frame(height: 130)
-                        .frame(maxWidth: .infinity)
-                    Eyebrow("Orbitara Pro")
-                        .padding(.top, 18)
-                    Text(reason.headline)
-                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 43, tracking: -0.4))
-                        .foregroundStyle(.ink)
-                        .padding(.top, 8)
-                    Text(reason.line)
-                        .textStyle(.todayBody.size(15, lineHeight: 22))
-                        .foregroundStyle(.inkSecondary)
-                        .padding(.top, 10)
-
+                    if let firstName {
+                        Eyebrow("For \(firstName)")
+                            .padding(.bottom, 10)
+                    }
+                    headline
                     Text("What Pro opens")
-                        .textStyle(.ritual.size(20, lineHeight: 26))
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
                         .foregroundStyle(.ink)
-                        .padding(.top, 28)
-                    VStack(alignment: .leading, spacing: 12) {
-                        feature("text.book.closed", "Deep Readings", "Longer answers with more personal context.")
-                        feature("heart", "Intimacy questions", "Explore your relationship questions with deeper, personal readings.")
-                        feature("rectangle.portrait.on.rectangle.portrait", "Three-card tarot", "Past, present and future, read together.")
-                        feature("circle.circle", "Your full birth chart", "Every planet. All 12 houses.")
-                        feature("bubble.left.and.bubble.right", "More questions", "Personal answers. No pause between asks.")
+                        .padding(.top, 30)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Self.inventory, id: \.self) { item in
+                            HStack(spacing: 14) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.gold)
+                                    .frame(width: 18)
+                                Text(item)
+                                    .textStyle(.todayBody.size(17, lineHeight: 22).weight(.semibold))
+                                    .foregroundStyle(.ink)
+                            }
+                            .padding(.vertical, 10)
+                            .accessibilityElement(children: .combine)
+                        }
                     }
-                    .padding(.top, 14)
-
-                    plans
-                        .padding(.top, 28)
-
-                    if let message {
-                        Text(message)
-                            .textStyle(.todayCaption)
-                            .foregroundStyle(succeeded ? Color.ink : Color.red)
-                            .padding(.top, 12)
+                    .padding(.top, 8)
+                    Text("And so much more")
+                        .textStyle(.ritual.size(19, lineHeight: 24))
+                        .foregroundStyle(.gold)
+                        .padding(.leading, 32)
+                        .padding(.top, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Less than your weekly takeout.").foregroundStyle(.ink)
+                        Text("Better for you, too.").italic().foregroundStyle(.gold)
                     }
-
-                    ContinueButton(title: working ? "Opening checkout…" : succeeded ? "Back to Orbitara" : "Continue",
-                                   enabled: !working && (succeeded || selectedPackage != nil)) {
-                        if succeeded { close() } else { buy() }
-                    }
-                    .padding(.top, 20)
-
-                    HStack {
-                        Button("Restore purchases") { restore() }
-                        Spacer()
-                        Button("Not now") { close() }
-                    }
-                    .textStyle(.todayCaption.size(14).weight(.medium))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.top, 14)
-
-                    Text("Payment is charged to your Apple Account. A subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period; you can manage or cancel it in Settings. Downloadable birth chart, compatibility and 2027 reports are separate.")
-                        .textStyle(.todayCaption.size(11, lineHeight: 15))
+                    .textStyle(Self.valueStyle)
+                    .padding(.top, 34)
+                    Text("Downloadable birth chart, compatibility and 2027 reports are separate.")
+                        .textStyle(.todayCaption.size(12, lineHeight: 17))
                         .foregroundStyle(.inkMuted)
                         .padding(.top, 18)
-                    HStack(spacing: 16) {
-                        Link("Terms of use", destination: URL(string: "https://myorbitara.app/terms.html")!)
-                        Link("Privacy policy", destination: URL(string: "https://myorbitara.app/privacy.html")!)
-                    }
-                    .textStyle(.todayCaption.size(11))
-                    .foregroundStyle(.gold)
-                    .padding(.top, 6)
+                        .padding(.bottom, 24)
                 }
-                .padding(24)
+                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.top, 26)
             }
-            .background(Color.canvas.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { close() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
-                }
+            .scrollIndicators(.hidden)
+            footer
+        }
+        .background {
+            ZStack {
+                Color.canvas
+                EngravedSky(plate: signPlate, placement: .headerEnd, intensity: 0.9)
             }
-            .task {
-                store.configure()
-                if store.packages.isEmpty { await store.loadPackages() }
-                if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier }
-            }
+            .ignoresSafeArea()
         }
         .tint(.gold)
+        .task {
+            store.configure()
+            if store.packages.isEmpty { await store.loadPackages() }
+            if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier }
+        }
         .interactiveDismissDisabled(working)
         .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: reason.telemetryTrigger, entitled: AccountState.shared.isPremium, converted: succeeded))
         .sensoryFeedback(.success, trigger: succeeded)
+        .sensoryFeedback(.selection, trigger: selected)
     }
 
-    private var selectedPackage: Package? { store.packages.first { $0.identifier == selected } }
+    private static let headlineStyle = OrbitaraTextStyle(face: .serif, weight: .regular, size: 42, lineHeight: 45, tracking: -0.7)
+    private static let valueStyle = OrbitaraTextStyle(face: .serif, weight: .regular, size: 30, lineHeight: 35, tracking: -0.4)
 
-    @ViewBuilder
-    private var plans: some View {
-        if store.loadingPackages {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Loading price…").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+    /// Everything Pro opens, as Android lists it. Each line is enforced by a gate in the app.
+    private static let inventory = [
+        "10 questions every day", "Your full birth chart", "Deep Readings", "Full palm reading", "Three-card tarot",
+        "Numerology", "Today’s full reading", "Intimacy questions", "Every planet story", "Every sound tone", "Free streak repair",
+    ]
+
+    private var firstName: String? {
+        let first = ProfileStore.shared.profile?.name.split(separator: " ").first.map(String.init) ?? ""
+        return first.isEmpty || first.count > 20 ? nil : first
+    }
+
+    private var signPlate: SkyPlate {
+        guard let p = ProfileStore.shared.profile, (1 ... 12).contains(p.birthMonth), (1 ... 31).contains(p.birthDay) else { return .orion }
+        return SkyPlate.forSign(SunSign.name(month: p.birthMonth, day: p.birthDay)) ?? .orion
+    }
+
+    private var topBar: some View {
+        HStack {
+            Text("Orbitara")
+                .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 30, tracking: 0))
+                .foregroundStyle(.ink)
+            Text("PRO")
+                .font(OrbitaraFont.sans(10, .bold)).tracking(1.2)
+                .foregroundStyle(.gold)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.gold.opacity(0.45), lineWidth: 1))
+            Spacer()
+            Button("Not now") { close() }
+                .textStyle(.todayCaption.size(13))
+                .foregroundStyle(.inkSecondary)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 12)
+                .disabled(working)
+        }
+        .padding(.leading, 24)
+        .padding(.trailing, 12)
+        .padding(.top, 8)
+    }
+
+    /// The promise, its second line in gold italic.
+    private var headline: some View {
+        let lines: [String] = reason.headline.components(separatedBy: "\n")
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(lines[0]).foregroundStyle(.ink)
+            if lines.count > 1 {
+                Text(lines[1]).italic().foregroundStyle(.gold)
             }
-        } else if store.packages.isEmpty {
+        }
+        .textStyle(Self.headlineStyle)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: - The pinned footer
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            VStack(spacing: 0) {
+                if !succeeded {
+                    planRow
+                        .padding(.top, 6)
+                        .padding(.bottom, 12)
+                    if let trial = selectedPackage.flatMap(Self.trial), let price = selectedPackage?.storeProduct.localizedPriceString {
+                        Text("Your \(trial) starts today. \(price) after it ends, unless you cancel before.")
+                            .textStyle(.todayCaption.size(11))
+                            .foregroundStyle(.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.bottom, 8)
+                    }
+                }
+                if let message {
+                    Text(message)
+                        .textStyle(.todayCaption.size(12))
+                        .foregroundStyle(succeeded ? Color.inkSecondary : Color.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 8)
+                }
+                Button {
+                    if succeeded { close() } else { buy() }
+                } label: {
+                    HStack(spacing: 10) {
+                        if working { ProgressView().tint(.inkSecondary) }
+                        Text(buttonTitle)
+                    }
+                    .textStyle(.todayBody.size(16).weight(.semibold))
+                    .foregroundStyle(canBuy || succeeded ? Color.primaryInk : Color.inkSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(canBuy || succeeded ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
+                }
+                .buttonStyle(.orbitaraPress)
+                .disabled(working || !(canBuy || succeeded))
+                disclosure
+                    .padding(.top, 8)
+            }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+        }
+        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var canBuy: Bool { !working && selectedPackage != nil }
+
+    private var buttonTitle: String {
+        if working { return "Opening checkout…" }
+        if succeeded { return "Back to Orbitara" }
+        guard let package = selectedPackage else {
+            return store.loadingPackages ? "Loading…" : "Prices unavailable"
+        }
+        if let trial = Self.trial(package) { return "Start my \(trial)" }
+        return "Continue with \(package.planName.lowercased())"
+    }
+
+    /// The three plans side by side, yearly first, each with its live price and a daily figure.
+    @ViewBuilder private var planRow: some View {
+        let order: [PackageType] = [.annual, .monthly, .weekly]
+        let packages = order.compactMap { type in store.packages.first { $0.packageType == type } }
+        if packages.isEmpty {
             Button {
                 Task { await store.loadPackages() }
             } label: {
-                Text(store.isConfigured ? "Couldn’t load prices · Try again" : "Prices load from your store account.")
-                    .textStyle(.todayCaption.size(14))
-                    .foregroundStyle(.inkSecondary)
+                Text(store.loadingPackages ? "Loading prices…" : "Couldn’t load prices · Try again")
+                    .textStyle(.todayCaption.size(12))
+                    .foregroundStyle(.gold)
+                    .frame(minHeight: 44)
             }
-            .disabled(!store.isConfigured)
+            .disabled(store.loadingPackages || !store.isConfigured)
         } else {
-            VStack(spacing: 10) {
-                ForEach(store.packages, id: \.identifier) { package in
-                    let isSelected = package.identifier == selected
-                    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    Button {
-                        selected = package.identifier
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(package.planName).textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink)
-                                Text(package.billingLine).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                            }
-                            Spacer()
-                            Text(package.storeProduct.localizedPriceString)
-                                .textStyle(.todayBody.weight(.semibold))
-                                .foregroundStyle(.ink)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? Color.gold : Color.inkMuted)
-                        }
-                        .padding(16)
-                        .background(Color.card, in: shape)
-                        .overlay(shape.strokeBorder(isSelected ? Color.gold : Color.hairline, lineWidth: isSelected ? 1.5 : 1))
-                    }
-                    .buttonStyle(.orbitaraPress)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .sensoryFeedback(.selection, trigger: isSelected)
+            HStack(spacing: 8) {
+                ForEach(packages, id: \.identifier) { package in
+                    planColumn(package)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 16))
-                .foregroundStyle(.gold)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).textStyle(.todayBody.weight(.medium)).foregroundStyle(.ink)
-                Text(detail).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+    private func planColumn(_ package: Package) -> some View {
+        let isSelected = package.identifier == selected
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return Button {
+            selected = package.identifier
+            message = nil
+        } label: {
+            VStack(spacing: 0) {
+                Text(saving(for: package).map { "SAVE \($0)%" } ?? " ")
+                    .font(OrbitaraFont.sans(9.5, .bold)).tracking(0.8)
+                    .foregroundStyle(.gold)
+                    .lineLimit(1)
+                Text(package.planName)
+                    .textStyle(.todayCaption.size(13).weight(.semibold))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .padding(.top, 1)
+                Text(package.storeProduct.localizedPriceString)
+                    .font(OrbitaraFont.sans(16, .semibold).monospacedDigit())
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.top, 4)
+                Text("per \(Self.period(package))")
+                    .textStyle(.todayCaption.size(10.5))
+                    .foregroundStyle(.inkSecondary)
+                if let perDay = Self.perDay(package) {
+                    Text("\(perDay) a day")
+                        .font(OrbitaraFont.sans(10.5, .semibold))
+                        .foregroundStyle(isSelected ? Color.gold : Color.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.top, 4)
+                }
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isSelected ? Color.gold.opacity(0.1) : .clear, in: shape)
+            .overlay(shape.strokeBorder(isSelected ? Color.gold : Color.hairline, lineWidth: isSelected ? 1.5 : 1))
+            .scaleEffect(isSelected ? 1 : 0.97)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isSelected)
         }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .disabled(working)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+
+    /// The renewal terms Apple asks for, with Terms, Privacy and Restore beside them.
+    private var disclosure: some View {
+        VStack(spacing: 4) {
+            Text(renewalLine)
+                .textStyle(.todayCaption.size(11))
+                .foregroundStyle(.inkMuted)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 14) {
+                Link("Terms", destination: URL(string: "https://myorbitara.app/terms.html")!)
+                Link("Privacy", destination: URL(string: "https://myorbitara.app/privacy.html")!)
+                Button("Restore") { restore() }.disabled(working)
+            }
+            .textStyle(.todayCaption.size(11))
+            .foregroundStyle(.inkSecondary)
+            .frame(minHeight: 30)
+        }
+    }
+
+    private var renewalLine: String {
+        if succeeded { return "Orbitara Pro is active on your account." }
+        guard let package = selectedPackage else { return "Prices load from your App Store account." }
+        let price = "\(package.storeProduct.localizedPriceString)/\(Self.period(package))"
+        let start = Self.trial(package).map { "\($0), then \(price)." } ?? "\(price)."
+        return "\(start) Renews automatically. Cancel anytime in Settings."
+    }
+
+    private static func period(_ package: Package) -> String {
+        switch package.packageType {
+        case .weekly: "week"
+        case .monthly: "month"
+        default: "year"
+        }
+    }
+
+    private static func perDay(_ package: Package) -> String? {
+        let days: Decimal = switch package.packageType {
+        case .weekly: 7
+        case .monthly: 30
+        case .annual: 365
+        default: 0
+        }
+        guard days > 0, let formatter = package.storeProduct.priceFormatter?.copy() as? NumberFormatter else { return nil }
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: (package.storeProduct.price / days) as NSDecimalNumber)
+    }
+
+    /// The yearly plan's saving against twelve months of the monthly plan, as Android shows it.
+    private func saving(for package: Package) -> Int? {
+        guard package.packageType == .annual,
+              let monthly = store.packages.first(where: { $0.packageType == .monthly })?.storeProduct.price else { return nil }
+        let yearOfMonths = monthly * 12
+        guard yearOfMonths > 0 else { return nil }
+        let percent = NSDecimalNumber(decimal: (1 - package.storeProduct.price / yearOfMonths) * 100).intValue
+        return percent > 0 ? percent : nil
+    }
+
+    /// A free trial only when the store actually offers one on this product.
+    private static func trial(_ package: Package) -> String? {
+        guard let intro = package.storeProduct.introductoryDiscount, intro.paymentMode == .freeTrial else { return nil }
+        let period = intro.subscriptionPeriod
+        let unit = switch period.unit {
+        case .day: "day"
+        case .week: "week"
+        case .month: "month"
+        case .year: "year"
+        @unknown default: "day"
+        }
+        return "\(period.value)-\(unit) free trial"
+    }
+
+    private var selectedPackage: Package? { store.packages.first { $0.identifier == selected } }
 
     private func buy() {
         guard let package = selectedPackage, !working else { return }
