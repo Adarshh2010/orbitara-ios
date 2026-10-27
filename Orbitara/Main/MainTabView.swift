@@ -22,15 +22,16 @@ struct MainTabView: View {
         var symbol: String {
             switch self {
             case .home: "house"
-            case .ask: "bubble.left.and.text.bubble.right"
+            case .ask: "bubble.left"
             case .journal: "book.closed"
-            case .explore: "sparkles"
-            case .profile: "person.crop.circle"
+            case .explore: "safari"
+            case .profile: "person"
             }
         }
     }
 
     @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = false
     /// Tabs opened so far: each is built on its first visit and then kept, so scroll positions,
     /// drafts and pushed pages survive switching tabs, as with a native tab bar.
@@ -47,7 +48,7 @@ struct MainTabView: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.18), value: router.tab)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: router.tab)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !keyboardUp {
                 OrbitaraDock(selection: Binding(get: { router.tab }, set: { router.tab = $0 }))
@@ -58,11 +59,14 @@ struct MainTabView: View {
                             .ignoresSafeArea(edges: .bottom)
                             .allowsHitTesting(false)
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: keyboardUp)
-        .onChange(of: router.tab, initial: true) { _, tab in visited.insert(tab) }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: keyboardUp)
+        .onChange(of: router.tab, initial: true) { _, tab in
+            visited.insert(tab)
+            if let screen = TelemetryScreen(rawValue: tab.title.lowercased()) { Telemetry.shared.screen(screen) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
     }
@@ -72,7 +76,7 @@ struct MainTabView: View {
         switch tab {
         case .home: HomeView(profile: profile)
         case .ask: AskView(profile: profile)
-        case .journal: JournalView()
+        case .journal: JournalView().modifier(RemoteFeatureGate(key: "journal", title: "Journal"))
         case .explore: ExploreView(profile: profile)
         case .profile: ProfileView(profile: profile)
         }
@@ -88,6 +92,8 @@ struct OrbitaraDock: View {
 
     @Namespace private var jewel
     @Environment(\.colorScheme) private var colorScheme
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The palette both phones share.
     enum Palette {
@@ -135,13 +141,12 @@ struct OrbitaraDock: View {
         let selected = tab == selection
         return Button {
             guard !selected else { return }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { selection = tab }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.82)) { selection = tab }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: tab.symbol)
                     .symbolVariant(selected ? .fill : .none)
                     .font(.system(size: selected ? 16 : 20, weight: selected ? .semibold : .light))
-                    .symbolEffect(.bounce, value: selected)
                 if selected {
                     Text(tab.title)
                         .font(OrbitaraFont.sans(13, .semibold))
@@ -177,10 +182,11 @@ struct OrbitaraDock: View {
 
 /// A light press: the tab sinks a little under the finger, as on Android.
 private struct DockPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.72), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 

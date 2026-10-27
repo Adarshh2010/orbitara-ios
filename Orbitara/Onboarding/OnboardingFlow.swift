@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Onboarding (Android: ui/onboarding/OnboardingScreen.kt): welcome, four questions, the chart,
-/// then sign-up, the offer, the life rating and the notifications ask. Steps not yet ported show
-/// a stand-in that moves on (see PORTING.md).
+/// then sign-up, the offer, the life rating and the notifications ask.
 struct OnboardingFlow: View {
     enum Step: Int, CaseIterable, Codable {
         case welcome, birthday, birthTime, birthPlace, focus, skyAssembly, signup, offer, lifeRating, notifications
@@ -12,6 +11,7 @@ struct OnboardingFlow: View {
     }
 
     @Environment(ProfileStore.self) private var profiles
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step: Step
     @State private var forward = true
     @State private var draft: UserProfile
@@ -61,12 +61,12 @@ struct OnboardingFlow: View {
                     LifeRatingView(profile: $draft, onNext: afterLifeRating)
                 case .notifications:
                     NotificationsAskView(onDone: finish)
-                default:
-                    PendingStep(step: step, onNext: next)
+                case .offer:
+                    PaywallView(reason: .general, onClose: next)
                 }
             }
             .id(step)
-            .transition(.asymmetric(
+            .transition(reduceMotion ? .opacity : .asymmetric(
                 insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
                 removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
             ))
@@ -76,7 +76,7 @@ struct OnboardingFlow: View {
                     .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: step)
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86), value: step)
         .onChange(of: draft) { save() }
         .onChange(of: step) { save() }
         .onChange(of: aboutStage) { save() }
@@ -156,6 +156,7 @@ struct OnboardingFlow: View {
 
     private func finish() {
         profiles.save(draft)
+        Telemetry.shared.record(.birthProfile)
         OnboardingDraft.clear()
     }
 
@@ -191,23 +192,6 @@ struct OnboardingDraft: Codable {
 
 extension OnboardingFlow.Step: Comparable {
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-}
-
-/// Stand-in for an onboarding step that has not been ported yet.
-private struct PendingStep: View {
-    let step: OnboardingFlow.Step
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Eyebrow("Coming to iPhone")
-            Text(String(describing: step).capitalized)
-                .textStyle(.heroHeadline)
-                .foregroundStyle(.ink)
-            PrimaryPill("Continue", action: onNext)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 }
 
 /// Onboarding's backdrop (Android: OnboardingSky): the reader's own sign once their birthday is in

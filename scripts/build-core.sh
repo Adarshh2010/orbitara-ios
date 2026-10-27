@@ -33,9 +33,15 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [[ "$(xcode-select -p 2>/dev/null)" != *Xcode*
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
+CORE_REVISION="$(python3 "$IOS_DIR/scripts/core-revision.py" "$ANDROID_DIR")"
 "$ANDROID_DIR/gradlew" -p "$ANDROID_DIR/shared" "$TASK" --console=plain
+if [ "$CORE_REVISION" != "$(python3 "$IOS_DIR/scripts/core-revision.py" "$ANDROID_DIR")" ]; then
+  echo "Shared sources changed during the build. Run build-core.sh again before using this framework." >&2
+  exit 1
+fi
 
 mkdir -p "$IOS_DIR/Frameworks"
 rm -rf "$IOS_DIR/Frameworks/OrbitaraCore.xcframework"
 cp -R "$ANDROID_DIR/shared/build/XCFrameworks/$CONFIG/OrbitaraCore.xcframework" "$IOS_DIR/Frameworks/"
+printf '%s\n' "$CORE_REVISION" > "$IOS_DIR/Orbitara/Resources/core_content_revision.txt"
 echo "Frameworks/OrbitaraCore.xcframework ($CONFIG) is ready."

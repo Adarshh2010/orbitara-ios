@@ -7,7 +7,7 @@ import SwiftUI
 struct PaywallView: View {
     /// Why the paywall opened, which picks its headline.
     enum Reason {
-        case general, deepReading, intimacy, tarot, questions
+        case general, deepReading, intimacy, tarot, questions, palm
 
         var headline: String {
             switch self {
@@ -16,6 +16,7 @@ struct PaywallView: View {
             case .intimacy: "Understand how\nyou connect."
             case .tarot: "Explore past, present\nand future together."
             case .questions: "One question.\nA wider perspective."
+            case .palm: "Your palm,\na closer reading."
             }
         }
 
@@ -26,11 +27,13 @@ struct PaywallView: View {
             case .intimacy: "Explore your relationship questions with deeper, personal readings."
             case .tarot: "Open the three-card spread, with more ways to explore what’s on your mind."
             case .questions: "Personal answers. No pause between asks."
+            case .palm: "Open the life line and mounts chapters alongside your heart and head reading."
             }
         }
     }
 
     var reason: Reason = .general
+    var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -39,6 +42,10 @@ struct PaywallView: View {
     @State private var working = false
     @State private var message: String?
     @State private var succeeded = false
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
 
     var body: some View {
         NavigationStack {
@@ -83,14 +90,14 @@ struct PaywallView: View {
 
                     ContinueButton(title: working ? "Opening checkout…" : succeeded ? "Back to Orbitara" : "Continue",
                                    enabled: !working && (succeeded || selectedPackage != nil)) {
-                        if succeeded { dismiss() } else { buy() }
+                        if succeeded { close() } else { buy() }
                     }
                     .padding(.top, 20)
 
                     HStack {
                         Button("Restore purchases") { restore() }
                         Spacer()
-                        Button("Not now") { dismiss() }
+                        Button("Not now") { close() }
                     }
                     .textStyle(.todayCaption.size(14).weight(.medium))
                     .foregroundStyle(.inkSecondary)
@@ -113,7 +120,7 @@ struct PaywallView: View {
             .background(Color.canvas.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { close() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
             }
@@ -125,6 +132,7 @@ struct PaywallView: View {
         }
         .tint(.gold)
         .interactiveDismissDisabled(working)
+        .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: reason.telemetryTrigger, entitled: AccountState.shared.isPremium, converted: succeeded))
         .sensoryFeedback(.success, trigger: succeeded)
     }
 
@@ -233,4 +241,10 @@ struct PaywallView: View {
 
 extension PaywallView.Reason: Identifiable {
     var id: Self { self }
+}
+
+extension PaywallView.Reason {
+    var telemetryTrigger: TelemetryTrigger {
+        switch self { case .general: .general; case .deepReading: .deepReading; case .intimacy: .intimacy; case .tarot: .tarot; case .questions: .askLimit; case .palm: .palm }
+    }
 }

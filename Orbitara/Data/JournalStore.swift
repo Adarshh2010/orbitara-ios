@@ -64,13 +64,17 @@ final class JournalStore {
 
     /// Adds or replaces [entry], newest first, and backs the journal up.
     func save(_ entry: JournalEntry) throws {
+        let previous = deletedIds
         deletedIds.remove(entry.id)
-        try write([entry] + entries.filter { $0.id != entry.id })
+        do { try write([entry] + entries.filter { $0.id != entry.id }) }
+        catch { deletedIds = previous; throw error }
     }
 
     func delete(_ id: String) throws {
+        let previous = deletedIds
         deletedIds.insert(id)
-        try write(entries.filter { $0.id != id })
+        do { try write(entries.filter { $0.id != id }) }
+        catch { deletedIds = previous; throw error }
     }
 
     /// The journal for the cloud backup, at most [maxBytes] of UTF-8: the oldest entries drop off
@@ -105,6 +109,7 @@ final class JournalStore {
     }
 
     private func write(_ list: [JournalEntry], backup: Bool = true) throws {
+        guard !loadFailed else { throw CocoaError(.fileReadCorruptFile) }
         guard let url = Self.fileURL else { throw CocoaError(.fileNoSuchFile) }
         let sorted = list.sorted { $0.date > $1.date }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

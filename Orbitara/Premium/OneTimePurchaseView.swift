@@ -1,0 +1,119 @@
+import RevenueCat
+import SwiftUI
+
+/// Delivery is confirmed by the backend, never by a local toggle.
+struct OneTimePurchaseView: View {
+    let product: OneTimeProduct
+    let onDelivered: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var store = PurchaseService.shared
+    @State private var working = false
+    @State private var message: String?
+    @State private var delivered = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(product.title).textStyle(.heroHeadline)
+                    Text(product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                    Text("One-time purchase. No subscription.").textStyle(.todayCaption)
+                    if product == .partnerChange, let next = YourPersonStore.shared.nextFreeChangeAt {
+                        Text("Or wait for a free change on \(next.formatted(.dateTime.day().month(.wide))).")
+                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                    }
+                }.listRowBackground(Color.clear)
+                Section {
+                    if !AuthService.shared.isSignedIn {
+                        Text("Log in from Profile before purchasing.")
+                    } else if delivered {
+                        Text(product == .partnerChange ? "Your change is ready. Return to the editor and tap Save when you’re ready." : product == .compatibilityReport ? "Your report allowance is ready. Return to the preview to open this couple’s report." : "Your report is unlocked. Continue to read it.")
+                        Button("Continue") { dismiss(); onDelivered() }
+                    } else if store.isPending(product) {
+                        Text("We’re checking a checkout for your account. Check its status before trying another purchase.")
+                        Button("Check purchase") { check() }.disabled(working)
+                        Button("Contact support") {
+                            if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
+                        }
+                    } else if let package = store.productPackages[product.rawValue] {
+                        Button("Buy · \(package.storeProduct.localizedPriceString)") { buy() }
+                            .frame(minHeight: 44).disabled(working || store.checkoutInProgress)
+                            .accessibilityLabel("Buy \(product.title) for \(package.storeProduct.localizedPriceString). One-time purchase.")
+                    } else if store.loadingPackages {
+                        ProgressView("Loading price…")
+                    } else {
+                        Text("This purchase isn’t available right now. Please try again shortly.")
+                        Button("Try again") { Task { await store.loadPackages() } }.disabled(working)
+                    }
+                    if working { ProgressView("Checking your account…") }
+                }.listRowBackground(Color.card)
+                if let message {
+                    Section { Text(message).textStyle(.todayBody).accessibilityAddTraits(.updatesFrequently) }
+                }
+                if AuthService.shared.isSignedIn && !delivered {
+                    Section { Button("Check purchases") { check() }.disabled(working) }
+                    if !product.isConsumable {
+                        Section { Button("Restore purchases") { restore() }.disabled(working) }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden).background(Color.canvas).tint(.gold)
+            .navigationTitle(product.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working) } }
+            .task(id: AuthService.shared.accountKey) {
+                if AuthService.shared.isSignedIn {
+                    await store.bind(uid: AuthService.shared.accountKey)
+                    check()
+                }
+                await store.loadPackages()
+            }
+            .onChange(of: AuthService.shared.accountKey) { delivered = false; message = nil }
+        }
+        .interactiveDismissDisabled(working)
+        .modifier(PaywallTelemetryModifier(surface: product.telemetrySurface, trigger: .other, entitled: delivered, converted: delivered))
+    }
+
+    private func buy() {
+        working = true
+        message = nil
+        let uid = AuthService.shared.accountKey
+        Task {
+            let result = await store.purchaseProduct(product)
+            defer { working = false }
+            guard uid == AuthService.shared.accountKey else { return }
+            switch result {
+            case .delivered: delivered = true
+            case .pending: message = "Your checkout needs confirmation. Please check again shortly, or contact support."
+            case .cancelled: break
+            case .failure(let text): message = text
+            }
+        }
+    }
+
+    private func check() {
+        guard !working else { return }
+        working = true
+        let uid = AuthService.shared.accountKey
+        Task {
+            let ready = await store.checkProduct(product)
+            defer { working = false }
+            guard uid == AuthService.shared.accountKey else { return }
+            delivered = ready
+            if !ready { message = store.isPending(product) ? "Your checkout is still being checked. Please contact support before buying again." : nil }
+        }
+    }
+
+    private func restore() {
+        guard !working else { return }
+        working = true
+        let uid = AuthService.shared.accountKey
+        Task {
+            let ready = await store.restoreProduct(product)
+            defer { working = false }
+            guard uid == AuthService.shared.accountKey else { return }
+            delivered = ready
+            message = ready ? nil : "We couldn’t confirm this report purchase. Check that you’re using the same Apple Account and Orbitara account, then try again when you’re online."
+        }
+    }
+}

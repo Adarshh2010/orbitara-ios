@@ -2,6 +2,30 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+	<false/>
+	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<false/>
+	<key>FirebaseAutomaticScreenReportingEnabled</key>
+	<false/>
+	<key>FirebaseAppDelegateProxyEnabled</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS</key>
+	<false/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save Orbitara cards and wallpapers to your photo library when you choose to save an image.</string>
+	<key>OrbitaraAppStoreURL</key>
+	<string>$(APP_STORE_URL)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orbitara uses the microphone when you choose to ask with your voice. Review the words before sending your question.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Apple converts your speech into a question you can review and edit. Some languages may send audio to Apple for recognition.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Orbitara uses the camera to photograph your palm for a reading. Photos aren’t added to your photo library.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

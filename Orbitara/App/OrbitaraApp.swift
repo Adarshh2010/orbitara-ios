@@ -12,8 +12,14 @@ struct OrbitaraApp: App {
     init() {
         // The same Firebase project as Android (GoogleService-Info.plist), before anything reads Auth.
         FirebaseApp.configure()
+        let existingInstallation = UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.hasPrefix("orbitara.") }
+        let freshInstall = AuthService.shared.user == nil && ProfileStore.shared.profile == nil && !existingInstallation
+        Telemetry.shared.firstOpen(freshInstall: freshInstall)
+        BackendClient.measure = Telemetry.backend
         PurchaseService.shared.configure()
         TabBarStyle.apply()
+        _ = ReadingPreferences.language
+        _ = EngagementStore.shared
     }
 
     var body: some Scene {
@@ -23,22 +29,62 @@ struct OrbitaraApp: App {
                 .environment(profiles)
                 .environment(router)
                 .preferredColorScheme(appearance.colorScheme)
+                .task(id: "\(AuthService.shared.accountKey):\(AuthService.shared.isSignedIn)") {
+                    ReferralStore.shared.reset()
+                    await ReferralStore.shared.resumePending()
+                }
+                .task(id: "\(AuthService.shared.accountKey):\(scenePhase == .active)") {
+                    RemoteConfigStore.shared.reset(for: AuthService.shared.accountKey)
+                    guard scenePhase == .active else { return }
+                    while !Task.isCancelled {
+                        await RemoteConfigStore.shared.refresh()
+                        do { try await Task.sleep(for: .seconds(1800)) } catch { return }
+                    }
+                }
                 .task(id: AuthService.shared.accountKey) {
+                    Telemetry.shared.reset()
                     // Purchases follow the Firebase account, as Android's BillingManager does.
                     let key = AuthService.shared.accountKey
+                    PalmSessionStore.pruneExpired()
+                    AccountState.shared.reset(for: key)
+                    ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
                 }
+                .task {
+                    Telemetry.shared.active(scenePhase == .active)
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                        if scenePhase == .active { await Telemetry.shared.flush() }
+                    }
+                }
+                .task(id: SkyLiveRefreshKey(owner: AuthService.shared.accountKey, input: SkyLiveBridge.input, foreground: scenePhase == .active)) {
+                    SkyLiveBridge.shared.sync()
+                    guard scenePhase == .active else { return }
+                    while !Task.isCancelled {
+                        await SkyLiveBridge.shared.reconcile()
+                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                    }
+                }
                 .onOpenURL { url in
-                    // Widgets open the app on today's page; everything else is Google's sign-in.
-                    if url.scheme == "orbitara" {
-                        router.tab = .home
+                    if url.scheme?.lowercased() == "orbitara" {
+                        if router.open(url) { Task { await SkyLiveBridge.shared.reconcile() } }
                     } else {
                         GIDSignIn.sharedInstance.handle(url)
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    Task { await SkyLiveBridge.shared.reconcile() }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { appearance.refresh() }
+            if phase == .active || phase == .background { Telemetry.shared.active(phase == .active) }
+            if phase == .background { Task { await Telemetry.shared.flush() } }
+            if phase == .background { InvitationStore.shared.backgrounded() }
+            if phase == .active {
+                PalmSessionStore.pruneExpired()
+                appearance.refresh()
+                if profiles.profile != nil { StreakStore.shared.checkIn() }
+            }
         }
     }
 }

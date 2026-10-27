@@ -8,9 +8,18 @@ import SwiftUI
 struct HoroscopeCardView: View {
     let signName: String
     let reading: DailyReading?
+    let day: String
+    let profile: UserProfile
+    private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool }
+    @Environment(AppRouter.self) private var router
 
     @State private var expanded = false
     @State private var doneTodo = false
+    @State private var donePractice = false
+    @State private var practiceLine: String?
+    @State private var practiceError: String?
+    @State private var reviewOpportunity: ReviewOpportunity?
+    @State private var owner = AuthService.shared.accountKey
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -31,12 +40,24 @@ struct HoroscopeCardView: View {
             guard reading != nil else { return }
             withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { expanded.toggle() }
         }
+        .accessibilityAction(named: expanded ? "Collapse reading" : "Expand reading") {
+            guard reading != nil else { return }
+            expanded.toggle()
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: expanded)
+        .task(id: PracticeKey(profile: profile, day: day, uid: AuthService.shared.accountKey, expanded: expanded)) {
+            reloadCompletion()
+            guard expanded else { return }
+            practiceLine = DailyPracticeStore.shared.line(owner: owner, day: day, birthYear: profile.birthYear, focus: profile.coreFocus, inIndia: DailyPracticeStore.inIndia)
+        }
+        .onChange(of: JournalStore.shared.entries) { reloadCompletion() }
+        .onChange(of: router.tab) { reviewOpportunity = nil; if router.tab == .home { reloadCompletion() } }
+        .quietReviewOpportunity($reviewOpportunity) { router.tab == .home }
     }
 
     @ViewBuilder
     private func content(_ r: DailyReading) -> some View {
-        Text(TodayText.sentenceCase(r.headline.isEmpty ? (r.focus.isEmpty ? "Your day, read from the sky" : r.focus) : r.headline))
+        Text(TodayText.headline(r))
             .textStyle(.heroHeadline.size(44, lineHeight: 49).tracking(-0.6))
             .foregroundStyle(.ink)
         let paragraphs = TodayText.paragraphs(r.text)
@@ -111,22 +132,11 @@ struct HoroscopeCardView: View {
                 }
                 .padding(.top, 8)
             }
-            if !r.todo.isEmpty {
+            if !r.todo.isEmpty || practiceLine != nil {
                 Eyebrow("One thing to do").padding(.top, 20)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(r.todo)
-                        .textStyle(.todayBody.size(17).weight(.medium))
-                        .foregroundStyle(doneTodo ? Color.inkMuted : Color.ink)
-                    Button(doneTodo ? "Done, in your journal" : "Mark done") {
-                        doneTodo = true
-                    }
-                    .textStyle(.todayCaption.size(14))
-                    .foregroundStyle(doneTodo ? Color.inkMuted : Color.gold)
-                    .disabled(doneTodo)
-                    .frame(minHeight: 40)
-                    .sensoryFeedback(.success, trigger: doneTodo)
-                }
-                .padding(.top, 8)
+                if !r.todo.isEmpty { practiceItem(r.todo, kind: .reading, done: $doneTodo).padding(.top, 8) }
+                if let practiceLine { practiceItem(practiceLine, kind: .practice, done: $donePractice).padding(.top, 12) }
+                if let practiceError { Text(practiceError).textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 6) }
             }
             let stats = [("Mood", r.mood), ("Colour", r.luckyColor), ("Number", r.luckyNumber > 0 ? "\(r.luckyNumber)" : "")].filter { !$0.1.isEmpty }
             if !stats.isEmpty {
@@ -144,6 +154,27 @@ struct HoroscopeCardView: View {
                 .padding(.top, 20)
             }
         }
+    }
+
+    private func practiceItem(_ words: String, kind: DailyPracticeKind, done: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(words).textStyle(.todayBody.size(17).weight(.medium)).foregroundStyle(done.wrappedValue ? Color.inkMuted : Color.ink)
+            Button(done.wrappedValue ? "Done, in your journal" : "Mark done") {
+                do {
+                    if try DailyPracticeRecorder.shared.markDone(owner: owner, day: day, kind: kind, text: words) {
+                        done.wrappedValue = true; practiceError = nil
+                        reviewOpportunity = ReviewOpportunity(owner: owner, trigger: "practice_done")
+                    }
+                } catch { practiceError = "Couldn't save this to your journal. Please try again." }
+            }.textStyle(.todayCaption.size(14)).foregroundStyle(done.wrappedValue ? Color.inkMuted : Color.gold)
+                .disabled(done.wrappedValue || day != DailyHoroscopeService.dateKey() || owner != AuthService.shared.accountKey)
+                .frame(minHeight: 44).sensoryFeedback(.success, trigger: done.wrappedValue)
+                .accessibilityHint("Saves this task to your journal")
+        }
+    }
+    private func reloadCompletion() {
+        doneTodo = DailyPracticeRecorder.shared.isDone(owner: owner, day: day, kind: .reading)
+        donePractice = DailyPracticeRecorder.shared.isDone(owner: owner, day: day, kind: .practice)
     }
 }
 
@@ -244,6 +275,9 @@ struct SkeletonLines: View {
 
 /// Text rules for Today, as Android applies them.
 enum TodayText {
+    static func headline(_ reading: DailyReading) -> String {
+        sentenceCase(reading.headline.isEmpty ? (reading.focus.isEmpty ? "Your day, read from the sky" : reading.focus) : reading.headline)
+    }
     private static let keepCaps: Set<String> = [
         "I", "Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto",
         "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn",

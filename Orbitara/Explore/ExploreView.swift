@@ -11,12 +11,18 @@ struct ExploreView: View {
 
     @Environment(AppRouter.self) private var router
     @State private var sky = LiveSkyModel()
-    @State private var chart: CastChart?
+    @State private var chartModel = ChartPageModel.live()
+    private var chart: CastChart? { chartModel.current(for: profile).map(CastChart.init) }
     @State private var path: [ExploreRoute] = []
     @State private var openSign: SignSheetItem?
     @State private var openBigThree: BigThreeItem?
     @State private var minute = Date()
     @State private var paywall: PaywallView.Reason?
+    @State private var wellness: WellnessPage?
+    private enum WellnessPage: String, Identifiable {
+        case orba, sound
+        var id: String { rawValue }
+    }
 
     private var userSign: String? {
         guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return nil }
@@ -76,6 +82,15 @@ struct ExploreView: View {
                 destination(route)
             }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
+            .fullScreenCover(item: $wellness) { page in
+                switch page {
+                case .orba: OrbaView { question in
+                    wellness = nil
+                    router.ask(question)
+                }
+                case .sound: SoundView()
+                }
+            }
             .sheet(item: $openSign) { item in
                 SignSheet(name: item.name, isUserSign: item.name == userSign) { question in
                     openSign = nil
@@ -90,8 +105,34 @@ struct ExploreView: View {
                     }
                 }
             }
-            .task(id: profile) {
-                chart = CastChart(profile)
+            .task {
+                consumeExplorePage()
+                if let page = router.wellnessPage ?? DebugLaunch.page {
+                    wellness = WellnessPage(rawValue: page)
+                    router.wellnessPage = nil
+                }
+            }
+            .onChange(of: router.tab) { _, tab in
+                if tab != .explore {
+                    wellness = nil
+                    openSign = nil
+                    openBigThree = nil
+                    paywall = nil
+                }
+            }
+            .onChange(of: router.wellnessPage) { _, page in
+                guard let page else { return }
+                wellness = WellnessPage(rawValue: page)
+                router.wellnessPage = nil
+            }
+            .onChange(of: router.explorePage) { consumeExplorePage() }
+            .onChange(of: router.skyEventID) { consumeSkyEvent() }
+            .task { consumeSkyEvent() }
+            .onChange(of: RemoteConfigStore.shared.revision) {
+                if let wellness, !RemoteConfigStore.shared.isEnabled(wellness.rawValue) { self.wellness = nil }
+            }
+            .task(id: ChartProfileKey(profile: profile)) {
+                await chartModel.load(profile)
                 refresh()
             }
             .task {
@@ -111,14 +152,40 @@ struct ExploreView: View {
         sky.refresh(profile: profile)
     }
 
+    private func consumeExplorePage() {
+        guard let page = router.explorePage else { return }
+        router.explorePage = nil
+        let route: ExploreRoute? = switch page {
+        case "tarot": .tarot
+        case "palm": .palm
+        case "compatibility": .compatibility
+        case "year2027": .year2027
+        case "birthChart": .birthChart
+        case "numerology": .numerology
+        default: nil
+        }
+        if let route { path = [route] }
+    }
+
+    private func consumeSkyEvent() {
+        guard let id = router.skyEventID else { return }
+        router.skyEventID = nil
+        guard CosmicEventsRepository.shared.findById(id: id) != nil else { return }
+        wellness = nil; openSign = nil; openBigThree = nil; paywall = nil
+        router.explorePage = nil; router.wellnessPage = nil
+        path = [.event(id)]
+    }
+
     // MARK: Tools
 
     private var groups: [ToolGroupModel] {
         [
             ToolGroupModel(title: "Your chart", tools: [
                 Tool(title: "Birth chart", hint: "Your chart", figure: "cassiopeia") { path.append(.birthChart) },
+                Tool(title: "Your 2027", hint: "Your year, month by month", figure: "lyra", featureKey: "forecast2027") { path.append(.year2027) },
             ]),
             ToolGroupModel(title: "Love and connection", tools: [
+                Tool(title: "Compatibility", hint: "Love and friends", figure: "hounds", featureKey: "compatibility") { path.append(.compatibility) },
                 Tool(title: "Intimacy", hint: "How you love", figure: "dove", isPro: true) {
                     if AccountState.shared.isPremium {
                         router.send("What is my biggest vulnerability in intimacy?", topic: "Love")
@@ -128,13 +195,21 @@ struct ExploreView: View {
                 },
             ]),
             ToolGroupModel(title: "Readings", tools: [
-                Tool(title: "Tarot", hint: "Draw a card", figure: "draco") { path.append(.tarot) },
+                Tool(title: "Palm reading", hint: "Your palm, traced", figure: "cygnus", featureKey: "palmistry") { path.append(.palm) },
+                Tool(title: "Tarot", hint: "Draw a card", figure: "draco", featureKey: "tarot") { path.append(.tarot) },
                 Tool(title: "Numerology", hint: "Your story in numbers", figure: "unicorn") { path.append(.numerology) },
             ]),
             ToolGroupModel(title: "Orbitara Wellness", wellness: true, tools: [
-                Tool(title: "Journal", hint: "Write it down", figure: "pegasus") { router.tab = .journal },
+                Tool(title: "Journal", hint: "Write it down", figure: "pegasus", featureKey: "journal") { router.tab = .journal },
+                Tool(title: "Orba", hint: "Set down one thought", figure: "dove", featureKey: "orba") { wellness = .orba },
+                Tool(title: "Sound", hint: "A steady tone and a slow breath", figure: "lyra", featureKey: "sound") { wellness = .sound },
             ]),
-        ].filter { !$0.tools.isEmpty }
+        ].map { group in
+            ToolGroupModel(title: group.title, wellness: group.wellness, tools: group.tools.filter { tool in
+                guard let key = tool.featureKey else { return true }
+                return RemoteConfigStore.shared.isEnabled(key) || (key == "forecast2027" && AccountState.shared.forecast2027Unlocked)
+            })
+        }.filter { !$0.tools.isEmpty }
     }
 
     // MARK: Pages
@@ -160,15 +235,21 @@ struct ExploreView: View {
             BirthChartPage(profile: profile) { router.send($0, topic: nil) }
         case .tarot:
             TarotView { router.send($0, topic: nil) }
+        case .compatibility:
+            CompatibilityView(profile: profile) { router.send($0, topic: "Love") }
         case .numerology:
             NumerologyPage(profile: profile) { router.send($0, topic: nil) }
+        case .year2027:
+            PersonalReportView(profile: profile, kind: .year2027)
+        case .palm:
+            PalmView(profile: profile) { router.ask($0) }
         }
     }
 }
 
 /// Every page Explore pushes.
 enum ExploreRoute: Hashable {
-    case sky, planet(String), events, event(String), read(String), reads, birthChart, tarot, numerology
+    case sky, planet(String), events, event(String), read(String), reads, birthChart, tarot, numerology, compatibility, year2027, palm
 }
 
 private struct SignSheetItem: Identifiable {
@@ -411,7 +492,7 @@ private struct BigThreeRow: View {
             HStack(spacing: 0) {
                 placement("Sun", chart.sun, index: 0)
                 divider
-                placement("Moon", chart.moon, index: 1)
+                placement("Moon", chart.moon == "—" ? "Add birth details" : chart.moon, index: chart.moon == "—" ? nil : 1)
                 divider
                 placement("Rising", chart.rising ?? "Add birth time", index: chart.rising == nil ? nil : 2)
             }
@@ -460,7 +541,7 @@ private struct BigThreeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var points: [(SignReadings.Point, String)] {
-        [(.sun, chart.sun), (.moon, chart.moon), chart.rising.map { (.rising, $0) }].compactMap { $0 }
+        [(.sun, chart.sun), chart.moon == "—" ? nil : (.moon, chart.moon), chart.rising.map { (.rising, $0) }].compactMap { $0 }
     }
 
     var body: some View {
@@ -499,6 +580,9 @@ private struct BigThreeSheet: View {
                 .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 40, lineHeight: 44, tracking: -0.4))
                 .foregroundStyle(.ink)
                 .padding(.top, 8)
+            if let note = chart.birthNote {
+                Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted).padding(.top, 8)
+            }
             if let reading = SignReadings.shared.of(point: point, sign: sign) {
                 Text(reading.line)
                     .textStyle(.ritual.size(22, lineHeight: 29))
@@ -533,8 +617,10 @@ private struct Tool {
     let title: String
     let hint: String
     let figure: String
+    var featureKey: String? = nil
     var isPro = false
     let action: () -> Void
+
 }
 
 private struct ToolGroupModel {

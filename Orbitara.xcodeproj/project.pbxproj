@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0B1A00000000000000000025 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000035 /* FirebaseAnalyticsCore */; };
+		0B1A00000000000000000026 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000036 /* FirebaseCrashlytics */; };
 		0B1A00000000000000000013 /* OrbitaraCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000012 /* OrbitaraCore.xcframework */; };
 		0B1A00000000000000000021 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000031 /* FirebaseAuth */; };
 		0B1A00000000000000000022 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000032 /* GoogleSignIn */; };
@@ -74,6 +76,11 @@
 			path = OrbitaraWidgets;
 			sourceTree = "<group>";
 		};
+		0B1A00000000000000000060 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +93,8 @@
 				0B1A00000000000000000022 /* GoogleSignIn in Frameworks */,
 				0B1A00000000000000000023 /* FirebaseFirestore in Frameworks */,
 				0B1A00000000000000000024 /* RevenueCat in Frameworks */,
+				0B1A00000000000000000025 /* FirebaseAnalyticsCore in Frameworks */,
+				0B1A00000000000000000026 /* FirebaseCrashlytics in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -105,6 +114,7 @@
 			children = (
 				0B1A00000000000000000002 /* Orbitara */,
 				0B1A00000000000000000051 /* OrbitaraWidgets */,
+				0B1A00000000000000000060 /* Shared */,
 				0B1A00000000000000000011 /* Config */,
 				0B1A00000000000000000014 /* Frameworks */,
 				0B1A00000000000000000005 /* Products */,
@@ -149,6 +159,7 @@
 				0B1A00000000000000000003 /* Frameworks */,
 				0B1A00000000000000000008 /* Resources */,
 				0B1A0000000000000000005B /* Embed Foundation Extensions */,
+				0B1A00000000000000000027 /* Crashlytics archive symbols */,
 			);
 			buildRules = (
 			);
@@ -157,6 +168,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				0B1A00000000000000000002 /* Orbitara */,
+				0B1A00000000000000000060 /* Shared */,
 			);
 			name = Orbitara;
 			packageProductDependencies = (
@@ -164,6 +176,8 @@
 				0B1A00000000000000000032 /* GoogleSignIn */,
 				0B1A00000000000000000033 /* FirebaseFirestore */,
 				0B1A00000000000000000034 /* RevenueCat */,
+				0B1A00000000000000000035 /* FirebaseAnalyticsCore */,
+				0B1A00000000000000000036 /* FirebaseCrashlytics */,
 			);
 			productName = Orbitara;
 			productReference = 0B1A00000000000000000001 /* Orbitara.app */;
@@ -183,6 +197,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				0B1A00000000000000000051 /* OrbitaraWidgets */,
+				0B1A00000000000000000060 /* Shared */,
 			);
 			name = OrbitaraWidgetsExtension;
 			productName = OrbitaraWidgetsExtension;
@@ -248,6 +263,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0B1A00000000000000000027 /* Crashlytics archive symbols */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/scripts/upload-crash-symbols.sh",
+				"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)",
+				"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(PRODUCT_NAME)",
+				"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Crashlytics archive symbols";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 1;
+			shellPath = /bin/bash;
+			shellScript = "bash \"$SRCROOT/scripts/upload-crash-symbols.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0B1A00000000000000000007 /* Sources */ = {
@@ -607,6 +644,17 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */;
 			productName = RevenueCat;
+		};
+
+		0B1A00000000000000000035 /* FirebaseAnalyticsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalyticsCore;
+		};
+		0B1A00000000000000000036 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

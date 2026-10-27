@@ -8,6 +8,7 @@ struct MoonCardView: View {
     let sky: LocalMoonSky?
     let hasLocalHorizon: Bool
     var onAsk: (String) -> Void = { _ in }
+    var onHistory: () -> Void = {}
 
     private static let synodicMonth = 29.530588853
 
@@ -16,6 +17,8 @@ struct MoonCardView: View {
             HStack {
                 Eyebrow("Tonight's moon")
                 Spacer()
+                Button("Last 7 nights", action: onHistory)
+                    .textStyle(.todayCaption).tint(.gold).frame(minHeight: 44)
             }
             .padding(.bottom, 18)
 
@@ -66,6 +69,8 @@ struct MoonCardView: View {
             onAsk(q)
         }
         .padding(.top, 20)
+
+        SkyLiveControl(target: "moon").padding(.top, 14)
 
         if hasLocalHorizon, sky.moonrise != nil || sky.moonset != nil {
             Hairline().padding(.top, 18)

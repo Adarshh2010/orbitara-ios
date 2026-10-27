@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Which tab is open, and a question waiting for Ask (Android: MainNavigationState and
 /// SubscriptionManager.prefillQuestion). Buttons across the app hand a question to Ask this way.
-@Observable
+@MainActor @Observable
 final class AppRouter {
     /// The one router, so Siri and Shortcuts can open a tab or hand Ask a question.
     static let shared = AppRouter()
@@ -15,6 +15,44 @@ final class AppRouter {
     var askSendNow = false
     /// The Ask topic tab to open on, when the question came from a topic.
     var askTopic: String?
+    var homeSection: String?
+    var wellnessPage: String?
+    var explorePage: String?
+    var skyEventID: String?
+    var inviteRequested = false
+
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        guard let link = AppLink.parse(url) else { return false }
+        askSendNow = false
+        skyEventID = nil
+        switch link {
+        case .home: tab = .home
+        case .moon: homeSection = "moon"; tab = .home
+        case .journal: tab = .journal
+        case .explore: tab = .explore
+        case .profile: tab = .profile
+        case .orba: wellnessPage = "orba"; tab = .explore
+        case .sound: wellnessPage = "sound"; tab = .explore
+        case .tarot: explorePage = "tarot"; tab = .explore
+        case .palm: explorePage = "palm"; tab = .explore
+        case .compatibility: explorePage = "compatibility"; tab = .explore
+        case .year2027: explorePage = "year2027"; tab = .explore
+        case .birthChart: explorePage = "birthChart"; tab = .explore
+        case .numerology: explorePage = "numerology"; tab = .explore
+        case .skyEvent(let id): explorePage = nil; wellnessPage = nil; skyEventID = id; tab = .explore
+        case .invite(let code):
+            if let code { ReferralStore.shared.capture(code) }
+            inviteRequested = true
+            tab = .profile
+        case .ask(let question):
+            askSendNow = false
+            askTopic = nil
+            askPrefill = question
+            tab = .ask
+        }
+        return true
+    }
 
     init() {
         switch DebugLaunch.tab {
@@ -28,7 +66,7 @@ final class AppRouter {
 
     func ask(_ question: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { askPrefill = String(trimmed.prefix(300)) }
+        if !trimmed.isEmpty { askPrefill = String(trimmed.prefix(6000)) }
         askSendNow = false
         tab = .ask
     }

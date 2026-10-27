@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Native grouped-list styling on Orbitara's paper: card rows, hairline separators, the
 /// canvas behind.
-private extension View {
+extension View {
     func orbitaraList() -> some View {
         self
             .scrollContentBackground(.hidden)
@@ -230,6 +230,7 @@ private struct DateBlock: View {
 /// One sky event: what is happening, what astrology makes of it, and a question to ask about it
 /// (Android: CelestialEventDetailSheet).
 struct EventPage: View {
+    @State private var chartModel = ChartPageModel.live()
     let event: CosmicEventsRepository.CelestialEvent
     let onAsk: (String) -> Void
 
@@ -247,6 +248,14 @@ struct EventPage: View {
                         Text(event.subtitle).textStyle(.todayBody.size(15)).foregroundStyle(.inkSecondary)
                     }
                     Text(SkyDates.display(event)).textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                    if let start = event.startEpochMs?.int64Value {
+                        Text("\(event.endEpochMs == nil ? "Peak" : "Starts") \(SkyLiveSnapshot.date(start).formatted(date: .abbreviated, time: .shortened))")
+                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                    }
+                    if let end = event.endEpochMs?.int64Value {
+                        Text("Ends \(SkyLiveSnapshot.date(end).formatted(date: .abbreviated, time: .shortened))")
+                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                    }
                 }
                 .padding(.vertical, 8)
             }
@@ -255,6 +264,30 @@ struct EventPage: View {
             }
             Section("In astrology") {
                 Text(event.impact).textStyle(.todayBody).foregroundStyle(.ink)
+            }
+            Section("Live Activity") { SkyLiveControl(target: event.id) }
+            if let guide = RetrogradeGuide.shared.forEvent(event: event) {
+                Section("What \(guide.planet) looks after") {
+                    Text(guide.rules).textStyle(.todayBody).foregroundStyle(.ink)
+                }
+                if let profile = ProfileStore.shared.profile {
+                    let chart = chartModel.current(for: profile).map(CastChart.init)
+                    let sun = chart?.sun ?? ((1...12).contains(profile.birthMonth) && (1...31).contains(profile.birthDay)
+                        ? SunSign.name(month: profile.birthMonth, day: profile.birthDay) : nil)
+                    if let personal = RetrogradeGuide.shared.forYou(guide: guide, event: event, sun: sun, rising: chart?.rising) {
+                        Section("For you") { Text(personal).textStyle(.todayBody).foregroundStyle(.ink) }
+                    }
+                }
+                Section("Good for") {
+                    ForEach(guide.goodFor, id: \.self) { Text($0).textStyle(.todayBody).foregroundStyle(.ink) }
+                }
+                Section("Wait on, if it can wait") {
+                    ForEach(guide.waitOn, id: \.self) { Text($0).textStyle(.todayBody).foregroundStyle(.ink) }
+                }
+                Section("In real life") {
+                    ForEach(guide.inLife, id: \.self) { Text($0).textStyle(.todayBody).foregroundStyle(.ink) }
+                }
+                Section("The rhythm") { Text(guide.rhythm).textStyle(.todayBody).foregroundStyle(.ink) }
             }
             Section {
                 Button("Ask how it affects you") {
@@ -270,6 +303,10 @@ struct EventPage: View {
         .orbitaraList()
         .navigationTitle(event.type.label)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: ProfileStore.shared.profile.map { ChartProfileKey(profile: $0) }) {
+            if let profile = ProfileStore.shared.profile { await chartModel.load(profile) }
+            else { chartModel.cancel() }
+        }
     }
 }
 
@@ -280,6 +317,10 @@ struct EventPage: View {
 struct ReadablePage: View {
     let id: String
     @Binding var path: [ExploreRoute]
+    var lead: String? = nil
+    var onAsk: ((String) -> Void)? = nil
+    var onRead: ((String) -> Void)? = nil
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         if let page = Readables.shared.get(id: id) {
@@ -300,6 +341,10 @@ struct ReadablePage: View {
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)
                         .padding(.top, 6)
+                    if let lead, !lead.isEmpty {
+                        Text(lead).textStyle(.todayReading).foregroundStyle(.ink)
+                            .padding(.top, 24)
+                    }
                     if let quote = page.quote {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("“\(quote.text)”").textStyle(.ritual.size(20, lineHeight: 28)).foregroundStyle(.ink)
@@ -319,6 +364,31 @@ struct ReadablePage: View {
                         }
                         .padding(.top, 28)
                     }
+                    if page.kind == .planet || page.kind == .house {
+                        if !page.reflectionPrompt.isEmpty {
+                            Text(page.reflectionPrompt).textStyle(.ritual.size(22, lineHeight: 30))
+                                .foregroundStyle(.ink).padding(.top, 30)
+                        }
+                        PrimaryPill("See how this affects you") {
+                            let question = "How does \(page.shortName) in my birth chart affect my everyday life? Give me a fuller reading and something useful to reflect on."
+                            if let onAsk { onAsk(question) } else { router.ask(question) }
+                        }.padding(.top, 18)
+                    }
+                    if !page.sources.isEmpty {
+                        Eyebrow("Sources", color: .inkMuted).padding(.top, 32)
+                        Text("These sources support the sky facts and historical context.")
+                            .textStyle(.todayCaption).foregroundStyle(.inkMuted).padding(.top, 6)
+                        ForEach(Array(page.sources.enumerated()), id: \.offset) { _, source in
+                            if let url = RemoteConfigSnapshot.webURL(source.url) {
+                                Link(destination: url) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(source.title).textStyle(.todayCaption.weight(.medium)).foregroundStyle(.gold)
+                                        Text(source.scope).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                }.padding(.top, 10)
+                            }
+                        }
+                    }
                     let related = page.related.compactMap { Readables.shared.get(id: $0) }
                     if !related.isEmpty {
                         Eyebrow("Keep reading", color: .inkMuted)
@@ -326,7 +396,7 @@ struct ReadablePage: View {
                         VStack(spacing: 0) {
                             ForEach(related, id: \.id) { next in
                                 Button {
-                                    path.append(.read(next.id))
+                                    if let onRead { onRead(next.id) } else { path.append(.read(next.id)) }
                                 } label: {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 3) {
@@ -403,80 +473,5 @@ struct ReadablesIndex: View {
         .searchable(text: $query, prompt: "Signs, planets, houses")
         .navigationTitle("Long reads")
         .navigationBarTitleDisplayMode(.large)
-    }
-}
-
-// MARK: - Birth chart
-
-/// The reader's whole chart (Android: ui/natal/NatalWheelScreen.kt): the wheel, the big three,
-/// and every placement with its house. Tap a planet on the wheel or in the list to ask about it.
-struct BirthChartPage: View {
-    let profile: UserProfile
-    let onAsk: (String) -> Void
-
-    @State private var chart: CastChart?
-    @State private var selected: String?
-
-    var body: some View {
-        List {
-            if let chart {
-                Section {
-                    NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selected,
-                               onPlanetTap: { body in
-                                   withAnimation(.easeOut(duration: 0.2)) { selected = body.name }
-                               })
-                        .aspectRatio(1, contentMode: .fit)
-                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                    if chart.timeUnknown {
-                        Text("Cast for 12:00. Add your birth time and your ascendant and houses appear; your planets read the same either way.")
-                            .textStyle(.todayCaption)
-                            .foregroundStyle(.inkSecondary)
-                    }
-                }
-                Section("Your big three") {
-                    LabeledContent("Sun", value: chart.sun)
-                    LabeledContent("Moon", value: chart.moon)
-                    LabeledContent("Rising", value: chart.rising ?? "Add birth time")
-                }
-                Section {
-                    ForEach(chart.bodies, id: \.name) { body in
-                        Button {
-                            selected = body.name
-                            onAsk("What does my \(WesternSky.displayName(body.name)) in \(WesternSky.sign(of: body.longitude))" + (body.house > 0 && !chart.timeUnknown ? " in the \(WesternSky.ordinal(body.house)) house" : "") + " mean for me?")
-                        } label: {
-                            HStack {
-                                Text(WesternSky.symbol(body.name)).frame(width: 26)
-                                Text(WesternSky.displayName(body.name)).textStyle(.todayBody.weight(.medium))
-                                if body.isRetrograde { Mark(text: "Rx") }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(WesternSky.sign(of: body.longitude)).textStyle(.todayBody.size(15))
-                                    if body.house > 0, !chart.timeUnknown {
-                                        Text("\(WesternSky.ordinal(body.house)) house").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                                    }
-                                }
-                                .foregroundStyle(.inkSecondary)
-                            }
-                            .foregroundStyle(.ink)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(selected == body.name ? Color.cardInset : Color.card)
-                        .accessibilityHint("Asks about this placement")
-                    }
-                } header: {
-                    Text("Placements")
-                } footer: {
-                    Text("Western (tropical) zodiac, whole-sign houses. Tap a placement to ask about it.")
-                }
-            } else {
-                ContentUnavailableView("Add your birth date to see your chart", systemImage: "circle.dashed")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .orbitaraList()
-        .navigationTitle("Birth chart")
-        .navigationBarTitleDisplayMode(.large)
-        .task(id: profile) { chart = CastChart(profile) }
     }
 }

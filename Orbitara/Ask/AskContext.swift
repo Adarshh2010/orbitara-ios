@@ -16,14 +16,15 @@ enum AskContext {
             "Today: \(ISO8601DateFormatter().string(from: .now))",
         ]
         if (0 ... 10).contains(profile.lifeScore) { lines.append("Self-rated life score: \(profile.lifeScore)/10") }
-        let time = profile.birthTime.split(separator: ":")
+        let normalizedTime = BirthClock.shared.normalize(raw: profile.birthTime)
+        let time = normalizedTime?.split(separator: ":") ?? []
         if let year = Int32(profile.birthYear),
            time.count == 2, let hour = Int(time[0]), let minute = Int(time[1]),
            (0 ... 23).contains(hour), (0 ... 59).contains(minute),
            let zone = profile.timeZoneId, TimeZone(identifier: zone) != nil,
            let lat = profile.latitude, let lon = profile.longitude,
            let chart = Sky.shared.castNatal(year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay),
-                                            time24: profile.birthTime, zoneId: zone, latitude: lat, longitude: lon) {
+                                            time24: normalizedTime!, zoneId: zone, latitude: lat, longitude: lon) {
             let western = Sky.shared.westernView(chart: chart, year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay))
             lines.append("Verified Natal Chart (Western tropical zodiac):")
             for planet in western.planets {
@@ -31,6 +32,9 @@ enum AskContext {
             }
         } else {
             lines.append("A verified natal chart is unavailable because exact birth time, coordinates or time zone are missing. Do not invent houses, rising sign, Moon placement or dasha periods.")
+        }
+        if let person = YourPersonStore.shared.current {
+            lines.append("Your person: \(person.name), born \(person.year)-\(person.month)-\(person.day). Sun sign: \(person.sign). Their birth time and place are unknown; do not invent their Moon, rising sign or houses.")
         }
         let engine = PlanetaryTransitEngine.shared
         let jd = engine.julianDay(epochMs: Int64(Date().timeIntervalSince1970 * 1000))

@@ -21,15 +21,21 @@ enum CloudBackup {
             let backup = try await users.collection("backups").document("latest").getDocument(source: .server)
             let hasProfile = !((backup.get("profile_name") as? String) ?? "").isEmpty
             let source = hasProfile ? backup : try await users.getDocument(source: .server)
+            guard Auth.auth().currentUser?.uid == user.uid else { return nil }
             UserDefaults.standard.removeObject(forKey: blockedKey)
             if let journal = backup.get("journal") as? String, !journal.isEmpty {
                 JournalStore.shared.mergeRestored(journal)
             }
+            // The run and the milestones already claimed; a restore never pays a reward again.
+            let streak = backup.get("streak") as? Int ?? 0
+            let claimed = (backup.get("unlockedMilestones") as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue }
+            if streak > 0 || !claimed.isEmpty { StreakStore.shared.restore(streak: streak, milestones: claimed) }
             guard source.exists, var profile = profile(from: source, fallbackName: user.displayName) else { return nil }
             await locate(&profile)
+            guard Auth.auth().currentUser?.uid == user.uid else { return nil }
             return profile
         } catch {
-            UserDefaults.standard.set(user.uid, forKey: blockedKey)
+            if Auth.auth().currentUser?.uid == user.uid { UserDefaults.standard.set(user.uid, forKey: blockedKey) }
             return nil
         }
     }
@@ -59,14 +65,21 @@ enum CloudBackup {
             "profile_coreFocus": profile.coreFocus,
         ]
         if (0 ... 10).contains(profile.lifeScore) { backup["profile_lifeScore"] = profile.lifeScore }
+        backup["streak"] = StreakStore.shared.current
+        backup["unlockedMilestones"] = Array(StreakStore.shared.unlocked).sorted()
         // The reader's own words are the one thing they could not recreate on a new phone.
-        if let journal = JournalStore.shared.exportJSON(maxBytes: maxJournalBytes) { backup["journal"] = journal }
+        if let journal = JournalStore.shared.exportJSON(maxBytes: maxJournalBytes) {
+            backup["journal"] = journal
+        } else if !JournalStore.shared.loadFailed && JournalStore.shared.entries.isEmpty {
+            backup["journal"] = "[]"
+        }
 
         var mirror: [String: Any] = [
             "uid": user.uid,
             "userId": user.uid,
             "email": String((user.email ?? "").prefix(320)),
             "updatedAt": FieldValue.serverTimestamp(),
+            "streak": min(StreakStore.shared.current, 100_000),
             "name": String(profile.name.prefix(120)),
             "gender": String(profile.gender.prefix(40)),
             "birthPlace": String(profile.birthPlace.prefix(200)),

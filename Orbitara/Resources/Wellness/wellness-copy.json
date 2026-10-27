@@ -1,0 +1,149 @@
+{
+  "tones": [
+    {
+      "hz": 432,
+      "name": "The settling tone",
+      "oneLine": "Low, round and unhurried. The one to fall asleep to.",
+      "ritual": "Lights low, phone face down. Set 20 minutes, breathe with the circle, and let the timer end it for you.",
+      "story": "Most music today is tuned so the note A is 440 Hz, a standard fixed in 1975. Some musicians prefer the slightly lower 432 Hz and describe it as warmer.",
+      "evidenceNote": "A small 2019 double-blind pilot (33 people) found music tuned to 432 Hz lowered heart rate a little more than the same music at 440 Hz.",
+      "moments": [
+        "Winding down for sleep",
+        "A racing mind at night",
+        "Reading or journaling"
+      ],
+      "evidence": "Early research"
+    },
+    {
+      "hz": 528,
+      "name": "The warm tone",
+      "oneLine": "Soft and steady. Made for heavy days and a tense body.",
+      "ritual": "Lie down with a hot water bottle or heat pad on your stomach or back. Play 15 minutes and breathe with the circle, slower on every out-breath.",
+      "story": "One of the six \"Solfeggio\" tones popularised in the 1970s to 90s, nicknamed the love frequency.",
+      "evidenceNote": "A small 2018 study of 9 adults reported lower stress markers in saliva after 528 Hz music than after 440 Hz. Heat and slow breathing are the widely recommended comforts for period pain; the tone gives you something to breathe with.",
+      "moments": [
+        "Cramp days, with a heat pad",
+        "Body tension after a long day",
+        "Stress before a big moment"
+      ],
+      "evidence": "Early research"
+    },
+    {
+      "hz": 639,
+      "name": "The connection tone",
+      "oneLine": "Open and even. For the moments between two people.",
+      "ritual": "Play it low in the room before you talk. Do two rounds of breathing together, then start with what you appreciate.",
+      "story": "A Solfeggio tone traditionally linked with relationships and harmony.",
+      "evidenceNote": "No clinical studies yet. Use it as a calm backdrop; the breathing is what does the settling.",
+      "moments": [
+        "After an argument",
+        "Before a hard conversation",
+        "A quiet evening together"
+      ],
+      "evidence": "Tradition, not yet studied"
+    },
+    {
+      "hz": 741,
+      "name": "The clarity tone",
+      "oneLine": "Clean and bright. A backdrop for focus.",
+      "ritual": "Set 30 minutes, write the one thing you must finish at the top of a page, and work until the timer ends.",
+      "story": "A Solfeggio tone traditionally tied to clearing the mind.",
+      "evidenceNote": "No clinical studies yet. Steady sound can mask distracting noise, which many people find helps them focus.",
+      "moments": [
+        "Deep work or study",
+        "Stuck on a decision",
+        "Morning planning"
+      ],
+      "evidence": "Tradition, not yet studied"
+    },
+    {
+      "hz": 396,
+      "name": "The release tone",
+      "oneLine": "Deep and slow. For putting something down.",
+      "ritual": "Write the worry on paper, then play 10 minutes. On each out-breath, loosen your jaw and shoulders.",
+      "story": "The lowest of the Solfeggio tones, traditionally linked with letting go of fear.",
+      "evidenceNote": "No clinical studies yet. Writing a worry down before rest is a well-used technique for a busy mind.",
+      "moments": [
+        "A worry you keep replaying",
+        "Guilt or regret",
+        "After a hard phone call"
+      ],
+      "evidence": "Tradition, not yet studied"
+    },
+    {
+      "hz": 852,
+      "name": "The quiet tone",
+      "oneLine": "High and clear. For a quieter head.",
+      "ritual": "Sit upright, eyes closed. Count ten slow breaths with the circle, then start again at one.",
+      "story": "A Solfeggio tone traditionally tied to intuition.",
+      "evidenceNote": "No clinical studies yet. Counting breaths is a classic way to steady attention.",
+      "moments": [
+        "Meditation",
+        "Overthinking",
+        "Before a decision"
+      ],
+      "evidence": "Tradition, not yet studied"
+    },
+    {
+      "hz": 963,
+      "name": "The reset tone",
+      "oneLine": "Bright and spacious. For starting fresh.",
+      "ritual": "Stand at a window if you can. Five minutes, breathing with the circle, then do one small kind thing for yourself.",
+      "story": "The highest Solfeggio tone, traditionally linked with renewal.",
+      "evidenceNote": "No clinical studies yet. A short pause between one part of the day and the next is the point.",
+      "moments": [
+        "Reset after a heavy day",
+        "Before sleep on a busy night",
+        "Meditation practice"
+      ],
+      "evidence": "Tradition, not yet studied"
+    }
+  ],
+  "timeline": [
+    {
+      "start": 0.0,
+      "end": 0.1,
+      "text": "Breathe in slowly."
+    },
+    {
+      "start": 0.1,
+      "end": 0.2,
+      "text": "And out, a little longer."
+    },
+    {
+      "start": 0.2,
+      "end": 0.32,
+      "text": "Let your shoulders drop."
+    },
+    {
+      "start": 0.32,
+      "end": 0.44,
+      "text": "This thought is one of many."
+    },
+    {
+      "start": 0.44,
+      "end": 0.56,
+      "text": "It can wait for a minute."
+    },
+    {
+      "start": 0.56,
+      "end": 0.68,
+      "text": "Notice the room around you."
+    },
+    {
+      "start": 0.68,
+      "end": 0.8,
+      "text": "Breathe in again."
+    },
+    {
+      "start": 0.8,
+      "end": 0.92,
+      "text": "And let it go."
+    },
+    {
+      "start": 0.92,
+      "end": 1.0,
+      "text": "You are here. That is enough."
+    }
+  ]
+}

@@ -188,6 +188,8 @@ private struct JournalEntryRow: View {
             .buttonStyle(.plain)
             .padding(.top, 8)
             .padding(.bottom, 4)
+            ShareCardButton(input: ShareCardInput(kind: .journal, body: entry.content, date: entry.date.formatted(.dateTime.day().month(.wide).year())), title: "Share an excerpt")
+                .textStyle(.todayCaption).foregroundStyle(.gold)
         }
         .contextMenu {
             if !entry.isSavedReading {
@@ -289,12 +291,15 @@ private struct JournalComposer: View {
         saveError = nil
         var final = entry
         final.content = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let created = !JournalStore.shared.entries.contains { $0.id == final.id }
         do {
             try JournalStore.shared.save(final)
+            Telemetry.shared.record(.journalSaved(created: created))
             saved = true
             dismiss()
         } catch {
             saveError = "Couldn't save. Your words are still here. Try again."
+            Telemetry.shared.report(.journal, .unavailable)
         }
         saving = false
     }

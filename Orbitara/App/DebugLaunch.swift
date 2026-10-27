@@ -25,6 +25,9 @@ enum DebugLaunch {
     /// The main tab to open on (`-orbitaraTab ask`, `journal`, `explore` or `profile`).
     static var tab: String? { UserDefaults.standard.string(forKey: "orbitaraTab") }
 
+    /// Opens an implemented page for simulator QA; ignored in release builds.
+    static var page: String? { UserDefaults.standard.string(forKey: "orbitaraPage") }
+
     /// Forces night (YES) or day (NO) regardless of the clock.
     static var dark: Bool? {
         UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
@@ -52,6 +55,7 @@ enum DebugLaunch {
     static var homeProfile: UserProfile? { nil }
     static var scrollTo: String? { nil }
     static var tab: String? { nil }
+    static var page: String? { nil }
     static var dark: Bool? { nil }
     static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }
     #endif

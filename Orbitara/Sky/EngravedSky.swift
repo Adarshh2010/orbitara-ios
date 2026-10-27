@@ -15,6 +15,8 @@ struct EngravedSky: View {
     var placement: SkyPlacement = .headerEnd
     var intensity: CGFloat = 1
     var grain = true
+    /// Share/export art uses the full settled drawing without starting a view animation.
+    var staticContent = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,7 +39,7 @@ struct EngravedSky: View {
             }
 
             TimelineView(.animation(paused: revealStart == nil)) { timeline in
-                Canvas(rendersAsynchronously: true) { context, size in
+                Canvas(rendersAsynchronously: !staticContent) { context, size in
                     draw(in: &context, size: size, progress: revealProgress(at: timeline.date))
                 }
             }
@@ -70,11 +72,11 @@ struct EngravedSky: View {
     }
 
     private func start() {
-        if !reduceMotion, !SkyCharts.hasRevealed(field.rawValue), SkyCharts.chart(field.rawValue) != nil {
+        if !reduceMotion, !staticContent, !SkyCharts.hasRevealed(field.rawValue), SkyCharts.chart(field.rawValue) != nil {
             SkyCharts.markRevealed(field.rawValue)
             revealStart = .now
         }
-        guard !reduceMotion else {
+        guard !reduceMotion, !staticContent else {
             swingUp = false
             return
         }

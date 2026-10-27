@@ -45,8 +45,10 @@ struct DailyReading: Codable, Equatable {
 /// Never generated per reader.
 enum DailyHoroscopeService {
     /// The reader's local date as the backend expects it, e.g. "2026-10-20".
-    static func dateKey(_ date: Date = .now) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    static func dateKey(_ date: Date = .now, zone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1)
     }
 

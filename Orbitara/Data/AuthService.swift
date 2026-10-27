@@ -52,6 +52,7 @@ final class AuthService {
     @ObservationIgnored private var listener: AuthStateDidChangeListenerHandle?
     /// The raw nonce for the Sign in with Apple request in flight; Apple only sees its hash.
     @ObservationIgnored private var appleNonce: String?
+    @ObservationIgnored private let deletion = AccountDeletionFlow()
 
     private init() {
         user = Auth.auth().currentUser
@@ -71,6 +72,7 @@ final class AuthService {
         do {
             try await Auth.auth().signIn(withEmail: email, password: password)
             onAuthenticated()
+            Telemetry.shared.record(.authentication(.email, signup: false))
             return .success
         } catch {
             return .failure(Self.describeEmailError(error, isSignup: false))
@@ -90,6 +92,7 @@ final class AuthService {
                 try await Auth.auth().createUser(withEmail: email, password: password)
             }
             onAuthenticated()
+            Telemetry.shared.record(.authentication(.email, signup: true))
             return .success
         } catch {
             return .failure(Self.describeEmailError(error, isSignup: true))
@@ -165,10 +168,38 @@ final class AuthService {
 
     /// Signs out and forgets this reader on this phone (Android: AuthManager.logout).
     func signOut() {
+        endSession(uid: accountKey)
+    }
+
+    private func clearAccountFiles(uid: String) {
+        SkyLiveBridge.shared.clear(owner: uid)
+        Telemetry.shared.clear(owner: uid)
+        ChartCacheBridge.shared.clear(owner: uid)
+        TarotDailyStore.shared.clear(uid: uid)
+        EngagementStore.shared.clearAccount(uid: uid)
+        ReadingRecordStore.shared.clear(uid: uid)
+        PalmSessionStore.clear(uid: uid)
+        ReportArchive.clear(uid: uid)
+    }
+
+    private func endSession(uid: String) {
+        // Invalidate model/store guards synchronously, before the asynchronous Auth callback.
+        user = nil
+        ReferralStore.shared.signedOut()
+        clearAccountFiles(uid: uid)
+        ReadingRecordStore.shared.clear(uid: "local")
+        ChartCacheBridge.shared.clear(owner: "local")
+        SkyLiveBridge.shared.clear(owner: "local")
         ProfileStore.shared.clear()
         JournalStore.shared.clear()
         WidgetBridge.clear()
-        Task { await PurchaseService.shared.signOut() }
+        StreakStore.shared.clear()
+        YourPersonStore.shared.clear()
+        Task {
+            // Logout is queued; a new sign-in may have completed before this task starts.
+            guard self.user == nil || self.accountKey == uid else { return }
+            await PurchaseService.shared.signOut()
+        }
         OnboardingDraft.clear()
         CloudBackup.clearSyncState()
         SkyRotation.onSignedOut()
@@ -177,21 +208,39 @@ final class AuthService {
     }
 
     /// Erases the account and everything stored against it (Android: AuthManager.deleteAccount).
-    /// Cloud data goes first, while the token is still valid; local data goes last, only once
+    /// Apple's token is revoked first, cloud data and Auth next, and local data last, only once
     /// the account is really gone. For an Apple account, pass the authorization code from a fresh
     /// Sign in with Apple so Apple's token is revoked too (App Store guideline 5.1.1(v)).
     func deleteAccount(appleAuthorizationCode: String? = nil) async -> DeleteAccountOutcome {
-        guard let user = Auth.auth().currentUser else { return .failure("You're already signed out.") }
-        guard await BackendClient.deleteAccountData() else {
-            return .failure("We couldn't erase your cloud data. Check your connection and try again.")
-        }
-        if let code = appleAuthorizationCode {
-            try? await Auth.auth().revokeToken(withAuthorizationCode: code)
-        }
+        guard let uid = Auth.auth().currentUser?.uid else { return .failure("You're already signed out.") }
+        return await deleteAccount(expectedAccount: uid, appleAuthorizationCode: appleAuthorizationCode)
+    }
+
+    private func deleteAccount(expectedAccount: String, appleAuthorizationCode: String?) async -> DeleteAccountOutcome {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous else { return .failure("You're already signed out.") }
+        guard user.uid == expectedAccount else { return .failure("Your account changed. Sign back in to the account you want to delete.") }
         do {
-            try await user.delete()
-            signOut()
-            return .success
+            let outcome = try await deletion.run(uid: user.uid,
+                currentAccount: { Auth.auth().currentUser?.uid },
+                eraseCloud: { await BackendClient.deleteAccountData(expectedAccount: $0) },
+                revokeApple: {
+                    if let code = appleAuthorizationCode {
+                        try await Auth.auth().revokeToken(withAuthorizationCode: code)
+                    }
+                }, deleteIdentity: { try await user.delete() },
+                eraseLocal: { uid in
+                    DailyPracticeStore.shared.clearAccount(uid: uid)
+                    self.clearAccountFiles(uid: uid)
+                    ReferralStore.shared.clearAccount(uid: uid)
+                    RemoteConfigStore.shared.clearAccount(uid: uid)
+                    PurchaseService.shared.clearAccount(uid: uid)
+                }, endSession: { self.endSession(uid: $0) })
+            switch outcome {
+            case .success: return .success
+            case .inProgress: return .failure("Your account is already being deleted. Please wait.")
+            case .accountChanged: return .failure("Your account changed. Sign back in to the account you want to delete.")
+            case .cloudUnavailable: return .failure("We couldn't erase your cloud data. Check your connection and try again.")
+            }
         } catch {
             if Self.code(of: error) == .requiresRecentLogin { return .requiresRecentLogin }
             return .failure("We couldn't delete your account. Please try again.")
@@ -218,7 +267,7 @@ final class AuthService {
             } catch {
                 return failed
             }
-            return await deleteAccount(appleAuthorizationCode: code)
+            return await deleteAccount(expectedAccount: user.uid, appleAuthorizationCode: code)
         }
     }
 
@@ -311,6 +360,7 @@ final class AuthService {
                 return .failure(provider.alreadyRegistered)
             }
             onAuthenticated()
+            Telemetry.shared.record(.authentication(provider == .google ? .google : .apple, signup: isSignup))
             return .success
         } catch {
             switch Self.code(of: error) {

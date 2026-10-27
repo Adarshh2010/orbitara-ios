@@ -7,6 +7,10 @@ struct AskMessage: Identifiable {
     let text: String
     var answer: AskAnswer?
 }
+struct AskReadingCompletion: Equatable {
+    let owner: String
+    let requestID: String
+}
 
 /// A notice in place of an answer (Android: SystemNoticeCard), with Android's titles.
 struct AskNotice {
@@ -17,13 +21,20 @@ struct AskNotice {
 }
 
 /// Process-only conversations, separated by topic and reset with the account identity.
-@Observable
+@MainActor @Observable
 final class AskModel {
+    enum Measurement {
+        case started(owner: String, category: String, length: Int)
+        case completed(owner: String, milliseconds: Int)
+    }
+    private let measure: (Measurement) -> Void
+    init(measure: @escaping (Measurement) -> Void = { _ in }) { self.measure = measure }
     var category = "Growth"
     var draft = ""
     private(set) var histories: [String: [AskMessage]] = [:]
     private(set) var isLoading = false
     private(set) var notice: AskNotice?
+    private(set) var completedReading: AskReadingCompletion?
     var isPremium: Bool { AccountState.shared.isPremium }
     var questionsAvailable: Int? { AccountState.shared.questionsAvailable }
     var deepAnalysis = false
@@ -33,6 +44,7 @@ final class AskModel {
     private var task: Task<Void, Never>?
 
     private struct Pending {
+        let owner: String
         let id: String
         let question: String
         let category: String
@@ -61,6 +73,7 @@ final class AskModel {
         draft = ""
         isLoading = false
         deepAnalysis = false
+        completedReading = nil
         AccountState.shared.reset(for: account)
     }
 
@@ -98,9 +111,10 @@ final class AskModel {
             "prompt": text, "userName": profile.name, "category": category,
             "depth": isPremium && deepAnalysis ? "deep" : "brief", "metered": true,
             "requestId": id, "history": Array(history.suffix(4)),
-            "language": "English", "systemOverride": AskContext.build(profile),
+            "language": ReadingPreferences.language, "systemOverride": AskContext.build(profile),
         ]
-        pending = Pending(id: id, question: text, category: category, body: body)
+        pending = Pending(owner: AuthService.shared.accountKey, id: id, question: text, category: category, body: body)
+        measure(.started(owner: AuthService.shared.accountKey, category: category, length: text.count))
         append(AskMessage(isUser: true, text: text), category: category)
         draft = ""
         sendPending()
@@ -119,15 +133,21 @@ final class AskModel {
         notice = nil
         task = Task {
             defer { if epoch == generation { isLoading = false } }
+            guard pending.owner == AuthService.shared.accountKey, AuthService.shared.isSignedIn,
+                  !Task.isCancelled, epoch == generation else { return }
             guard await AuthService.shared.idToken() != nil else {
-                guard epoch == generation else { return }
+                guard epoch == generation, pending.owner == AuthService.shared.accountKey, !Task.isCancelled else { return }
                 notice = AskNotice(kind: .retry, title: "Couldn't complete that", text: "We couldn't connect to your account. Check your connection, then tap Retry.")
                 return
             }
-            let response = await BackendClient.send("ask", method: "POST", json: pending.body, timeout: 65)
-            guard !Task.isCancelled, epoch == generation else { return }
+            guard epoch == generation, !Task.isCancelled, pending.owner == AuthService.shared.accountKey,
+                  AuthService.shared.isSignedIn else { return }
+            let sentAt = Date()
+            let response = await BackendClient.send("ask", method: "POST", json: pending.body, timeout: 65, expectedAccount: pending.owner)
+            guard !Task.isCancelled, epoch == generation, pending.owner == AuthService.shared.accountKey,
+                  AuthService.shared.isSignedIn else { return }
             guard let response else {
-                notice = AskNotice(kind: .retry, title: "You're offline", text: "Check your connection, then tap Retry. You weren't charged.")
+                notice = AskNotice(kind: .retry, title: "You're offline", text: "Check your connection, then tap Retry. Retrying this question won’t charge you twice.")
                 return
             }
             let json = (try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]) ?? [:]
@@ -140,6 +160,8 @@ final class AskModel {
                     return
                 }
                 append(AskMessage(isUser: false, text: answer.text, answer: answer), category: pending.category)
+                completedReading = AskReadingCompletion(owner: pending.owner, requestID: pending.id)
+                measure(.completed(owner: pending.owner, milliseconds: Int(Date().timeIntervalSince(sentAt) * 1000)))
                 self.pending = nil
             case 401:
                 notice = AskNotice(kind: .retry, title: "Couldn't complete that", text: "We couldn't confirm it's you. Try again; if it keeps happening, sign out and back in.")

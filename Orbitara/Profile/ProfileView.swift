@@ -12,15 +12,18 @@ struct ProfileView: View {
 
     @Environment(AppRouter.self) private var router
     @Environment(Appearance.self) private var appearance
-    @Environment(\.requestReview) private var requestReview
     @Environment(\.openURL) private var openURL
-    @State private var chart: CastChart?
+    @State private var chartModel = ChartPageModel.live()
+    private var chart: CastChart? { chartModel.current(for: profile).map(CastChart.init) }
     @State private var showsLogin = false
     @State private var confirmsLogOut = false
     @State private var showsDelete = false
     @State private var notificationsOn: Bool?
     @State private var showsPaywall = false
+    @State private var showsQuestions = false
     @State private var managesSubscription = false
+    @State private var showsInvite = false
+    @State private var showsPortraits = false
 
     private var auth: AuthService { .shared }
     private var account: AccountState { .shared }
@@ -30,6 +33,7 @@ struct ProfileView: View {
             List {
                 Section {
                     header
+                    NavigationLink("Edit profile") { EditProfileView(profile: profile) }
                     if !bigThree.isEmpty {
                         ProfileBigThree(placements: bigThree) { router.ask($0) }
                             .padding(.vertical, 4)
@@ -47,8 +51,8 @@ struct ProfileView: View {
                                 .padding(.vertical, 8)
                                 .accessibilityLabel("Your birth chart. Opens the full chart.")
                         }
-                        if chart.timeUnknown {
-                            Text("Cast for 12:00. Add your birth time and your ascendant and houses appear; your planets read the same either way.")
+                        if let note = chart.birthNote {
+                            Text(note)
                                 .textStyle(.todayCaption)
                                 .foregroundStyle(.inkSecondary)
                         }
@@ -58,22 +62,21 @@ struct ProfileView: View {
                     .listRowBackground(Color.card)
                 }
 
-                Section("Account") {
-                    Button {
+                Section {
+                    ProfileMembershipCard(isPro: account.isPremium) {
                         if account.isPremium { managesSubscription = true } else { showsPaywall = true }
-                    } label: {
-                        LabeledContent {
-                            Text(account.isPremium ? "Manage" : "")
-                        } label: {
-                            Label(account.isPremium ? "Orbitara Pro" : "Get Orbitara Pro", systemImage: "sparkles")
-                                .foregroundStyle(account.isPremium ? Color.ink : Color.gold)
-                        }
                     }
+                }.listRowBackground(Color.card)
+
+                Section("Account") {
                     if auth.isSignedIn {
                         LabeledContent {
                             Text(account.questionsAvailable.map { $0 == 1 ? "1 left" : "\($0) left" } ?? "—")
                         } label: {
                             Label("Questions", systemImage: "bubble.left")
+                        }
+                        if !account.isPremium {
+                            Button { showsQuestions = true } label: { Label("Buy more questions", systemImage: "plus.bubble") }
                         }
                         if let email = auth.email, !email.isEmpty {
                             LabeledContent {
@@ -93,7 +96,34 @@ struct ProfileView: View {
                 }
                 .listRowBackground(Color.card)
 
+                Section {
+                    NavigationLink { InviteView(profile: profile) } label: { Label("Invite a friend", systemImage: "person.badge.plus") }
+                }.listRowBackground(Color.card)
+
                 Section("Library") {
+                    NavigationLink { ChartStudioView(profile: profile, mode: .poster) } label: {
+                        Label("Chart print studio", systemImage: "printer")
+                    }
+                    NavigationLink { PersonalReportView(profile: profile, kind: .natal) } label: {
+                        Label("Your Birth Chart reading", systemImage: "sun.max")
+                    }
+                    NavigationLink { PersonalReportView(profile: profile, kind: .year2027) } label: {
+                        Label("Your 2027", systemImage: "calendar")
+                    }
+                    NavigationLink {
+                        CompatibilityReportEntry(profile: profile)
+                    } label: {
+                        Label("Compatibility reports", systemImage: "doc.text")
+                    }
+                    NavigationLink {
+                        CompatibilityView(profile: profile) { router.send($0, topic: "Love") }
+                    } label: {
+                        LabeledContent {
+                            Text(YourPersonStore.shared.current?.firstName ?? "Add")
+                        } label: {
+                            Label("Your person", systemImage: "person.2")
+                        }
+                    }
                     Button {
                         router.tab = .journal
                     } label: {
@@ -103,6 +133,28 @@ struct ProfileView: View {
                         } label: {
                             Label("Journal", systemImage: "book.closed")
                         }
+                    }
+                }
+                .listRowBackground(Color.card)
+
+                Section {
+                    NavigationLink { TelemetrySettingsView() } label: { Label("Usage and diagnostics", systemImage: "chart.bar") }
+                }.listRowBackground(Color.card)
+
+                Section("Days in tune") {
+                    NavigationLink {
+                        StreakView()
+                    } label: {
+                        LabeledContent {
+                            Text(StreakStore.shared.current == 1 ? "1 day" : "\(StreakStore.shared.current) days")
+                        } label: {
+                            Label("Current streak", systemImage: "flame")
+                        }
+                    }
+                    LabeledContent {
+                        Text(StreakStore.shared.longest == 1 ? "1 day" : "\(StreakStore.shared.longest) days")
+                    } label: {
+                        Label("Longest streak", systemImage: "trophy")
                     }
                 }
                 .listRowBackground(Color.card)
@@ -121,6 +173,12 @@ struct ProfileView: View {
                 .listRowBackground(Color.card)
 
                 Section("Preferences") {
+                    NavigationLink { SkyLiveManagementView() } label: { Label("Live Activities", systemImage: "livephoto") }
+                    NavigationLink {
+                        AskLanguageView()
+                    } label: {
+                        Label("Ask language", systemImage: "character.bubble")
+                    }
                     NavigationLink {
                         NotificationSettingsView(profile: profile)
                     } label: {
@@ -144,10 +202,12 @@ struct ProfileView: View {
                         Label("Help", systemImage: "questionmark.circle")
                     }
                     Button {
-                        requestReview()
+                        if let url = ReviewListing.url(Bundle.main.object(forInfoDictionaryKey: "OrbitaraAppStoreURL") as? String) { openURL(url) }
                     } label: {
                         Label("Rate Orbitara", systemImage: "star")
                     }
+                    .disabled(ReviewListing.url(Bundle.main.object(forInfoDictionaryKey: "OrbitaraAppStoreURL") as? String) == nil)
+                    .accessibilityHint("Opens Orbitara's App Store review page when available")
                     Link(destination: URL(string: "https://myorbitara.app/terms.html")!) {
                         Label("Terms of use", systemImage: "doc.text")
                     }
@@ -178,7 +238,10 @@ struct ProfileView: View {
                 .ignoresSafeArea()
             }
             .navigationTitle("Profile")
-            .task(id: profile) { chart = CastChart(profile) }
+            .navigationDestination(isPresented: $showsInvite) { InviteView(profile: profile) }
+            .task { consumeInvite() }
+            .onChange(of: router.inviteRequested) { consumeInvite() }
+            .task(id: ChartProfileKey(profile: profile)) { await chartModel.load(profile) }
             .task(id: auth.accountKey) {
                 AccountState.shared.reset(for: auth.accountKey)
                 await AccountState.shared.refresh()
@@ -190,6 +253,8 @@ struct ProfileView: View {
                 Text("Your chart and readings stay in your account. Log in again to see them.")
             }
             .sheet(isPresented: $showsDelete) { DeleteAccountSheet() }
+            .sheet(isPresented: $showsPortraits) { PortraitPickerView() }
+            .sheet(isPresented: $showsQuestions) { QuestionStoreView() }
             .sheet(isPresented: $showsPaywall) { PaywallView() }
             .manageSubscriptionsSheet(isPresented: $managesSubscription)
             .fullScreenCover(isPresented: $showsLogin) {
@@ -205,26 +270,38 @@ struct ProfileView: View {
 
     // MARK: Header
 
+    private func consumeInvite() {
+        if router.inviteRequested { router.inviteRequested = false; showsInvite = true }
+    }
+
     private var header: some View {
         HStack(spacing: 16) {
-            Avatar(name: profile.name, size: 64)
+            Button { showsPortraits = true } label: {
+                Avatar(name: profile.name, size: 64, portraitID: profile.avatarId)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil.circle.fill").font(.system(size: 22))
+                            .foregroundStyle(Color.card, Color.ink)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Choose a portrait")
+            .accessibilityHint("Change the picture on your profile")
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name.isEmpty ? "Add your name" : profile.name)
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 28, lineHeight: 33, tracking: -0.3))
                     .foregroundStyle(profile.name.isEmpty ? Color.inkMuted : Color.ink)
                     .lineLimit(1)
-                Text(account.isPremium ? "Orbitara Pro" : "Free plan")
+                Text((account.isPremium ? "Orbitara Pro" : "Free plan") + (StreakStore.shared.current > 1 ? " · \(StreakStore.shared.current)-day streak" : ""))
                     .textStyle(.todayBody.size(15, lineHeight: 20).weight(.medium))
                     .foregroundStyle(account.isPremium ? Color.gold : Color.inkSecondary)
-            }
+            }.accessibilityElement(children: .combine)
         }
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
     }
 
     private var bigThree: [(String, String)] {
         if let chart {
-            return [("Sun", chart.sun), ("Moon", chart.moon), chart.rising.map { ("Rising", $0) }].compactMap { $0 }
+            return [("Sun", chart.sun), chart.moon == "—" ? nil : ("Moon", chart.moon), chart.rising.map { ("Rising", $0) }].compactMap { $0 }
         }
         guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return [] }
         return [("Sun", SunSign.name(month: profile.birthMonth, day: profile.birthDay))]
@@ -260,7 +337,7 @@ struct ProfileView: View {
     }
 
     private var birthTimeText: String? {
-        let parts = profile.birthTime.split(separator: ":")
+        let parts = BirthClock.shared.normalize(raw: profile.birthTime)?.split(separator: ":") ?? []
         guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
               let date = Calendar.current.date(from: DateComponents(hour: hour, minute: minute))
         else { return nil }
@@ -275,42 +352,6 @@ struct ProfileView: View {
     private func readNotificationSetting() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationsOn = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
-    }
-}
-
-/// The reader's chart, cast on the phone by the shared core. Noon when the time is unknown; no
-/// ascendant without a birth place.
-struct CastChart: Equatable {
-    let bodies: [WheelBody]
-    let ascendant: Double?
-    let sun: String
-    let moon: String
-    let rising: String?
-    let timeUnknown: Bool
-
-    init?(_ profile: UserProfile) {
-        guard let year = Int32(profile.birthYear), (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return nil }
-        let parts = profile.birthTime.split(separator: ":").compactMap { Int($0) }
-        let timeKnown = parts.count == 2 && (0 ... 23).contains(parts[0]) && (0 ... 59).contains(parts[1])
-        let placeKnown = profile.latitude != nil && profile.longitude != nil
-        guard let chart = Sky.shared.castNatal(
-            year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay),
-            time24: timeKnown ? profile.birthTime : "12:00",
-            zoneId: profile.timeZoneId ?? TimeZone.current.identifier,
-            latitude: profile.latitude ?? 0, longitude: profile.longitude ?? 0
-        ), !chart.planets.isEmpty else { return nil }
-        let western = Sky.shared.westernView(chart: chart, year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay))
-        let planets = western.planets
-        func planet(_ name: String) -> PlanetPosition? { planets.first { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
-        bodies = planets
-            .filter { $0.name != "Ascendant" }
-            .map { WheelBody(name: $0.name, longitude: $0.longitude, isRetrograde: $0.isRetrograde, house: Int($0.house)) }
-        let showsAngles = placeKnown && timeKnown
-        ascendant = showsAngles ? planet("Ascendant")?.longitude : nil
-        sun = planet("Sun")?.rasiName ?? SunSign.name(month: profile.birthMonth, day: profile.birthDay)
-        moon = planet("Moon")?.rasiName ?? "—"
-        rising = showsAngles && !western.ascendant.isEmpty ? western.ascendant : nil
-        timeUnknown = !timeKnown
     }
 }
 

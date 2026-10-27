@@ -1,0 +1,92 @@
+import SwiftUI
+
+struct VoiceInputSheet: View {
+    let owner: String
+    let onUse: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var model = VoiceInputModel(driver: AppleVoiceInput())
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 24) {
+                    Eyebrow(title)
+                    Image(systemName: model.isRecording ? "waveform" : "mic")
+                        .font(.system(size: 40, weight: .light)).foregroundStyle(.gold)
+                        .frame(minHeight: 60).accessibilityHidden(true)
+                    Text(words)
+                        .textStyle(.ritual.size(26, lineHeight: 32))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 96)
+                    Text("Review your words before sending. Voice input doesn’t use a question.")
+                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                    controls
+                    Text("Apple converts your speech to text. Some phones or languages need a connection. Orbitara doesn’t store your audio.")
+                        .textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+            }
+            .foregroundStyle(.ink).background(Color.canvas)
+            .navigationTitle("Ask with your voice")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task {
+            guard owner == AuthService.shared.accountKey else { close(); return }
+            model.begin(locale: .current)
+        }
+        .onDisappear { model.cancel() }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { close() } }
+        .onChange(of: AuthService.shared.accountKey) { close() }
+    }
+
+    private var title: String {
+        switch model.stage {
+        case .idle, .requesting: "Opening the microphone"
+        case .listening: "Listening"
+        case .finishing: "Finishing"
+        case .heard: "Heard you"
+        case .failed: "Voice"
+        }
+    }
+
+    private var words: String {
+        if case .failed(let failure) = model.stage { return failure.message }
+        return model.transcript.isEmpty ? "Ask anything, out loud." : model.transcript
+    }
+
+    @ViewBuilder private var controls: some View {
+        switch model.stage {
+        case .idle, .requesting:
+            ProgressView().tint(.gold).accessibilityLabel("Opening the microphone")
+        case .listening:
+            PrimaryPill("Done", action: model.finish)
+        case .finishing:
+            ProgressView().tint(.gold).accessibilityLabel("Finishing transcription")
+        case .heard:
+            PrimaryPill("Use question") {
+                guard owner == AuthService.shared.accountKey, let words = model.useQuestion() else { close(); return }
+                onUse(words)
+                dismiss()
+            }
+            SecondaryPill(title: "Try again") { model.begin(locale: .current) }
+        case .failed(let failure):
+            if failure == .permission {
+                Button("Open Settings") {
+                    model.cancel()
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .tint(.gold).frame(minHeight: 44)
+            } else if failure != .restricted && failure != .unavailable {
+                PrimaryPill("Try again") { model.begin(locale: .current) }
+            }
+        }
+    }
+
+    private func close() { model.cancel(); dismiss() }
+}
