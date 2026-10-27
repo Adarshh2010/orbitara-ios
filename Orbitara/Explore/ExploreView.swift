@@ -166,6 +166,9 @@ struct ExploreView: View {
         case "year2027": .year2027
         case "birthChart": .birthChart
         case "numerology": .numerology
+        case "sky": .sky
+        case "events": .events
+        case "reads": .reads
         default: nil
         }
         if let route { path = [route] }

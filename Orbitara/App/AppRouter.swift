@@ -63,7 +63,7 @@ final class AppRouter {
         default: break
         }
         #if DEBUG
-        if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology"].contains(page) {
+        if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology", "sky", "events", "reads"].contains(page) {
             explorePage = page
             tab = .explore
         }

@@ -69,7 +69,7 @@ struct InviteView: View {
                 } else if store.incomingCode == nil {
                     PrimaryPill("Log in to invite a friend") { showsLogin = true }
                 }
-                Text("Your friend can enter your code after creating an account. They get 5 questions when the invite is accepted; you get 5 after their first answered question. Invites apply to new accounts within 30 days, up to 25 rewarded invites per referrer. Rewards are confirmed by Orbitara.")
+                Text("They get 5 questions when they join. You get 5 after their first answer.")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 Hairline()
                 Eyebrow("Have an invite?")

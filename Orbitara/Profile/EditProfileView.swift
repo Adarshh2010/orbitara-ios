@@ -39,7 +39,7 @@ struct EditProfileView: View {
                     }
                 } else { LabeledContent("Birth place", value: original.birthPlace) }
             } header: { Text("Birth details") } footer: {
-                Text("You can fill in missing details. Once saved, birth details are locked to keep your chart exact.")
+                Text("Birth details are locked once saved.")
             }
             .listRowBackground(Color.card)
         }

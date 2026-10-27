@@ -31,8 +31,6 @@ struct NotificationSettingsView: View {
                     } label: {
                         Label(status == .notDetermined ? "Allow notifications" : "Turn on notifications in Settings", systemImage: "bell.badge")
                     }
-                } footer: {
-                    Text("Orbitara can only remind you once notifications are on for the app.")
                 }
             }
             Section {
@@ -56,8 +54,6 @@ struct NotificationSettingsView: View {
                     }
                     .disabled(!allowed)
                 }
-            } footer: {
-                Text("Reminders follow your phone's time zone.")
             }
             .listRowBackground(Color.card)
         }

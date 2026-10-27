@@ -24,6 +24,10 @@ struct ProfileView: View {
     @State private var managesSubscription = false
     @State private var showsInvite = false
     @State private var showsPortraits = false
+    #if DEBUG
+    /// Captures only (`-orbitaraProfilePage edit`, `streak`, `notifications`…): open that page.
+    @State private var debugPage: String?
+    #endif
 
     private var auth: AuthService { .shared }
     private var account: AccountState { .shared }
@@ -245,6 +249,27 @@ struct ProfileView: View {
             }
             .navigationTitle("Profile")
             .toolbar(.hidden, for: .navigationBar)
+            #if DEBUG
+            .navigationDestination(item: $debugPage) { page in
+                switch page {
+                case "edit": EditProfileView(profile: profile)
+                case "streak": StreakView()
+                case "language": AskLanguageView()
+                case "notifications": NotificationSettingsView(profile: profile)
+                case "usage": TelemetrySettingsView()
+                case "live": SkyLiveManagementView()
+                case "invite": InviteView(profile: profile)
+                case "studio": ChartStudioView(profile: profile, mode: .poster)
+                case "questions": QuestionStoreView()
+                default: EmptyView()
+                }
+            }
+            .task {
+                guard let page = UserDefaults.standard.string(forKey: "orbitaraProfilePage") else { return }
+                try? await Task.sleep(for: .seconds(1))
+                debugPage = page
+            }
+            #endif
             .navigationDestination(isPresented: $showsInvite) { InviteView(profile: profile) }
             .task { consumeInvite() }
             .onChange(of: router.inviteRequested) { consumeInvite() }
