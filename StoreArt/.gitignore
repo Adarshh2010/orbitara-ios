@@ -1,3 +1,4 @@
 video/*.wav
 out/video/work/
 .*.html
+out/
