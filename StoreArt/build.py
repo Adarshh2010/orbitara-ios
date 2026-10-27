@@ -137,7 +137,7 @@ def frames():
     # 2. Shows its work: the Big Three exactly as the app resolves it.
     f["02_shows_its_work"] = page(
         engraving("draco", "width:130vw; left:-30vw; top:30vh;", "night")
-        + top("Shows its work", "No vague<br>horoscopes.<br><em>Receipts.</em>")
+        + top("Your Big Three", "Why do people<br>think you’re<br><em>so serious?</em>")
         + device("bigthree_reveal", "width:62vw; left:31vw; top:33vh;")
         + '<div style="position:absolute; z-index:6; left:6vw; top:46vh; width:40vw;">'
           f'<span class="chip">↑ Rising · {CHIPS["rising"]}</span><span class="chip">☽ Moon · {CHIPS["moon"]}</span>'

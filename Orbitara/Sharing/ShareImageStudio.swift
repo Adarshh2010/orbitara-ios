@@ -52,8 +52,7 @@ struct ShareImageStudio: View {
                     if input.kind == .journal {
                         Text("\(model.options.words.unicodeScalars.count) / 280 characters\nYour original entry stays as you wrote it").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                         Toggle("Include the date", isOn: option(\.showDate))
-                        Text("Only the words in this preview go on your card.").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                    } else { Text("Take out anything private before you share. Long readings may be shortened to fit; only the visible text goes on the card.").textStyle(.todayCaption).foregroundStyle(.inkMuted) }
+                    }
                 }
                 Eyebrow("Your message")
                 TextField("Caption", text: $caption, axis: .vertical).lineLimit(2...5).textStyle(.todayBody)

@@ -11,6 +11,10 @@ struct CompatibilityView: View {
 
     @State private var people = YourPersonStore.shared
     @State private var editing = false
+    #if DEBUG
+    /// Store captures (`-orbitaraCompatRead story` or a facet such as `Passion`): open that read.
+    @State private var debugRead: String?
+    #endif
 
     private var userSign: String? {
         guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return nil }
@@ -18,6 +22,32 @@ struct CompatibilityView: View {
     }
 
     var body: some View {
+        list
+        #if DEBUG
+            .navigationDestination(item: $debugRead) { key in
+                if let person = people.current, let userSign {
+                    let reading = CompatibilityEngine.shared.read(
+                        userSign: userSign, partnerSign: person.sign,
+                        userDay: Int32(profile.birthDay), userMonth: Int32(profile.birthMonth),
+                        partnerDay: Int32(person.day), partnerMonth: Int32(person.month))
+                    let story = MatchStory.shared.build(userName: profile.name, partnerName: person.name,
+                                                        userSign: userSign, partnerSign: person.sign, reading: reading)
+                    if key == "story", let story {
+                        MatchStoryReader(story: story, onAsk: onAsk)
+                    } else if let facet = reading.facets.first(where: { $0.label.caseInsensitiveCompare(key) == .orderedSame }) {
+                        CompatibilityFacetReading(facet: facet, story: story, onAsk: onAsk)
+                    }
+                }
+            }
+            .task {
+                guard let key = UserDefaults.standard.string(forKey: "orbitaraCompatRead") else { return }
+                try? await Task.sleep(for: .seconds(1))
+                debugRead = key
+            }
+        #endif
+    }
+
+    private var list: some View {
         List {
             if let person = people.current, let userSign {
                 let reading = CompatibilityEngine.shared.read(
@@ -25,13 +55,33 @@ struct CompatibilityView: View {
                     userDay: Int32(profile.birthDay), userMonth: Int32(profile.birthMonth),
                     partnerDay: Int32(person.day), partnerMonth: Int32(person.month)
                 )
+                let story = MatchStory.shared.build(userName: profile.name, partnerName: person.name,
+                                                    userSign: userSign, partnerSign: person.sign, reading: reading)
                 Section {
                     header(person: person, userSign: userSign, reading: reading)
                 }
                 .listRowBackground(Color.card)
 
+                if let story {
+                    Section {
+                        NavigationLink { MatchStoryReader(story: story, onAsk: onAsk) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Read more about the two of you")
+                                    .textStyle(.ritual.size(21, lineHeight: 27))
+                                    .foregroundStyle(.ink)
+                                Text("Free reading · \(story.minutes) min")
+                                    .textStyle(.todayCaption)
+                                    .foregroundStyle(.gold)
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
+                    .listRowBackground(Color.card)
+                }
+
                 Section("How you fit") {
                     ForEach(reading.facets, id: \.label) { facet in
+                        NavigationLink { CompatibilityFacetReading(facet: facet, story: story, onAsk: onAsk) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(facet.label).textStyle(.todayBody.weight(.medium)).foregroundStyle(.ink)
@@ -43,6 +93,7 @@ struct CompatibilityView: View {
                             Text(facet.note).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                         }
                         .padding(.vertical, 4)
+                        }
                     }
                 }
                 .listRowBackground(Color.card)

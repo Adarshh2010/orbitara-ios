@@ -59,8 +59,6 @@ struct QuestionStoreView: View {
                     }.listRowBackground(Color.card)
                     Section {
                         Button("Explore Orbitara Pro") { showsPro = true }.disabled(working)
-                    } footer: {
-                        Text("For regular readings, compare Pro before choosing a pack.")
                     }
                 }
                 if let message {

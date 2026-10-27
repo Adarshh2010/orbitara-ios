@@ -44,7 +44,7 @@ struct PalmView: View {
                     captureGuide
                 } else if model.session == nil {
                     Text("Ready to read this photo?").textStyle(.heroHeadline)
-                    Text("Uses 1 question from your available allowance. Your photo and the profile details used for this reading are sent only when you confirm.")
+                    Text("Uses 1 question.")
                         .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                     Text(AccountState.shared.questionsAvailable.map { "Questions available: \($0)" } ?? "Your allowance is checked by Orbitara when you send.")
                         .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
@@ -220,7 +220,6 @@ struct PalmView: View {
         }
         Button("Read it against my chart") { onAsk(askDraft(reading)) }.frame(minHeight: 44)
         ShareLink(item: shareText(reading)) { Label("Share reading", systemImage: "square.and.arrow.up") }.frame(minHeight: 44)
-        Text("The reading begins with your photograph. Its language draws on the classical palmistry tradition described in Cheiro’s Palmistry for All.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
     }
 
     private func shareText(_ reading: PalmReading) -> String {

@@ -161,12 +161,7 @@ struct BigThreeRevealView: View {
                     }
                     .padding(.top, 28)
 
-                    Text("One placement is part of a whole chart. Keep what helps you reflect, and leave the rest.")
-                        .font(OrbitaraFont.sans(14))
-                        .foregroundStyle(Color.inkSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                        .padding(.vertical, 28)
+                    Spacer(minLength: 28)
                 }
             }
             .scrollIndicators(.hidden)

@@ -168,8 +168,6 @@ struct SoundView: View {
             Text("Four seconds in, hold, out, rest.").textStyle(.heroHeadline.size(23, lineHeight: 30))
             Text("This is box breathing, taught by clinicians, athletes and the military to settle the body under stress. Research on slow breathing links it to a lower heart rate and a calmer mood. The tone is there to give your attention somewhere steady to rest.")
                 .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-            Text("Each option is a plain, steady tone for rest and focus. It is not a medical treatment. For pain that is severe or new, please see a doctor.")
-                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
         }
     }
 

@@ -144,8 +144,6 @@ struct ChartStudioView: View {
                 Toggle("Include my name", isOn: Binding(get: { model.options.includeName }, set: {
                     var choice = model.options; choice.includeName = $0; model.select(choice)
                 }))
-                Text("Your birth date, time, place and coordinates aren't included in this card.")
-                    .textStyle(.todayCaption).foregroundStyle(.inkMuted)
             }
             Toggle("Night", isOn: Binding(get: { model.options.night }, set: {
                 var choice = model.options; choice.night = $0; model.select(choice)
@@ -172,9 +170,9 @@ struct ChartStudioView: View {
                     Text("Log in from Profile to access or buy your natal chart.").textStyle(.todayBody)
                 } else if model.accessState == .locked {
                     PrimaryPill("Buy natal report") { showsPurchase = true }.disabled(!canAct)
-                    Text("One-time purchase. Pro doesn't include natal chart exports.").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                    Text("One-time purchase.").textStyle(.todayCaption).foregroundStyle(.inkMuted)
                 }
-                Button("Check purchase") { Task { await model.checkAccess(); await model.refreshPreview() } }.disabled(!canAct).frame(minHeight: 44)
+                Button("Restore purchase") { Task { await model.checkAccess(); await model.refreshPreview() } }.disabled(!canAct).frame(minHeight: 44)
             } else {
                 PrimaryPill(mode == .poster ? "Download PDF" : "Share image") {
                     Task {
