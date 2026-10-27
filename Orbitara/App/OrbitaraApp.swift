@@ -8,9 +8,11 @@ struct OrbitaraApp: App {
     @State private var profiles = ProfileStore.shared
     @State private var router = AppRouter.shared
     @Environment(\.scenePhase) private var scenePhase
+    @UIApplicationDelegateAdaptor(PushService.self) private var push
 
     init() {
         // The same Firebase project as Android (GoogleService-Info.plist), before anything reads Auth.
+        AppCheckSetup.install()
         FirebaseApp.configure()
         let existingInstallation = UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.hasPrefix("orbitara.") }
         let freshInstall = AuthService.shared.user == nil && ProfileStore.shared.profile == nil && !existingInstallation
@@ -49,6 +51,10 @@ struct OrbitaraApp: App {
                     AccountState.shared.reset(for: key)
                     ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
+                    if AuthService.shared.isSignedIn {
+                        await PushService.registerIfAllowed()
+                        PushService.uploadToken()
+                    }
                 }
                 .task {
                     Telemetry.shared.active(scenePhase == .active)

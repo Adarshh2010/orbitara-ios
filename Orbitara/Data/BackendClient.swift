@@ -64,6 +64,13 @@ import Foundation
         if let token = await AuthService.shared.idToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if let appCheck = await AppCheckSetup.token() {
+            request.setValue(appCheck, forHTTPHeaderField: "X-Firebase-AppCheck")
+        }
+        // Calls that spend money also carry a single-use token, as on Android.
+        if request.url?.lastPathComponent == "ask", let limited = await AppCheckSetup.limitedUseToken() {
+            request.setValue(limited, forHTTPHeaderField: "X-Firebase-AppCheck-Limited")
+        }
         request.setValue(ClientID.current, forHTTPHeaderField: "x-client-id")
         let offsetMinutes = TimeZone.current.secondsFromGMT() / 60
         request.setValue(String(offsetMinutes), forHTTPHeaderField: "x-timezone-offset")

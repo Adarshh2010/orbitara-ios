@@ -151,7 +151,9 @@ One backend for both apps: nothing iPhone-only on the server.
 - [ ] Analytics and Crashlytics, remote config, streaks, tarot history, chart cache
 - [x] Notifications: morning reading (with that day's real headline) and night reflection (that day's
       journal question), planned seven days ahead on the phone; settings page in Profile
-- [ ] Push via Firebase and APNs (needs the developer account), Android's DailyLoop planning
+- [x] Push via Firebase Cloud Messaging and APNs: token in users/{uid}.fcmToken as Android writes it,
+      foreground banners, a tapped question opens Ask (works on a device once the APNs key is in Firebase)
+- [ ] Android's DailyLoop planning
 - [x] Widgets in WidgetKit: Today (small, medium, Lock Screen) and Moon tonight (small, Lock Screen, StandBy)
 - [ ] Palm scan camera, sharing cards, review prompt, deep links, referral
 
@@ -220,7 +222,9 @@ Built in Apple's own technologies, not only ported, because editorial featuring 
 - [x] App Intents: Siri, Shortcuts and Spotlight (Today, Ask Orbitara, Moon tonight)
 - [ ] Full Dynamic Type and VoiceOver pass on every screen
 - [ ] In-app events on the App Store (eclipses, retrogrades, new and full Moons)
-- [ ] App Attest for App Check, StoreKit 2 purchases through RevenueCat, push via APNs
+- [x] App Check: App Attest in release, the debug provider in debug; X-Firebase-AppCheck on every call
+      and a single-use token on /ask, as Android sends
+- [x] StoreKit purchases through RevenueCat, push via APNs
 - [ ] Fast cold launch, no crashes, a minimal privacy label
 
 ## Needs the account owner
