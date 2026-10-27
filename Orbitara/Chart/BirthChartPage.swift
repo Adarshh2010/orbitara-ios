@@ -38,6 +38,15 @@ struct BirthChartPage: View {
                     .listRowBackground(Color.card)
             } else if let snapshot = model.current(for: profile) {
                 chartSections(snapshot)
+                if barClosed, let story = snapshot.story {
+                    Section {
+                        readMoreButton(story)
+                        PrimaryPill(ownsChart ? "Open your full chart" : "Unlock your full chart") { selection = .studio(.poster) }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .listRowBackground(Color.card)
+                }
             } else {
                 ContentUnavailableView {
                     Label("Add your birth date to see your chart", systemImage: "circle.dashed")
@@ -52,22 +61,29 @@ struct BirthChartPage: View {
         .navigationTitle("Birth chart")
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let story = model.current(for: profile)?.story {
+            if !barClosed, let story = model.current(for: profile)?.story {
                 VStack(spacing: 8) {
-                    Button { selection = .story } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Read more about you").textStyle(.ritual.size(22, lineHeight: 27)).foregroundStyle(.ink)
-                                Text("Free reading, \(story.minutes) min").textStyle(.todayCaption).foregroundStyle(.gold)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.gold)
-                        }.frame(minHeight: 52).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    HStack(alignment: .top, spacing: 4) {
+                        readMoreButton(story)
+                        // The bar can be put away; the same two actions stay at the end of the page.
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.25)) { barClosed = true }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.inkMuted)
+                                .frame(width: 30, height: 30)
+                                .background(Color.cardInset, in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
+                    }
                     PrimaryPill(ownsChart ? "Open your full chart" : "Unlock your full chart") { selection = .studio(.poster) }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
                 .background(Color.canvas)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .onAppear { hostTab = router.tab; presentIntroductionIfNeeded() }
@@ -110,6 +126,21 @@ struct BirthChartPage: View {
     }
 
     private var ownsChart: Bool { AccountState.shared.natalChartUnlocked }
+    /// The reader put the bottom bar away; it stays away.
+    @AppStorage("orbitara.chart.barClosed") private var barClosed = false
+
+    private func readMoreButton(_ story: ChartSnapshot.Story) -> some View {
+        Button { selection = .story } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Read more about you").textStyle(.ritual.size(22, lineHeight: 27)).foregroundStyle(.ink)
+                    Text("Free reading, \(story.minutes) min").textStyle(.todayCaption).foregroundStyle(.gold)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.gold)
+            }.frame(minHeight: 52).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
 
     private func presentIntroductionIfNeeded() {
         guard active, selection == nil, !PurchaseService.shared.checkoutInProgress, !ChartIntroductionStore.shared.hasSeen,
