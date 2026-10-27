@@ -28,6 +28,15 @@ enum DebugLaunch {
     /// Opens an implemented page for simulator QA; ignored in release builds.
     static var page: String? { UserDefaults.standard.string(forKey: "orbitaraPage") }
 
+    /// Shows a sample Ask conversation for store screenshots (`-orbitaraAskDemo ex`).
+    static var askDemo: String? { UserDefaults.standard.string(forKey: "orbitaraAskDemo") }
+
+    /// Opens the birth chart in the Vedic kundali (`-orbitaraChart vedic`).
+    static var chartSystem: String? { UserDefaults.standard.string(forKey: "orbitaraChart") }
+
+    /// Opens a tarot reading straight away (`-orbitaraTarot daily` or `three`), for store captures.
+    static var tarot: String? { UserDefaults.standard.string(forKey: "orbitaraTarot") }
+
     /// Forces night (YES) or day (NO) regardless of the clock.
     static var dark: Bool? {
         UserDefaults.standard.object(forKey: "orbitaraDark") == nil ? nil : UserDefaults.standard.bool(forKey: "orbitaraDark")
@@ -55,6 +64,9 @@ enum DebugLaunch {
     static var homeProfile: UserProfile? { nil }
     static var scrollTo: String? { nil }
     static var tab: String? { nil }
+    static var askDemo: String? { nil }
+    static var chartSystem: String? { nil }
+    static var tarot: String? { nil }
     static var page: String? { nil }
     static var dark: Bool? { nil }
     static func sampleProfile(upTo step: OnboardingFlow.Step) -> UserProfile { UserProfile() }

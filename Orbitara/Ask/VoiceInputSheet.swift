@@ -5,7 +5,11 @@ struct VoiceInputSheet: View {
     let onUse: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG
+    @State private var model = VoiceInputModel(driver: DebugLaunch.page == "voice" ? DemoVoiceInput() : AppleVoiceInput())
+    #else
     @State private var model = VoiceInputModel(driver: AppleVoiceInput())
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -90,3 +94,23 @@ struct VoiceInputSheet: View {
 
     private func close() { model.cancel(); dismiss() }
 }
+
+#if DEBUG
+/// Store captures only (-orbitaraPage voice): hears a question word by word, no microphone.
+@MainActor final class DemoVoiceInput: VoiceInputDriver {
+    private var task: Task<Void, Never>?
+    func authorize() async -> VoicePermission { .allowed }
+    func start(locale: Locale, receive: @escaping @MainActor (VoiceEvent) -> Void) throws {
+        let words = "Will I get the job I interviewed for on Friday?".split(separator: " ")
+        receive(.partial(words.prefix(4).joined(separator: " ")))
+        task = Task {
+            for count in 1 ... words.count {
+                do { try await Task.sleep(for: .milliseconds(420)) } catch { return }
+                receive(.partial(words.prefix(count).joined(separator: " ")))
+            }
+        }
+    }
+    func finish() {}
+    func cancel() { task?.cancel() }
+}
+#endif

@@ -53,6 +53,9 @@ final class YourPersonStore {
         changeCredits = defaults.integer(forKey: Key.credits)
         let next = defaults.double(forKey: Key.nextFree)
         nextFreeChangeAt = next > 0 ? Date(timeIntervalSince1970: next / 1000) : nil
+        #if DEBUG
+        if DebugLaunch.homeProfile != nil, current == nil { current = Person(name: "Sam", day: 9, month: 11, year: 1997) }
+        #endif
     }
 
     /// A reason the details cannot be saved, or nil (Android: YourPerson.validate, same words).

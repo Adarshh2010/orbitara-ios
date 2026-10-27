@@ -66,17 +66,14 @@ struct OnboardingFlow: View {
                 }
             }
             .id(step)
-            .transition(reduceMotion ? .opacity : .asymmetric(
-                insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
-            ))
+            .transition(reduceMotion ? .opacity : .cinematicStep(forward: forward))
 
             if step.showsProgress {
                 header
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86), value: step)
+        .animation(reduceMotion ? .easeInOut(duration: 0.16) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.9), value: step)
         .onChange(of: draft) { save() }
         .onChange(of: step) { save() }
         .onChange(of: aboutStage) { save() }
@@ -209,5 +206,25 @@ struct OnboardingSky: View {
             EngravedSky(plate: showPlate ? plate : nil, placement: .headerEnd, intensity: showPlate ? 0.42 : 0)
             LowerSky(plate: .pegasus, intensity: 0.4)
         }
+    }
+}
+
+extension AnyTransition {
+    /// The step-to-step choreography (Android: cinematic/OnboardingTransitions.kt): a camera moving
+    /// through space, not a page turning. Forward, the outgoing step gathers and passes the camera
+    /// (scales past 1, lifts, fades in 320 ms) while the incoming one approaches from depth
+    /// (0.94 → 1) and settles upward, resolving to full opacity after a 240 ms hand-off. Back is
+    /// the same shot in reverse. There is deliberately no sideways slide: depth reads as travel.
+    static func cinematicStep(forward: Bool) -> AnyTransition {
+        let direction: CGFloat = forward ? 1 : -1
+        let enter = AnyTransition.opacity.animation(.timingCurve(0.05, 0.7, 0.1, 1, duration: 0.56).delay(0.24))
+            .combined(with: AnyTransition.scale(scale: forward ? 0.94 : 1.06)
+                .combined(with: .offset(y: direction * 46))
+                .animation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.9).delay(0.18)))
+        let exit = AnyTransition.opacity.animation(.timingCurve(0.3, 0, 0.8, 0.15, duration: 0.32))
+            .combined(with: AnyTransition.scale(scale: forward ? 1.07 : 0.93)
+                .combined(with: .offset(y: -direction * 38))
+                .animation(.timingCurve(0.3, 0, 0.8, 0.15, duration: 0.52)))
+        return .asymmetric(insertion: enter, removal: exit)
     }
 }

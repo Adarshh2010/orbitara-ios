@@ -20,6 +20,10 @@ struct AskView: View {
     @State private var showsLibrary = false
     @State private var libraryInsertsDraft = false
     @State private var showsVoice = false
+    #if DEBUG
+    /// Store captures only: the voice sheet's own content, held open without a presentation.
+    @State private var debugVoice = false
+    #endif
     @State private var voiceOwner = ""
     @State private var showsPerson = false
     @State private var saveError: String?
@@ -119,6 +123,12 @@ struct AskView: View {
                     model.setCategory(AskQuestionBank.shared.tabFor(category: goal.askTab))
                 }
                 shuffle()
+                #if DEBUG
+                if let demo = DebugLaunch.askDemo.flatMap({ AskDemo.all[$0] }) {
+                    model.showDemo(question: demo.question, answer: demo.answer, category: demo.category)
+                }
+                if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); debugVoice = true } }
+                #endif
                 await model.refreshAccount()
                 guard !Task.isCancelled, account == AuthService.shared.accountKey else { return }
                 consumePrefill()
@@ -158,6 +168,20 @@ struct AskView: View {
         }
         // Outside the navigation stack, so it sits above the app's dock rather than behind it.
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        #if DEBUG
+        .overlay {
+            if debugVoice {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    VoiceInputSheet(owner: AuthService.shared.accountKey) { _ in }
+                        .frame(height: 480)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 38, topTrailingRadius: 38, style: .continuous))
+                        .overlay(alignment: .top) { Capsule().fill(Color.inkMuted.opacity(0.5)).frame(width: 36, height: 5).padding(.top, 6) }
+                }
+                .ignoresSafeArea(edges: .bottom)
+            }
+        }
+        #endif
     }
 
     private var topics: some View {
@@ -515,3 +539,56 @@ private struct AskLibrary: View {
         }
     }
 }
+
+#if DEBUG
+/// Sample conversations for store screenshots, written as Orbitara answers for the sample reader
+/// (Capricorn Sun, Sagittarius Moon, Capricorn rising). Debug builds only.
+enum AskDemo {
+    struct Demo { let question: String; let answer: String; let category: String }
+
+    static let all: [String: Demo] = [
+        "ex": Demo(
+            question: "Does my ex still think about me?",
+            answer: """
+            Yes. And more than they let on.
+
+            Your Venus sits in Aquarius in your 2nd house: you love in a way people don't forget, honest and a little unreachable. Your Moon in Sagittarius, in the hidden 12th, means the feeling you left behind runs deeper than either of you said out loud. That is the part they replay.
+
+            Right now Saturn is crossing your 4th house, the house of what stays with us. It brings old bonds back to mind, theirs included. They have started a message more than once. Pride, not indifference, is keeping them quiet.
+
+            The real question is whether you want the door open. If you do, keep it short and warm. If you would rather close it, this season lets you do that with grace.
+            [[ORBITARA_META]]
+            {"followUps":["Will we get back together?","Should I message them first?","When will I meet someone new?"],"basis":{"label":"Read from your chart and today's sky","evidence":[{"title":"Venus in Aquarius, 2nd house","detail":"How you love and are remembered"},{"title":"Saturn crossing your 4th house","detail":"Old bonds coming back to mind"}]}}
+            """,
+            category: "Love"),
+        "attractive": Demo(
+            question: "Am I an attractive person?",
+            answer: """
+            Yes, and it isn't only your looks.
+
+            With Capricorn rising, people notice your composure first. You look like someone who has their life together, and that calm is magnetic. Your Sagittarius Moon is the surprise underneath: once someone gets close, you're warmer, funnier and braver than they expected.
+
+            Venus in Aquarius makes you most attractive when you're unmistakably yourself: the opinion no one else would say, the thing you love a little too much. That is what people remember.
+
+            This month the Sun lights your 10th house, so you are unusually visible. Wear what you feel best in and say yes to the plan you would normally skip.
+            [[ORBITARA_META]]
+            {"followUps":["What do people notice first about me?","Who am I most compatible with?","How can I be more confident?"],"basis":{"label":"Read from your chart and today's sky","evidence":[{"title":"Capricorn rising","detail":"The first impression you give"},{"title":"Venus in Aquarius","detail":"What makes you magnetic"}]}}
+            """,
+            category: "Love"),
+        "future": Demo(
+            question: "Who will I be in 10 years?",
+            answer: """
+            Someone people come to for answers.
+
+            Capricorn Sun and Capricorn rising is a chart built for the long game. The turning point comes in 2028, when Saturn returns to 26° Aries, where it stood when you were born. That is when the work you are quietly doing now becomes your name.
+
+            Your Sagittarius Moon means it won't be a desk-bound life. Expect travel, teaching or a second home somewhere that feels like freedom.
+
+            One thing to protect between now and then: rest. Your chart wins by staying in the race, not by sprinting.
+            [[ORBITARA_META]]
+            {"followUps":["What career suits me best?","When will I be financially stable?","Will I move abroad?"],"basis":{"label":"Read from your chart","evidence":[{"title":"Capricorn Sun and rising","detail":"A chart built for the long game"},{"title":"Saturn return, 2028","detail":"Saturn back at 26° Aries"}]}}
+            """,
+            category: "Future"),
+    ]
+}
+#endif

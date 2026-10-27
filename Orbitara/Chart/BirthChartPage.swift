@@ -24,6 +24,7 @@ struct BirthChartPage: View {
     @State private var attempt = 0
     @State private var finishedIntroductionOwner: String?
     @State private var reviewOpportunity: ReviewOpportunity?
+    @State private var system: ChartSystem = DebugLaunch.chartSystem == "vedic" ? .vedic : .western
 
     private var active: Bool { hostTab == router.tab && model.isCurrent && profileOwner == AuthService.shared.accountKey }
 
@@ -126,12 +127,22 @@ struct BirthChartPage: View {
                 Text("Tap any planet or house to read what it means for you.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 if let note = s.note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted) }
             }.padding(.vertical, 6)
-            let chart = CastChart(s)
-            NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selectedPlanet,
-                onPlanetTap: { body in selectedPlanet = body.name; selection = .planet(body.name) },
-                onHouseTap: { house in if s.hasHouses { selection = .house(house) } })
-                .aspectRatio(1, contentMode: .fit)
-                .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+            Picker("Zodiac", selection: $system) {
+                ForEach(ChartSystem.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: system)
+            if system == .western {
+                let chart = CastChart(s)
+                NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selectedPlanet,
+                    onPlanetTap: { body in selectedPlanet = body.name; selection = .planet(body.name) },
+                    onHouseTap: { house in if s.hasHouses { selection = .house(house) } })
+                    .aspectRatio(1, contentMode: .fit)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+            } else {
+                KundaliView(profile: profile)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+            }
         }.listRowBackground(Color.card)
         Section("Your big three") {
             ForEach(Array(s.introduction.enumerated()), id: \.element.id) { index, page in

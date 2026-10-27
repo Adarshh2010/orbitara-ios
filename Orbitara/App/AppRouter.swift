@@ -62,6 +62,12 @@ final class AppRouter {
         case "profile": tab = .profile
         default: break
         }
+        #if DEBUG
+        if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology"].contains(page) {
+            explorePage = page
+            tab = .explore
+        }
+        #endif
     }
 
     func ask(_ question: String) {

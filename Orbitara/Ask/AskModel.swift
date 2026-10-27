@@ -182,6 +182,16 @@ final class AskModel {
         }
     }
 
+    #if DEBUG
+    /// A finished conversation for store screenshots; debug builds only.
+    func showDemo(question: String, answer: String, category: String) {
+        self.category = category
+        append(AskMessage(isUser: true, text: question), category: category)
+        let parsed = AskAnswer.parse(answer)
+        append(AskMessage(isUser: false, text: parsed.text, answer: parsed), category: category)
+    }
+    #endif
+
     private func append(_ message: AskMessage, category: String) {
         histories[category, default: []].append(message)
         histories[category] = Array((histories[category] ?? []).suffix(40))
