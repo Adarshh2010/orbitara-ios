@@ -183,8 +183,8 @@ One backend for both apps: nothing iPhone-only on the server.
 - Day/night follows the same clock (parchment 7:00 to 18:59) and the same switch override.
 - Every question page uses the same layout (OnboardingQuestion: optional gold label, 38pt serif
   question, one line under it); Android's older time and place pages use a smaller title.
-- Birth time is chosen on the native time wheel instead of the drawn astrolabe dial; "I don't know
-  my exact birth time" is a choice row and keeps the noon note.
+- Birth time uses Android's astronomical dial (hour and minute orbits, Sun or Moon riding the
+  hand), with the native time wheel one tap away as the standard picker.
 - Birth place is searched with Apple Maps (no key; returns coordinates and time zone, stored on the
   profile as `timeZoneId`) and a picked place is confirmed on a small map. Popular cities are the
   same lists.
@@ -194,18 +194,16 @@ One backend for both apps: nothing iPhone-only on the server.
 - Explore uses a native large title and pushes its deeper pages (sky table, planets, events, long
   reads, the chart, Tarot) instead of Android's bottom sheets; signs and the big three are sheets
   with detents. The sky now shows the bodies the phone computes (Sun to Saturn and the nodes).
-- Tarot cards are drawn natively (frame, number, suit emblem, name) rather than Android's canvas art.
+- Tarot follows Android: the landing under Draco with two spreads between hairlines, and a
+  reading screen where cards are drawn face down and turned with a tap (Android's sigils).
 - Navigation bar titles use the serif; profile notifications open a native settings page.
-- Profile is an iOS Settings-style grouped list (large title, SF Symbol rows, log out and delete
-  at the end). Journal has a large title, a compose button and swipe to edit or delete. Ask has a
-  native inline bar (questions left, the question library, day and night) and a Messages-style
-  composer.
+- Profile is an iOS Settings-style grouped list (its own serif title under the status bar, SF
+  Symbol rows, log out and delete at the end). Journal has Android's daily page (date, themes, one
+  question, Another question) above iOS entry rows with swipe to edit or delete. Ask has a native
+  inline bar (questions left, the question library, day and night) and a Messages-style composer.
 - The launch screen is the same deep-space colour as Android's splash (#0A0A12), not white.
-- "Drawing your chart…" shows the reader's actual wheel drawing itself (cast on the phone by the
-  shared LocalNatalChart) where Android shows a decorative astrolabe. Same step lines, badges and
-  pacing. Android asks the backend for the chart first; the iPhone will too once Firebase and the
-  backend are wired, with the same on-phone cast as the fallback.
-- The Big Three pages swipe natively; the Sun is engraved line work rather than a glowing disc.
+- The chart step plays Android's reveal film (globe, day count from J2000, sidereal turn, horizon,
+  zodiac ring) with every number from the birth moment, then Android's Big Three chapters.
 - The notifications step is only shown while iOS has not asked yet (iOS shows its prompt once).
 - Life rating uses a tick ruler with a haptic at each whole number in place of the magnetic
   ruler; same eleven rungs, word for word.
@@ -286,3 +284,18 @@ Added core Analytics/Crashlytics wiring, typed fields, account-specific bounded 
 ## Code continuation — 27 October 2026
 
 Added explicit Moon/event Live Activity controls, Lock Screen and Dynamic Island views, a Profile management page, local state/authorization observation and foreground refresh. Countdown data preserves the shared engine's UTC instants and rounded-minute Moon horizon precision; meteor peak nights retain date-only wording. Stale snapshots show their update time and refresh cue. Account/context/cancellation guards prevent old work or cleanup from affecting another session; activity links navigate without submitting Ask. [Live Activity verification](docs/qa/ios-live-activities-2026-10-27.md) records 95 shared tests, all 82 catalogue events, 112 native payload/lifecycle fixtures, link/chart/reporting regressions, host layout proofs and the app/widget build. Updated the old question tests to the current authored four free topics and six editions per topic, preserving seven-language Android parity and discovery deduplication. Device acceptance, remote activity delivery and the other platform/release work remain unfinished. Emulator work remains cancelled; no real activity or reports were started/uploaded.
+
+## Code continuation — 28 October 2026
+
+Matched Android where it was ahead: the onboarding depth transition, the chart reveal film and
+Big Three, the astronomical birth-time dial, Tarot's landing and reading screen, Orba (night sky
+video, breathing disc, one-line field), Journal's daily page and the Pro paywall (with Restore,
+Terms and Privacy kept for App Review). Added the Vedic kundali beside the Western wheel and long
+reads behind each compatibility number plus the free story of the two of you.
+
+Fixed: pages pushed from a tab hid their bottom bar and last rows under the floating dock (the
+dock's space now reaches each tab's navigation controller); the voice sheet in Ask closed itself
+before it could listen (stale owner); onboarding questions now scroll instead of truncating;
+the Birth chart bar can be closed. Removed instruction and disclaimer copy across the app.
+Store art (10 App Store, 8 Play frames), the App Store preview and the YouTube film are in
+`~/Downloads/Orbitara Store Assets`; generators live in `StoreArt/`.
