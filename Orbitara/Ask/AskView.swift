@@ -20,11 +20,6 @@ struct AskView: View {
     @State private var showsLibrary = false
     @State private var libraryInsertsDraft = false
     @State private var showsVoice = false
-    #if DEBUG
-    /// Store captures only: the voice sheet's own content, held open without a presentation.
-    @State private var debugVoice = false
-    #endif
-    @State private var voiceOwner = ""
     @State private var showsPerson = false
     @State private var saveError: String?
     @State private var showsLogin = false
@@ -80,8 +75,9 @@ struct AskView: View {
                 }
             }
             .sheet(isPresented: $showsVoice) {
-                VoiceInputSheet(owner: voiceOwner) { words in
-                    guard voiceOwner == AuthService.shared.accountKey, !model.isLoading else { return }
+                // The sheet keeps its own account and only hands words back for it.
+                VoiceInputSheet { words in
+                    guard !model.isLoading else { return }
                     model.draft = words
                     composing = true
                 }
@@ -127,7 +123,14 @@ struct AskView: View {
                 if let demo = DebugLaunch.askDemo.flatMap({ AskDemo.all[$0] }) {
                     model.showDemo(question: demo.question, answer: demo.answer, category: demo.category, live: DebugLaunch.live)
                 }
-                if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); debugVoice = true } }
+                if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); showsVoice = true } }
+                // Presentation check (`-orbitaraAskSheet library` or `voice`): opens the real sheet.
+                if let sheet = UserDefaults.standard.string(forKey: "orbitaraAskSheet") {
+                    Task {
+                        try? await Task.sleep(for: .seconds(5))
+                        if sheet == "library" { showsLibrary = true } else { showsVoice = true }
+                    }
+                }
                 #endif
                 await model.refreshAccount()
                 guard !Task.isCancelled, account == AuthService.shared.accountKey else { return }
@@ -170,20 +173,6 @@ struct AskView: View {
         .measuresNavigationInset()
         // Outside the navigation stack, so it sits above the app's dock rather than behind it.
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-        #if DEBUG
-        .overlay {
-            if debugVoice {
-                ZStack(alignment: .bottom) {
-                    Color.black.opacity(0.4).ignoresSafeArea()
-                    VoiceInputSheet(owner: AuthService.shared.accountKey) { _ in }
-                        .frame(height: 480)
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 38, topTrailingRadius: 38, style: .continuous))
-                        .overlay(alignment: .top) { Capsule().fill(Color.inkMuted.opacity(0.5)).frame(width: 36, height: 5).padding(.top, 6) }
-                }
-                .ignoresSafeArea(edges: .bottom)
-            }
-        }
-        #endif
     }
 
     private var topics: some View {
@@ -368,7 +357,6 @@ struct AskView: View {
                 Button {
                     composing = false
                     if empty {
-                        voiceOwner = AuthService.shared.accountKey
                         showsVoice = true
                     } else { model.submit(profile: profile) }
                 } label: {

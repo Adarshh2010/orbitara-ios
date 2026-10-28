@@ -2,7 +2,10 @@ import OrbitaraCore
 import SwiftUI
 
 struct VoiceInputSheet: View {
-    let owner: String
+    /// The account the sheet opened for, taken when it opens. It used to be passed in, but a
+    /// sheet's content can be built with a stale value of its parent's state, which made the
+    /// sheet see an empty owner and close itself before anyone could speak.
+    @State private var owner = AuthService.shared.accountKey
     let onUse: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
