@@ -75,6 +75,19 @@ h1 em { font-style: italic; color: #D9BC80; }
 .ephem td.n { font-variant-numeric: tabular-nums; text-align: right; color: #EFE6D3; }
 .ephem td.s { opacity: .75; }
 .rule { height: 1px; background: linear-gradient(90deg, transparent, rgba(200,169,110,.6), transparent); }
+
+.seal { position: absolute; z-index: 6; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fbeec6 0%, #e2c27c 30%, #c49a4c 58%, #94702e 82%, #6e5120 100%);
+  box-shadow: 0 0 0 .5vw rgba(255,240,205,.35) inset, 0 0 0 1.4vw rgba(110,80,30,.18) inset, 0 3vh 6vh rgba(90,60,20,.35), 0 .6vh 1.2vh rgba(90,60,20,.25);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.seal svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seal .n { font-family: Serif; font-weight: 400; line-height: .9; color: #3d2b0e; text-shadow: 0 1px 0 rgba(255,244,214,.75), 0 -1px 0 rgba(70,48,14,.35); }
+.seal .w { font-family: Caps; letter-spacing: .32em; color: #4a3412; margin-top: .4vh; padding-left: .32em; }
+.ledger { position: absolute; z-index: 6; }
+.ledger .row { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; padding: 1.15vh 0; border-bottom: 1px solid rgba(138,106,46,.28); }
+.ledger .row:first-child { border-top: 1px solid rgba(138,106,46,.28); }
+.ledger .t { font-family: Serif; font-style: italic; color: #241c14; }
+.ledger .tag { font-family: Sans; font-weight: 600; letter-spacing: .26em; color: #8a6a2e; white-space: nowrap; }
 .wave { display: flex; align-items: center; gap: .9vw; height: 9vh; }
 .wave span { width: .9vw; border-radius: 1vw; background: linear-gradient(#E8CF95, #9f7f43); }
 """
@@ -187,13 +200,33 @@ def frames():
         + device("explore", "width:46vw; right:3vw; top:42vh; transform:rotate(6deg);")
         + device("tarot_daily", "width:50vw; left:25vw; top:36vh; z-index:5;"),
         "night", 110)
+    # 11. Start free: the offer, exactly as the backend grants it (5 starting questions, one
+    # more each day the wallet is empty, a free compatibility read).
+    rows = [("Five questions to begin", "ON US"), ("One more, every day", "FREE"), ("Compatibility insights", "FREE"),
+            ("Your card of the day", "FREE"), ("Your birth chart", "FREE")]
+    ledger = "".join(f'<div class="row"><span class="t">{t}</span><span class="tag">{g}</span></div>' for t, g in rows)
+    ring = ("<svg viewBox='0 0 100 100'><defs><path id='r' d='M50,50 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0'/></defs>"
+            "<circle cx='50' cy='50' r='45.5' fill='none' stroke='rgba(70,48,14,.35)' stroke-width='.35'/>"
+            "<circle cx='50' cy='50' r='33' fill='none' stroke='rgba(70,48,14,.3)' stroke-width='.3'/>"
+            "<text font-family='Caps' font-size='5.4' letter-spacing='2.2' fill='#4a3412'>"
+            "<textPath href='#r' startOffset='0' textLength='243' lengthAdjust='spacing'>ORBITARA · ON THE HOUSE · ORBITARA · ON THE HOUSE · </textPath></text></svg>")
+    f["11_start_free"] = page(
+        engraving("dove", "width:78vw; left:-14vw; top:64vh; opacity:.16;", "day")
+        + top("Start free", "Your first five<br>questions are<br><em>on us.</em>")
+        + f'<div class="seal" style="width:30vw; height:30vw; right:6vw; top:21vh;">{ring}'
+          '<div class="n" style="font-size:15vw">5</div><div class="w" style="font-size:1.9vw">QUESTIONS</div></div>'
+        + f'<div class="ledger" style="left:7.5vw; width:47vw; top:41vh;">'
+          f'<style>.ledger .t{{font-size:3.7vw}} .ledger .tag{{font-size:1.75vw}}</style>{ledger}</div>'
+        + device("compat", "width:46vw; right:1vw; top:47vh; transform:rotate(5deg); z-index:5;"),
+        "day", 111)
     return f
 
 
 # The Big Three as the app resolves it for the sample reader (14 Jan 1999, 6:40 AM, Mumbai).
 CHIPS = {"rising": "Capricorn 13°55′", "moon": "Sagittarius 11°55′", "sun": "Capricorn 23°24′"}
 
-PLAY = ["01_western_vedic", "02_shows_its_work", "03_mathematics", "04_voice", "05_your_day", "06_ex", "07_attractive", "10_everything"]
+# Play holds eight: the offer sits third so it shows early; voice lives in the YouTube film.
+PLAY = ["01_western_vedic", "02_shows_its_work", "11_start_free", "03_mathematics", "06_ex", "07_attractive", "05_your_day", "10_everything"]
 
 
 def render(name: str, html_text: str, size: tuple[int, int], out: pathlib.Path):
