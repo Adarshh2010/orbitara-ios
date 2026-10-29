@@ -2,7 +2,7 @@
 """Orbitara store screenshots: ten editorial frames around real app captures.
 
 Renders every frame twice with headless Chrome:
-  out/appstore/   1290 x 2796 (App Store 6.9")       all ten frames
+  out/appstore/   1290 x 2796 (App Store 6.9")       the ten App Store frames
   out/playstore/  1080 x 1920 (Google Play, 9:16)    the eight Play frames
 
 Usage: python3 StoreArt/build.py   (screens are read from StoreArt/shots/<name>.png)
@@ -225,6 +225,10 @@ def frames():
 # The Big Three as the app resolves it for the sample reader (14 Jan 1999, 6:40 AM, Mumbai).
 CHIPS = {"rising": "Capricorn 13°55′", "moon": "Sagittarius 11°55′", "sun": "Capricorn 23°24′"}
 
+# The App Store takes ten at most: the offer sits third, and it carries the Compatibility screen, so
+# the separate Compatibility frame stays out.
+APPSTORE = ["01_western_vedic", "02_shows_its_work", "11_start_free", "03_mathematics", "04_voice", "05_your_day",
+            "06_ex", "07_attractive", "08_ten_years", "10_everything"]
 # Play holds eight: the offer sits third so it shows early; voice lives in the YouTube film.
 PLAY = ["01_western_vedic", "02_shows_its_work", "11_start_free", "03_mathematics", "06_ex", "07_attractive", "05_your_day", "10_everything"]
 
@@ -240,8 +244,8 @@ def render(name: str, html_text: str, size: tuple[int, int], out: pathlib.Path):
 
 def main():
     all_frames = frames()
-    for name, text in all_frames.items():
-        render(name, text, (1290, 2796), ROOT / "out/appstore" / f"{name}.png")
+    for i, name in enumerate(APPSTORE, 1):
+        render(name, all_frames[name], (1290, 2796), ROOT / "out/appstore" / f"{i:02d}_{name[3:]}.png")
         print("appstore", name)
     for i, name in enumerate(PLAY, 1):
         render(name, all_frames[name], (1080, 1920), ROOT / "out/playstore" / f"{i:02d}_{name[3:]}.png")
