@@ -28,7 +28,7 @@ enum WesternSky {
         signs[min(max(Int(norm(longitude) / 30), 0), 11)]
     }
 
-    static func displayName(_ name: String) -> String {
+    nonisolated static func displayName(_ name: String) -> String {
         switch name.lowercased() {
         case "rahu": "North Node"
         case "ketu": "South Node"

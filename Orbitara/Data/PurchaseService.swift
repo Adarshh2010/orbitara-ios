@@ -123,6 +123,7 @@ final class PurchaseService {
     }
 
     func purchaseProduct(_ product: OneTimeProduct) async -> QuestionOutcome {
+        guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured, AuthService.shared.isSignedIn else { return .failure("Sign in before purchasing.") }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }
         loadPendingProducts()
@@ -271,6 +272,7 @@ final class PurchaseService {
 
     /// A completed store receipt stays pending until the server shows its questions.
     func purchaseQuestions(_ pack: QuestionPack) async -> QuestionOutcome {
+        guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured, AuthService.shared.isSignedIn else { return .failure("Sign in before buying questions.") }
         guard !AccountState.shared.isPremium else { return .failure("Your Pro plan already includes questions.") }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }
@@ -323,6 +325,7 @@ final class PurchaseService {
     }
 
     func purchase(_ package: Package) async -> Outcome {
+        guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured else { return .failure("The store is unavailable. Please reopen Orbitara and try again.") }
         guard AuthService.shared.isSignedIn else { return .failure("Sign in before purchasing Pro.") }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }

@@ -29,6 +29,7 @@ import Observation
     @ObservationIgnored private var foreground = false
     @ObservationIgnored private var canAdoptLocal = true
     @ObservationIgnored private var diagnosticTimes: [String: Date] = [:]
+    @ObservationIgnored private var notificationReceipts = NotificationReceiptLedger()
     private static let usageKey = "orbitara.telemetry.usage"
     private static let crashKey = "orbitara.telemetry.diagnostics"
 
@@ -49,6 +50,7 @@ import Observation
         guard enabled != usageEnabled else { return }
         usageEnabled = enabled; defaults.set(enabled, forKey: Self.usageKey)
         generation = UUID(); queue = TelemetryQueue(owner: account()); lastScreen = nil
+        notificationReceipts = NotificationReceiptLedger()
         storage.clearAll()
         adapter.reset(); adapter.collection(usageEnabled, diagnosticsEnabled)
         adapter.identify(usageEnabled || diagnosticsEnabled ? reportingIdentity : nil)
@@ -67,6 +69,7 @@ import Observation
         let anonymous = queue.owner == "local" && canAdoptLocal ? queue.events : []
         if usageEnabled, !queue.owner.isEmpty { storage.save(queue) }
         generation = UUID(); lastScreen = nil; diagnosticTimes = [:]
+        notificationReceipts = NotificationReceiptLedger()
         queue = usageEnabled ? storage.read(uid) ?? TelemetryQueue(owner: uid) : TelemetryQueue(owner: uid)
         if uid != "local" {
             canAdoptLocal = false
@@ -80,6 +83,7 @@ import Observation
         storage.clear(owner); storage.clear("local"); canAdoptLocal = false
         if queue.owner == owner || queue.owner == "local" {
             generation = UUID(); queue = TelemetryQueue(owner: ""); lastScreen = nil; diagnosticTimes = [:]
+            notificationReceipts = NotificationReceiptLedger()
             adapter.reset(); adapter.collection(usageEnabled, diagnosticsEnabled); adapter.identify(nil)
         }
     }
@@ -97,6 +101,12 @@ import Observation
             if queue.events.count >= 20 { Task { await self.flush() } }
         }
         if event.name == "answer_received" { firstInsight(); storage.save(queue) }
+    }
+    func notification(_ context: NotificationAttribution, kind: TelemetryNotificationKind, owner: String) {
+        guard usageEnabled, owner == account() else { return }
+        reset()
+        guard notificationReceipts.insert(context, kind: kind) else { return }
+        record(context.event(kind), owner: owner)
     }
     private func firstInsight() {
         guard !queue.firstInsight else { return }

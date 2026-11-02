@@ -38,8 +38,12 @@ struct NotificationSettingsView: View {
                     Toggle(isOn: Binding(
                         get: { states[slot.id] ?? DailyReminders.isOn(slot) },
                         set: { on in
+                            let changed = (states[slot.id] ?? DailyReminders.isOn(slot)) != on
                             states[slot.id] = on
                             DailyReminders.set(slot, on: on)
+                            if changed, let measuredSlot = TelemetryReminderSlot(rawValue: slot.id) {
+                                Telemetry.shared.record(.notificationSlotToggled(measuredSlot, enabled: on))
+                            }
                             Task { await DailyReminders.reschedule(profile: profile) }
                         }
                     )) {
@@ -72,6 +76,7 @@ struct NotificationSettingsView: View {
     private func refresh() async {
         status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         await DailyReminders.reschedule(profile: profile)
+        await PushService.synchronize()
     }
 
     private func time(_ slot: DailyReminders.Slot) -> String {

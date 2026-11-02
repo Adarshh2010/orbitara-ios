@@ -56,7 +56,7 @@ struct PersonalReportView: View {
         .onChange(of: AuthService.shared.accountKey) { prepared = nil; saved = []; retry += 1 }
         .onChange(of: profile) { prepared = nil; retry += 1 }
         .modifier(RemoteFeatureGate(key: "forecast2027", title: "Your 2027",
-            keepAccess: kind != .year2027 || AccountState.shared.forecast2027Unlocked))
+            keepAccess: kind != .year2027 || AccountPresentation.shared.forecast2027Unlocked))
     }
 }
 

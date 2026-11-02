@@ -15,7 +15,7 @@ struct TarotView: View {
     @State private var showsPaywall = false
     @State private var reading: TarotSpread?
 
-    private var isPremium: Bool { AccountState.shared.isPremium }
+    private var isPremium: Bool { AccountPresentation.shared.isPremium }
     private var active: Bool { router.tab == hostTab && scenePhase == .active && model.isCurrent }
 
     var body: some View {
@@ -74,7 +74,7 @@ struct TarotView: View {
         .task(id: AuthService.shared.accountKey) {
             showsPaywall = false; reading = nil; model.refresh()
             let uid = AuthService.shared.accountKey
-            await AccountState.shared.refresh()
+            await AccountPresentation.shared.refresh()
             guard !Task.isCancelled, uid == AuthService.shared.accountKey else { return }
             model.enforceAccess()
         }

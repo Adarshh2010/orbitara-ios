@@ -223,7 +223,7 @@ struct CompatibilityView: View {
             FeatureEngraving(name: sign.lowercased())
                 .frame(width: 64, height: 58)
             Text(name).textStyle(.todayCaption.weight(.medium)).foregroundStyle(.inkSecondary).lineLimit(1)
-            Text(sign).textStyle(.ritual.size(17, lineHeight: 21)).foregroundStyle(.ink)
+            Text(sign).textStyle(.editorialTitle.size(17, lineHeight: 21)).foregroundStyle(.ink)
         }
         .frame(maxWidth: .infinity)
     }

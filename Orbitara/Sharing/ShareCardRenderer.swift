@@ -183,13 +183,21 @@ nonisolated private final class CardCanvas {
         }
     }
     func day() throws {
-        try text(spec.eyebrow.uppercased(), CGRect(x: 96, y: 858, width: 888, height: 46), max: 23, sans: true, color: accent, center: true, tracking: 0.12)
-        try text(spec.headline, CGRect(x: 96, y: 930, width: 888, height: 220), max: 84, min: 54, lines: 3, center: true)
-        rule(1170)
-        for (index, group) in [("LEAN INTO", spec.embrace), ("LET GO OF", spec.release)].enumerated() {
-            let x = 96 + CGFloat(index) * 474
-            try text(group.0, CGRect(x: x, y: 1200, width: 414, height: 40), max: 23, sans: true, color: muted, tracking: 0.1)
-            for (row, words) in group.1.enumerated() { try text(words, CGRect(x: x, y: 1250 + CGFloat(row) * 56, width: 414, height: 52), max: 38, min: 26, lines: 1) }
+        try text(spec.eyebrow.uppercased(), CGRect(x: 96, y: 700, width: 888, height: 46), max: 23, sans: true, color: accent, center: true, tracking: 0.12)
+        try text(spec.headline, CGRect(x: 96, y: 756, width: 888, height: 220), max: 84, min: 54, lines: 3, center: true)
+        if let focus = spec.dayFocus, !focus.isEmpty {
+            try text(focus, CGRect(x: 96, y: 992, width: 888, height: 40), max: 26, min: 22, lines: 1, sans: true, color: muted, center: true)
+        }
+        if let picks = spec.picks, !picks.isEmpty {
+            rule(1048)
+            for (index, pick) in picks.prefix(4).enumerated() {
+                let y = 1060 + CGFloat(index) * 76
+                try text(pick.label.uppercased(), CGRect(x: 96, y: y + 6, width: 210, height: 50), max: 23, min: 20, lines: 2, sans: true, color: accent, tracking: 0.08)
+                try text(pick.value, CGRect(x: 336, y: y, width: 648, height: 68), max: 36, min: 26, lines: 2)
+            }
+        }
+        if let why = spec.provenance.first {
+            try text(why, CGRect(x: 96, y: 1380, width: 888, height: 110), max: 28, min: 22, lines: 3, sans: true, color: muted, center: true, spacing: 1.12)
         }
     }
     func journal() throws {

@@ -27,7 +27,7 @@ Activity links only navigate to Moon or an existing catalogue event. The new eve
 
 ## Verification
 
-- Full shared JVM suite: **95 tests, zero failures/errors/skips**. New cases preserve Android's Moon clock/phase values across 64 combinations of four zones, DST-boundary dates and polar/equatorial latitudes; check exact-event UTC countdowns, missing horizon, multi-day windows, peak-night honesty, all 82 catalogue events/types and changed system time zones.
+- Full shared JVM suite: **96 tests, zero failures/errors/skips**. New cases preserve Android's Moon clock/phase values across 64 combinations of four zones, DST-boundary dates and polar/equatorial latitudes; check exact-event UTC countdowns, missing horizon, multi-day windows, peak-night honesty, all 82 catalogue events/types and changed system time zones.
 - `bash scripts/check-sky-live.sh`: **112 real shared snapshots** decode and satisfy native timing, target, payload-size, privacy-field and app-link bounds. Injected native clients check explicit starts, authorization/foreground gates, duplicate taps, the two-activity limit, refresh, OS dismissal, retry, expiry, cancellation, account/location/time-zone changes and delayed cleanup. Combined real attributes/content stay below 4 KB. These are model/client fakes, not real ActivityKit execution.
 - `bash scripts/check-app-links.sh`: parser and actual router checks pass for activity destinations, route replacement, invalid inputs, draft-only questions and existing invite capture.
 - `bash scripts/check-chart.sh`: real shared chart/model regressions pass after the engine change.
@@ -37,7 +37,7 @@ Activity links only navigate to Moon or an existing catalogue event. The new eve
 
 Selected host fixture proofs: [Moon](previews/live-activities-2026-10-27/moon.png), [stale peak](previews/live-activities-2026-10-27/stale-peak.png), [date-only meteor night](previews/live-activities-2026-10-27/meteor-night.png). These use fixed test fixtures, not current live observations.
 
-Logs: `/tmp/orbitara-sky-live-shared.log`, `/tmp/orbitara-sky-live-native.log`, `/tmp/orbitara-sky-live-links.log`, `/tmp/orbitara-sky-live-chart-regression.log`, `/tmp/orbitara-sky-live-telemetry-regression.log`, `/tmp/orbitara-sky-live-render.log`, `/tmp/orbitara-sky-live-final-core.log` and `/tmp/orbitara-sky-live-final-ios-build.log`.
+Logs: `/tmp/orbitara-sky-live-final-shared.log`, `/tmp/orbitara-sky-live-native.log`, `/tmp/orbitara-sky-live-links.log`, `/tmp/orbitara-sky-live-chart-regression.log`, `/tmp/orbitara-sky-live-telemetry-regression.log`, `/tmp/orbitara-sky-live-render.log`, `/tmp/orbitara-sky-live-final-core.log` and `/tmp/orbitara-sky-live-final-ios-build.log`.
 
 ## Owner's manual checks
 

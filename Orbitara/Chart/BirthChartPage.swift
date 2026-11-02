@@ -125,7 +125,7 @@ struct BirthChartPage: View {
         .onChange(of: profile) { finishedIntroductionOwner = nil; reviewOpportunity = nil }
     }
 
-    private var ownsChart: Bool { AccountState.shared.natalChartUnlocked }
+    private var ownsChart: Bool { AccountPresentation.shared.natalChartUnlocked }
     /// The reader put the bottom bar away; it stays away.
     @AppStorage("orbitara.chart.barClosed") private var barClosed = false
 

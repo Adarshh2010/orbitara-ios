@@ -2,9 +2,8 @@ import SwiftUI
 
 /// Today's reading, the hero of Home (Android: ui/home/today/HoroscopeCard.kt).
 ///
-/// Collapsed: headline, the first paragraph, Lean into and Let go of, and today at a glance. That
-/// is the whole daily ritual for someone with ten seconds. Tapping opens the rest in place: why
-/// today reads this way, one thing to do, mood, colour and number.
+/// Short readings arrive complete, with their placement and practical picks. Longer archive
+/// readings expand by paragraph. An explicit disclosure opens the practice, mood and scores.
 struct HoroscopeCardView: View {
     let signName: String
     let reading: DailyReading?
@@ -12,6 +11,8 @@ struct HoroscopeCardView: View {
     let profile: UserProfile
     private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool }
     @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var expanded = false
     @State private var doneTodo = false
@@ -20,11 +21,13 @@ struct HoroscopeCardView: View {
     @State private var practiceError: String?
     @State private var reviewOpportunity: ReviewOpportunity?
     @State private var owner = AuthService.shared.accountKey
+    @State private var explanation: DailyReadingViewData.Explanation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Eyebrow("Today · \(signName)")
-                .frame(height: 20)
+            Text("\(signName), today")
+                .textStyle(.ritual.size(17, lineHeight: 22))
+                .foregroundStyle(.inkSecondary)
                 .padding(.bottom, 16)
             if let reading {
                 content(reading)
@@ -35,15 +38,6 @@ struct HoroscopeCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard reading != nil else { return }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { expanded.toggle() }
-        }
-        .accessibilityAction(named: expanded ? "Collapse reading" : "Expand reading") {
-            guard reading != nil else { return }
-            expanded.toggle()
-        }
         .sensoryFeedback(.impact(weight: .light), trigger: expanded)
         .task(id: PracticeKey(profile: profile, day: day, uid: AuthService.shared.accountKey, expanded: expanded)) {
             reloadCompletion()
@@ -52,18 +46,23 @@ struct HoroscopeCardView: View {
         }
         .onChange(of: JournalStore.shared.entries) { reloadCompletion() }
         .onChange(of: router.tab) { reviewOpportunity = nil; if router.tab == .home { reloadCompletion() } }
+        .sheet(item: $explanation) { ReadingExplanationSheet(explanation: $0) }
         .quietReviewOpportunity($reviewOpportunity) { router.tab == .home }
     }
 
     @ViewBuilder
     private func content(_ r: DailyReading) -> some View {
+        let presentation = DailyReadingPresentationBridge.present(r, day: day)
+        if !r.focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Eyebrow(r.focus).padding(.bottom, 12)
+        }
         Text(TodayText.headline(r))
             .textStyle(.heroHeadline.size(44, lineHeight: 49).tracking(-0.6))
             .foregroundStyle(.ink)
         let paragraphs = TodayText.paragraphs(r.text)
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
-                if i == 0 || expanded {
+                if i == 0 || expanded || presentation?.shortReading == true {
                     Text(para)
                         .textStyle(.todayReading)
                         .foregroundStyle(i == 0 ? Color.ink : Color.inkSecondary)
@@ -72,76 +71,61 @@ struct HoroscopeCardView: View {
         }
         .padding(.top, 20)
 
-        if !r.embrace.isEmpty || !r.release.isEmpty {
-            Hairline().padding(.top, 28)
-            HStack(alignment: .top, spacing: 20) {
-                tendency("Lean into", r.embrace)
-                Rectangle().fill(.hairline).frame(width: 0.8)
-                tendency("Let go of", r.release)
+        if !r.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            HStack(alignment: .top, spacing: 10) {
+                OrbitMark().frame(width: 13, height: 13).padding(.top, 3)
+                Text(r.why).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 22)
+            .padding(.top, 16)
+            Button("How to read this") {
+                explanation = .init(title: "How to read this", body: "Transits are the planets’ current positions. This daily reading interprets today’s sky from \(signName). Everyone reading for \(signName) sees the same daily reading. Ask can use the personal chart details available for your question.")
+            }
+            .textStyle(.todayCaption).tint(.gold).frame(minHeight: 44)
         }
 
-        if !r.scores.isEmpty {
-            TodayAtAGlance(scores: r.scores)
-                .padding(.top, 22)
+        if let presentation, !presentation.picks.isEmpty {
+            DailyPicksView(picks: presentation.picks) { explanation = $0 }.padding(.top, 22)
         }
 
         if expanded {
             details(r)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         }
 
-        HStack(spacing: 4) {
-            Text(expanded ? "Show less" : "Read the full day")
-                .textStyle(.todayCaption.size(14).weight(.medium))
-            Image(systemName: "chevron.down")
-                .font(.system(size: 13, weight: .semibold))
-                .rotationEffect(.degrees(expanded ? 180 : 0))
-        }
-        .foregroundStyle(.gold)
-        .padding(.top, 18)
-    }
-
-    private func tendency(_ title: String, _ items: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Eyebrow(title, color: .inkMuted)
-                .padding(.bottom, 10)
-            ForEach(items.prefix(3), id: \.self) { item in
-                Text(item.prefix(1).uppercased() + item.dropFirst())
-                    .textStyle(.todayBody.size(15, lineHeight: 22))
-                    .foregroundStyle(.ink)
-                    .padding(.bottom, 6)
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text(expanded ? "Show less" : "More for today")
+                    .textStyle(.todayCaption.size(14).weight(.medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .accessibilityHidden(true)
             }
+            .foregroundStyle(.gold)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .padding(.top, 6)
     }
 
     @ViewBuilder
     private func details(_ r: DailyReading) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Hairline().padding(.top, 22)
-            if !r.why.isEmpty {
-                Eyebrow("Why today reads this way").padding(.top, 20)
-                HStack(alignment: .top, spacing: 10) {
-                    OrbitMark().frame(width: 13, height: 13).padding(.top, 3)
-                    Text(r.why)
-                        .textStyle(.todayCaption)
-                        .foregroundStyle(.inkMuted)
-                }
-                .padding(.top, 8)
-            }
             if !r.todo.isEmpty || practiceLine != nil {
                 Eyebrow("One thing to do").padding(.top, 20)
                 if !r.todo.isEmpty { practiceItem(r.todo, kind: .reading, done: $doneTodo).padding(.top, 8) }
                 if let practiceLine { practiceItem(practiceLine, kind: .practice, done: $donePractice).padding(.top, 12) }
                 if let practiceError { Text(practiceError).textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 6) }
             }
-            let stats = [("Mood", r.mood), ("Colour", r.luckyColor), ("Number", r.luckyNumber > 0 ? "\(r.luckyNumber)" : "")].filter { !$0.1.isEmpty }
+            let stats = [("Mood", r.mood), ("Number", r.luckyNumber > 0 ? "\(r.luckyNumber)" : "")].filter { !$0.1.isEmpty }
             if !stats.isEmpty {
                 Hairline().padding(.top, 22)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], alignment: .leading, spacing: 20) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 20) {
                     ForEach(stats, id: \.0) { label, value in
                         VStack(alignment: .leading, spacing: 6) {
                             Eyebrow(label, color: .inkMuted)
@@ -153,6 +137,7 @@ struct HoroscopeCardView: View {
                 }
                 .padding(.top, 20)
             }
+            if !r.scores.isEmpty { TodayAtAGlance(scores: r.scores).padding(.top, 22) }
         }
     }
 
@@ -184,6 +169,7 @@ struct TodayAtAGlance: View {
     let scores: [String: Double]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var grown = false
 
     private static let areas: [(key: String, label: String, color: Color)] = [
@@ -198,7 +184,8 @@ struct TodayAtAGlance: View {
         let shown = TodayText.displayScores(scores.filter { k, _ in Self.areas.contains { $0.key == k } })
         let items = Self.areas.compactMap { a in shown[a.key].map { (a.label, a.color, $0) } }
         if !items.isEmpty {
-            HStack(spacing: 12) {
+            let columns = dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : 5
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns), alignment: .leading, spacing: 16) {
                 ForEach(items, id: \.0) { label, color, percent in
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(percent)%")
@@ -218,10 +205,13 @@ struct TodayAtAGlance: View {
                             .foregroundStyle(.inkMuted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(label)
+                    .accessibilityValue("\(percent) percent")
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Today at a glance: " + items.map { "\($0.0) \($0.2) percent" }.joined(separator: ", "))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Today at a glance")
             .onAppear {
                 if reduceMotion { grown = true } else {
                     withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1).delay(0.25)) { grown = true }
@@ -252,6 +242,7 @@ struct SkeletonLines: View {
     var lastLineFraction: CGFloat = 0.6
     var lineHeight: CGFloat = 12
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     var body: some View {
@@ -265,10 +256,10 @@ struct SkeletonLines: View {
                 .frame(height: lineHeight)
             }
         }
-        .opacity(dim ? 0.35 : 0.75)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) { dim = true }
-        }
+        .opacity(reduceMotion ? 0.65 : dim ? 0.35 : 0.75)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.95).repeatForever(autoreverses: true), value: dim)
+        .task(id: reduceMotion) { dim = !reduceMotion }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
     }
 }

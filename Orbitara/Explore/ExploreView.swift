@@ -46,7 +46,8 @@ struct ExploreView: View {
                         .padding(.top, 18)
 
                     if let chart {
-                        BigThreeRow(chart: chart) { openBigThree = BigThreeItem(start: $0) }
+                        BigThreeRow(chart: chart, onOpen: { openBigThree = BigThreeItem(start: $0) },
+                            onEdit: { path.append(.editProfile) })
                             .padding(.top, 8)
                     }
 
@@ -62,7 +63,7 @@ struct ExploreView: View {
                              sunSign: sky.bodies?.first { $0.id == "sun" }?.sign) { openSign = SignSheetItem(name: $0) }
                         .padding(.top, 18)
 
-                    LongReadsSection(sign: userSign, path: $path)
+                    LibraryDiscoverySection(profile: profile, chart: chartModel.current(for: profile), path: $path)
                         .padding(.top, 44)
                 }
                 .padding(.bottom, 40)
@@ -194,7 +195,7 @@ struct ExploreView: View {
             ToolGroupModel(title: "Love and connection", tools: [
                 Tool(title: "Compatibility", hint: "Love and friends", figure: "hounds", featureKey: "compatibility") { path.append(.compatibility) },
                 Tool(title: "Intimacy", hint: "How you love", figure: "dove", isPro: true) {
-                    if AccountState.shared.isPremium {
+                    if AccountPresentation.shared.isPremium {
                         router.send("What is my biggest vulnerability in intimacy?", topic: "Love")
                     } else {
                         paywall = .intimacy
@@ -214,7 +215,7 @@ struct ExploreView: View {
         ].map { group in
             ToolGroupModel(title: group.title, wellness: group.wellness, tools: group.tools.filter { tool in
                 guard let key = tool.featureKey else { return true }
-                return RemoteConfigStore.shared.isEnabled(key) || (key == "forecast2027" && AccountState.shared.forecast2027Unlocked)
+                return RemoteConfigStore.shared.isEnabled(key) || (key == "forecast2027" && AccountPresentation.shared.forecast2027Unlocked)
             })
         }.filter { !$0.tools.isEmpty }
     }
@@ -238,6 +239,10 @@ struct ExploreView: View {
             ReadablePage(id: id, path: $path)
         case .reads:
             ReadablesIndex(path: $path)
+        case .readingPath(let id):
+            LibraryPathView(id: id)
+        case .editProfile:
+            EditProfileView(profile: profile)
         case .birthChart:
             BirthChartPage(profile: profile) { router.send($0, topic: nil) }
         case .tarot:
@@ -256,7 +261,7 @@ struct ExploreView: View {
 
 /// Every page Explore pushes.
 enum ExploreRoute: Hashable {
-    case sky, planet(String), events, event(String), read(String), reads, birthChart, tarot, numerology, compatibility, year2027, palm
+    case sky, planet(String), events, event(String), read(String), reads, readingPath(String), birthChart, tarot, numerology, compatibility, year2027, palm, editProfile
 }
 
 private struct SignSheetItem: Identifiable {
@@ -276,7 +281,7 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .textStyle(.ritual.size(22, lineHeight: 28))
+            .textStyle(.editorialTitle.size(22, lineHeight: 28))
             .foregroundStyle(.ink)
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
@@ -305,6 +310,7 @@ private struct TonightSection: View {
     let nextEvent: CosmicEventsRepository.CelestialEvent?
     let eventCount: Int
     @Binding var path: [ExploreRoute]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -312,7 +318,10 @@ private struct TonightSection: View {
             Button {
                 path.append(.sky)
             } label: {
-                HStack(spacing: 22) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+                    : AnyLayout(HStackLayout(spacing: 22))
+                layout {
                     OrbitRing(bodies: sky.bodies ?? [], ascendant: sky.ascendant, upNow: sky.upNow)
                         .frame(width: 136, height: 136)
                     VStack(alignment: .leading, spacing: 0) {
@@ -320,9 +329,9 @@ private struct TonightSection: View {
                         if let bodies = sky.bodies, !bodies.isEmpty {
                             ForEach(WesternSky.ordered(bodies).prefix(2)) { body in
                                 Text("\(body.displayName) in \(body.sign)")
-                                    .textStyle(.ritual.size(18, lineHeight: 26))
+                                    .textStyle(.editorialTitle.size(18, lineHeight: 26))
                                     .foregroundStyle(.ink)
-                                    .lineLimit(1)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.top, 2)
                             if let moon = sky.moon {
@@ -393,7 +402,7 @@ private struct TonightSection: View {
                     .foregroundStyle(.inkMuted)) {
                     HStack {
                         Text(event.title)
-                            .textStyle(.ritual.size(16, lineHeight: 22))
+                            .textStyle(.editorialTitle.size(16, lineHeight: 22))
                             .foregroundStyle(.ink)
                             .lineLimit(1)
                         Spacer(minLength: 10)
@@ -487,16 +496,24 @@ struct OrbitRing: View {
 private struct BigThreeRow: View {
     let chart: CastChart
     let onOpen: (Int) -> Void
+    let onEdit: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Your big three").textStyle(.ritual.size(18, lineHeight: 24)).foregroundStyle(.ink)
-                Spacer()
+            let headingLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout())
+            headingLayout {
+                Text("Your big three").textStyle(.editorialTitle.size(18, lineHeight: 24)).foregroundStyle(.ink)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Text("Western zodiac").textStyle(.todayCaption.size(11)).foregroundStyle(.inkMuted)
             }
             .padding(.top, 18)
-            HStack(spacing: 0) {
+            let placementLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 0))
+            placementLayout {
                 placement("Sun", chart.sun, index: 0)
                 divider
                 placement("Moon", chart.moon == "—" ? "Add birth details" : chart.moon, index: chart.moon == "—" ? nil : 1)
@@ -511,30 +528,32 @@ private struct BigThreeRow: View {
         .padding(.horizontal, 20)
     }
 
-    private var divider: some View {
-        Rectangle().fill(Color.hairline).frame(width: 0.8).padding(.vertical, 4)
+    @ViewBuilder private var divider: some View {
+        if dynamicTypeSize.isAccessibilitySize { Hairline() }
+        else { Rectangle().fill(Color.hairline).frame(width: 0.8).padding(.vertical, 4) }
     }
 
     private func placement(_ label: String, _ value: String, index: Int?) -> some View {
         Button {
-            if let index { onOpen(index) }
+            if let index { onOpen(index) } else { onEdit() }
         } label: {
-            VStack(spacing: 4) {
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center, spacing: 4) {
                 Text(label.uppercased())
                     .textStyle(.todayCaption.size(10).weight(.medium).tracking(1.6))
                     .foregroundStyle(.inkMuted)
                 Text(value)
-                    .textStyle(.ritual.size(index == nil ? 15 : 21, lineHeight: 26))
+                    .textStyle(.editorialTitle.size(index == nil ? 15 : 21, lineHeight: 26))
                     .foregroundStyle(index == nil ? Color.inkMuted : Color.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(index == nil)
         .accessibilityLabel("\(label): \(value)")
+        .accessibilityHint(index == nil ? "Opens your birth details" : "Opens your \(label) reading")
     }
 }
 
@@ -639,15 +658,16 @@ private struct ToolGroupModel {
 /// One group: its name, then the tools three to a row, each under its engraved figure.
 private struct ToolGroup: View {
     let group: ToolGroupModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(group.title)
-                .textStyle(.ritual.size(26, lineHeight: 32))
+                .textStyle(.editorialTitle.size(26, lineHeight: 32))
                 .foregroundStyle(.ink)
                 .padding(.horizontal, 20)
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 26) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : 3), spacing: 26) {
                 ForEach(group.tools, id: \.title) { tool in
                     ToolTile(tool: tool, breathe: group.wellness)
                 }
@@ -661,38 +681,43 @@ private struct ToolTile: View {
     let tool: Tool
     let breathe: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inhale = false
 
     var body: some View {
         Button(action: tool.action) {
-            VStack(spacing: 0) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+                : AnyLayout(VStackLayout(spacing: 0))
+            layout {
                 FeatureEngraving(name: tool.figure)
-                    .scaleEffect(breathe && inhale ? 1.025 : 1)
-                    .frame(maxWidth: .infinity)
+                    .scaleEffect(breathe && inhale && !reduceMotion ? 1.025 : 1)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 72 : .infinity)
                     .aspectRatio(1.1, contentMode: .fit)
-                Text(tool.title)
-                    .textStyle(.ritual.size(15, lineHeight: 20))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                    .padding(.top, 12)
-                if tool.isPro {
-                    Text("Pro")
-                        .textStyle(.todayCaption.size(11, lineHeight: 15))
-                        .foregroundStyle(.inkMuted)
-                        .padding(.top, 3)
+                    .accessibilityHidden(true)
+                VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center, spacing: 3) {
+                    Text(tool.title)
+                        .textStyle(.editorialTitle.size(15, lineHeight: 20))
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if tool.isPro {
+                        Text("Pro")
+                            .textStyle(.todayCaption.size(11, lineHeight: 15))
+                            .foregroundStyle(.inkMuted)
+                    }
                 }
+                .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : 12)
+                .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
             }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.orbitaraPress)
         .accessibilityLabel(tool.title + ", " + tool.hint + (tool.isPro ? ", Pro" : ""))
-        .onAppear {
-            // Wellness breathes: a seven-second in and out, the pace of a slow breath.
-            guard breathe, !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 3.5).repeatForever(autoreverses: true)) { inhale = true }
-        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: inhale)
+        .task(id: reduceMotion) { inhale = breathe && !reduceMotion }
     }
 }
 
@@ -742,6 +767,7 @@ private struct SignsRow: View {
     let moonSign: String?
     let sunSign: String?
     let onOpen: (String) -> Void
+    @ScaledMetric(relativeTo: .body) private var signWidth: CGFloat = 96
 
     private var order: [ZodiacSign] {
         let signs = ZodiacDataKt.zodiacSigns
@@ -763,13 +789,13 @@ private struct SignsRow: View {
                             FeatureEngraving(name: sign.name.lowercased())
                                 .frame(width: 96, height: 87)
                             Text(sign.name)
-                                .textStyle(.ritual.size(15, lineHeight: 19))
+                                .textStyle(.editorialTitle.size(15, lineHeight: 19))
                                 .foregroundStyle(.ink)
                                 .padding(.top, 8)
                             Text(mine ? "YOU" : moonHere ? "☽ Moon here now" : season ? "☉ In season" : sign.dateRange)
                                 .textStyle(.todayCaption.size(10).weight(mine ? .semibold : .regular).tracking(mine ? 1.4 : 0))
                                 .foregroundStyle(mine || moonHere || season ? Color.ink : Color.inkMuted)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                             if mine, moonHere || season {
                                 Text(moonHere ? "☽ Moon here now" : "☉ In season")
                                     .textStyle(.todayCaption.size(10))
@@ -779,10 +805,11 @@ private struct SignsRow: View {
                                 Rectangle().fill(Color.ink).frame(width: 22, height: 1).padding(.top, 4)
                             }
                         }
-                        .frame(width: 96)
+                        .frame(width: min(signWidth, 260))
                     }
                     .buttonStyle(.orbitaraPress)
                     .accessibilityLabel(sign.name + (mine ? ", your sign" : ""))
+                    .accessibilityValue([sign.dateRange, moonHere ? "Moon here now" : "", season ? "In season" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
                 }
             }
             .padding(.horizontal, 20)
@@ -852,7 +879,7 @@ private struct SignSheet: View {
     private func fact(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Eyebrow(label, color: .inkMuted)
-            Text(value).textStyle(.ritual.size(18, lineHeight: 22)).foregroundStyle(.ink)
+            Text(value).textStyle(.editorialTitle.size(18, lineHeight: 22)).foregroundStyle(.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -889,80 +916,6 @@ private struct SignSheet: View {
         case "taurus", "leo", "scorpio", "aquarius": "Fixed"
         case "gemini", "virgo", "sagittarius", "pisces": "Mutable"
         default: nil
-        }
-    }
-}
-
-// MARK: - Long reads
-
-/// Three long reads that change every day: the planet that rules the weekday, the reader's own
-/// sign, and a house that turns with the date. In India the weekday carries its Sanskrit name.
-private struct LongReadsSection: View {
-    let sign: String?
-    @Binding var path: [ExploreRoute]
-
-    private struct TodaysRead: Hashable {
-        let why: String
-        let id: String
-    }
-
-    private var reads: [TodaysRead] {
-        let now = Date()
-        let calendar = Calendar(identifier: .gregorian)
-        let weekday = calendar.component(.weekday, from: now)
-        let (planet, day, vaar) = [
-            1: ("sun", "Sunday", "Ravivar"), 2: ("moon", "Monday", "Somvar"), 3: ("mars", "Tuesday", "Mangalvar"),
-            4: ("mercury", "Wednesday", "Budhvar"), 5: ("jupiter", "Thursday", "Guruvar"), 6: ("venus", "Friday", "Shukravar"),
-            7: ("saturn", "Saturday", "Shanivar"),
-        ][weekday] ?? ("sun", "Sunday", "Ravivar")
-        let inIndia = TimeZone.current.identifier == "Asia/Kolkata" || TimeZone.current.identifier == "Asia/Calcutta"
-        let dayOfYear = calendar.ordinality(of: .day, in: .year, for: now) ?? 1
-        let readables = Readables.shared
-        var out: [TodaysRead] = []
-        if let page = readables.get(id: "planet_\(planet)") {
-            out.append(TodaysRead(why: inIndia ? "\(day), \(vaar): \(page.shortName)'s day" : "\(day) is \(page.shortName)'s day", id: page.id))
-        }
-        if let id = readables.signId(sign: sign) { out.append(TodaysRead(why: "Your sign", id: id)) }
-        if let id = readables.houseId(house: Int32(dayOfYear % 12 + 1)) { out.append(TodaysRead(why: "House of the day", id: id)) }
-        return out
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionTitle("Long reads")
-            VStack(spacing: 0) {
-                Hairline()
-                ForEach(reads, id: \.self) { read in
-                    if let page = Readables.shared.get(id: read.id) {
-                        Button {
-                            path.append(.read(read.id))
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Eyebrow(read.why, color: .inkMuted)
-                                    Text(page.title).textStyle(.ritual.size(21, lineHeight: 26)).foregroundStyle(.ink)
-                                }
-                                Spacer()
-                                Text("\(page.minutes) min").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                            }
-                            .padding(.vertical, 15)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Hairline()
-                    }
-                }
-                Button {
-                    path.append(.reads)
-                } label: {
-                    Text("Every long read")
-                        .textStyle(.todayCaption.size(14))
-                        .foregroundStyle(.gold)
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 20)
         }
     }
 }

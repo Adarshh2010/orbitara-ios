@@ -17,12 +17,12 @@ struct QuestionStoreView: View {
                 Section {
                     Text("A few more questions.").textStyle(.heroHeadline.size(34, lineHeight: 40))
                     Text("One purchase. No subscription.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                    LabeledContent("Questions left", value: AccountState.shared.questionsAvailable.map(String.init) ?? "—")
+                    LabeledContent("Questions left", value: AccountPresentation.shared.questionsAvailable.map(String.init) ?? "—")
                 }.listRowBackground(Color.clear)
 
                 if !AuthService.shared.isSignedIn {
                     Section { Text("Log in from Profile before buying questions.") }
-                } else if AccountState.shared.isPremium {
+                } else if AccountPresentation.shared.isPremium {
                     Section { Text("Your Pro plan already includes questions. You don’t need a pack.") }
                 } else if store.pendingQuestionCount > 0 {
                     Section("Checking your purchase") {
@@ -83,7 +83,7 @@ struct QuestionStoreView: View {
             .onChange(of: AuthService.shared.accountKey) { message = nil; completedPurchase = false }
         }
         .interactiveDismissDisabled(working)
-        .modifier(PaywallTelemetryModifier(surface: .credits, trigger: .credits, entitled: AccountState.shared.isPremium || store.pendingQuestionCount > 0, converted: completedPurchase || store.pendingQuestionCount > 0))
+        .modifier(PaywallTelemetryModifier(surface: .credits, trigger: .credits, entitled: AccountPresentation.shared.isPremium || store.pendingQuestionCount > 0, converted: completedPurchase || store.pendingQuestionCount > 0))
     }
 
     private func buy(_ pack: QuestionPack) {

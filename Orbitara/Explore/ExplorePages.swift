@@ -319,8 +319,13 @@ struct ReadablePage: View {
     var onAsk: ((String) -> Void)? = nil
     var onRead: ((String) -> Void)? = nil
     @Environment(AppRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
+    @State private var library = LibraryProgressStore.shared
+    @State private var readingOwner = AuthService.shared.accountKey
+    @State private var published = PublishedLibraryStore.shared
 
     var body: some View {
+        let _ = published.revision
         if let page = Readables.shared.get(id: id) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -335,6 +340,7 @@ struct ReadablePage: View {
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 36, lineHeight: 41, tracking: -0.4))
                         .foregroundStyle(.ink)
                         .padding(.top, 8)
+                        .accessibilityAddTraits(.isHeader)
                     Text("\(page.kind.label) · \(page.minutes) min")
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)
@@ -355,18 +361,30 @@ struct ReadablePage: View {
                     ForEach(Array(page.sections.enumerated()), id: \.offset) { _, section in
                         VStack(alignment: .leading, spacing: 10) {
                             if let heading = section.heading {
-                                Text(heading).textStyle(.ritual.size(22, lineHeight: 28)).foregroundStyle(.ink)
+                                Text(heading).textStyle(.editorialTitle.size(22, lineHeight: 28)).foregroundStyle(.ink)
                                     .accessibilityAddTraits(.isHeader)
                             }
                             Text(section.body).textStyle(.todayReading).foregroundStyle(.ink)
                         }
                         .padding(.top, 28)
                     }
+                    if library.loadFailed || library.writeFailed {
+                        Text(library.loadFailed ? "Your saved library couldn't be opened. Your local copy is kept." : "We couldn't save that change. Please try again.")
+                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 24)
+                        Button("Retry saved library") { library.reload() }.frame(minHeight: 44).tint(.gold)
+                    }
+                    Button {
+                        library.toggleCompleted(page.id, owner: readingOwner)
+                    } label: {
+                        Label(library.value.completed.contains(page.id) ? "Read · mark unread" : "Mark as read",
+                            systemImage: library.value.completed.contains(page.id) ? "checkmark.circle.fill" : "checkmark.circle")
+                            .textStyle(.todayBody).frame(minHeight: 48)
+                    }.tint(.gold).padding(.top, 24).disabled(readingOwner != AuthService.shared.accountKey)
+                    if !page.reflectionPrompt.isEmpty {
+                        Text(page.reflectionPrompt).textStyle(.ritual.size(22, lineHeight: 30))
+                            .foregroundStyle(.ink).padding(.top, 30)
+                    }
                     if page.kind == .planet || page.kind == .house {
-                        if !page.reflectionPrompt.isEmpty {
-                            Text(page.reflectionPrompt).textStyle(.ritual.size(22, lineHeight: 30))
-                                .foregroundStyle(.ink).padding(.top, 30)
-                        }
                         PrimaryPill("See how this affects you") {
                             let question = "How does \(page.shortName) in my birth chart affect my everyday life? Give me a fuller reading and something useful to reflect on."
                             if let onAsk { onAsk(question) } else { router.ask(question) }
@@ -398,7 +416,7 @@ struct ReadablePage: View {
                                 } label: {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(next.title).textStyle(.ritual.size(20, lineHeight: 25)).foregroundStyle(.ink)
+                                            Text(next.title).textStyle(.editorialTitle.size(20, lineHeight: 25)).foregroundStyle(.ink)
                                             Text("The story of \(next.shortName) · \(next.minutes) min").textStyle(.todayCaption).foregroundStyle(.inkMuted)
                                         }
                                         Spacer()
@@ -424,52 +442,27 @@ struct ReadablePage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        library.toggleSaved(page.id, owner: readingOwner)
+                    } label: {
+                        Image(systemName: library.value.saved.contains(page.id) ? "bookmark.fill" : "bookmark")
+                    }
+                    .accessibilityLabel(library.value.saved.contains(page.id) ? "Remove saved read" : "Save for later")
+                    .disabled(readingOwner != AuthService.shared.accountKey)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: "\(page.title)\n\n\(page.sections.first?.body ?? "")\n\nFrom Orbitara") {
                         Image(systemName: "square.and.arrow.up")
                     }
                 }
             }
+            .task(id: id) {
+                library.activate()
+                if let day = LibraryReadingBridge.day { library.open(id, day: day, owner: readingOwner) }
+            }
+            .onChange(of: AuthService.shared.accountKey) { dismiss() }
         } else {
             ContentUnavailableView("This read isn't available", systemImage: "book.closed")
         }
-    }
-}
-
-/// Every long read, grouped as Android groups them, searchable.
-struct ReadablesIndex: View {
-    @Binding var path: [ExploreRoute]
-    @State private var query = ""
-
-    private var pages: [Readable] {
-        Readables.shared.ids().compactMap { Readables.shared.get(id: $0) }
-    }
-
-    var body: some View {
-        let kinds: [Readable.Kind] = [.sign, .planet, .house, .angle, .motion]
-        List {
-            ForEach(kinds, id: \.self) { kind in
-                let matching = pages
-                    .filter { $0.kind == kind }
-                    .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.eyebrow.localizedCaseInsensitiveContains(query) }
-                    .sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
-                if !matching.isEmpty {
-                    Section(kind.label) {
-                        ForEach(matching, id: \.id) { page in
-                            NavigationLink(value: ExploreRoute.read(page.id)) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(page.title).textStyle(.ritual.size(19, lineHeight: 24)).foregroundStyle(.ink)
-                                    Text("\(page.minutes) min").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .orbitaraList()
-        .searchable(text: $query, prompt: "Signs, planets, houses")
-        .navigationTitle("Long reads")
-        .navigationBarTitleDisplayMode(.large)
     }
 }

@@ -25,6 +25,7 @@ struct OnboardingQuestion<Content: View, Button: View>: View {
                     Text(headline)
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 43, tracking: -0.4))
                         .foregroundStyle(.ink)
+                        .accessibilityAddTraits(.isHeader)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)
                         .fixedSize(horizontal: false, vertical: true)
@@ -75,6 +76,7 @@ struct OnboardingField: View {
                 .submitLabel(.continue)
                 .focused($focused)
                 .onSubmit(onSubmit)
+                .accessibilityLabel(placeholder)
                 .padding(.vertical, 10)
             Rectangle()
                 .fill(.hairline)
@@ -93,6 +95,7 @@ struct ContinueButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let dark = colorScheme == .dark
@@ -100,14 +103,17 @@ struct ContinueButton: View {
             Text(title)
                 .textStyle(OrbitaraTextStyle(face: .sans, weight: .semibold, size: 16, lineHeight: 22, tracking: 0.2))
                 .foregroundStyle(enabled ? Color.primaryInk : (dark ? Color(white: 0.39) : Color(white: 0.6)))
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, minHeight: 54)
                 .background(enabled ? Color.primaryFill : (dark ? Color(red: 0.14, green: 0.14, blue: 0.18) : Color(red: 0.84, green: 0.82, blue: 0.78)), in: Capsule())
                 .shadow(color: enabled ? .black.opacity(dark ? 0.45 : 0.22) : .clear, radius: dark ? 10 : 6, y: dark ? 5 : 3)
         }
         .buttonStyle(.orbitaraPress)
         .disabled(!enabled)
-        .animation(.easeOut(duration: 0.2), value: enabled)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: enabled)
     }
 }
 
@@ -146,6 +152,8 @@ struct ChoiceRow: View {
                 .textStyle(.todayBody.size(17))
                 .foregroundStyle(selected ? Color.primaryInk : Color.ink)
                 .padding(.horizontal, 22)
+                .padding(.vertical, 16)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 420, minHeight: 62, alignment: .leading)
                 .background(selected ? Color.primaryFill : Color.card, in: shape)
                 .overlay(shape.strokeBorder(selected ? Color.primaryFill : Color.hairline, lineWidth: 1))

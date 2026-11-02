@@ -23,6 +23,10 @@
 	</array>
 	<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
 	<false/>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FirebaseMessagingInstallationIdEnabled</key>
+	<false/>
 	<key>FirebaseAppDelegateProxyEnabled</key>
 	<false/>
 	<key>FirebaseAutomaticScreenReportingEnabled</key>
@@ -49,6 +53,8 @@
 	<true/>
 	<key>OrbitaraAppStoreURL</key>
 	<string>$(APP_STORE_URL)</string>
+	<key>OrbitaraAdminEmailHashes</key>
+	<string>$(ADMIN_EMAIL_HASHES)</string>
 	<key>OrbitaraBackendURL</key>
 	<string>$(BACKEND_URL)</string>
 	<key>OrbitaraRevenueCatKey</key>

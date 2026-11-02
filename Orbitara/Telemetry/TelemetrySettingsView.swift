@@ -7,7 +7,7 @@ struct TelemetrySettingsView: View {
             Section {
                 Toggle("Share app usage", isOn: Binding(get: { reporting.usageEnabled }, set: { reporting.setUsage($0) }))
             } footer: {
-                Text("Help us understand which features work well. Usage reports include feature names and purchase activity, never your questions, readings, journal entries, photos or birth details. Turning this off clears usage reports waiting on this iPhone.")
+                Text("Help us understand which features work well. Usage reports include feature names, purchase activity and notification interactions, never your questions, readings, journal entries, photos or birth details. Turning this off clears usage reports waiting on this iPhone.")
             }
             Section {
                 Toggle("Share crash reports", isOn: Binding(get: { reporting.diagnosticsEnabled }, set: { reporting.setDiagnostics($0) }))

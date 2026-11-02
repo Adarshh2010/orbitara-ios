@@ -11,6 +11,16 @@ import Foundation
     func forceRefresh() async -> Bool { refreshAction?(); return true }
 }
 @MainActor enum BackendConfig { static let url = URL(string: "https://orbitara-unit-test.invalid/") }
+// The production adapter uses Firebase App Check; this host fixture must never contact it.
+@MainActor enum AppCheckSetup {
+    static var tokenAction: (() -> Void)?
+    static func token() async -> String? {
+        tokenAction?(); tokenAction = nil
+        await Task.yield()
+        return "fake-app-check"
+    }
+    static func limitedUseToken() async -> String? { "fake-limited-app-check" }
+}
 
 final class RequestRecorder: @unchecked Sendable {
     private let lock = NSLock()
@@ -68,6 +78,12 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         precondition(during == nil && recorder.count == 0)
         precondition(measurements.count == 1, "A rejected account must not emit request metrics")
 
+        auth.accountKey = "reader"
+        AppCheckSetup.tokenAction = { auth.accountKey = "another-reader" }
+        let duringAppCheck = await BackendClient.send("palmistry", method: "POST", json: [:], expectedAccount: "reader")
+        precondition(duringAppCheck == nil && recorder.count == 0,
+                     "App Check suspension must not upload an old reader's body under a new account")
+
         recorder.reset(status: 401)
         auth.accountKey = "reader"
         auth.refreshAction = { auth.accountKey = "another-reader" }
@@ -88,6 +104,6 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             let invalid = await BackendClient.deleteAccountData(expectedAccount: "reader")
             precondition(invalid == nil, "An unconfirmed deletion cannot erase local files")
         }
-        print("Backend identity checks passed: matching account, pre-send switch, token lookup switch and 401 refresh switch. All HTTP was intercepted locally.")
+        print("Backend identity checks passed: matching account, pre-send switch, token/App Check lookup switches and 401 refresh switch. All HTTP was intercepted locally.")
     }
 }

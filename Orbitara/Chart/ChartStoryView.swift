@@ -11,7 +11,7 @@ struct ChartStoryView: View {
     let onDone: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress = 0.0
-    private var ownsChart: Bool { AccountState.shared.natalChartUnlocked }
+    private var ownsChart: Bool { AccountPresentation.shared.natalChartUnlocked }
 
     var body: some View {
         VStack(spacing: 0) {

@@ -137,7 +137,9 @@ struct OrbitaraTextStyle {
     // theme/Type.kt, Orbitara's own styles
     static let eyebrow = Self(face: .sans, weight: .medium, size: 11, lineHeight: 14, tracking: 1.8)
     static let wordmark = Self(face: .wordmark, weight: .medium, size: 17, lineHeight: 22, tracking: 5)
-    static let ritual = Self(face: .serif, weight: .light, size: 20, lineHeight: 29, tracking: 0.1, italic: true)
+    static let ritual = Self(face: .serif, weight: .regular, size: 20, lineHeight: 29, tracking: 0.1, italic: true)
+    /// Upright serif for names, section headings and values; ritual is the italic accent.
+    static let editorialTitle = Self(face: .serif, weight: .regular, size: 20, lineHeight: 29, tracking: 0.1)
     static let technical = Self(face: .mono, weight: .medium, size: 12, lineHeight: 16, tracking: 0.5)
     static let heroHeadline = Self(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.5)
     static let embrace = Self(face: .sans, weight: .medium, size: 16, lineHeight: 22, tracking: 0)

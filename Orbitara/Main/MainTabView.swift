@@ -105,10 +105,9 @@ struct OrbitaraDock: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        HStack(spacing: 2) {
-            ForEach(MainTabView.Destination.allCases, id: \.self) { tab in
-                item(tab, dark: dark)
-            }
+        ViewThatFits(in: .horizontal) {
+            items(dark: dark, showsSelectedTitle: true)
+            items(dark: dark, showsSelectedTitle: false)
         }
         .padding(.horizontal, 12)
         .frame(height: 64)
@@ -137,7 +136,15 @@ struct OrbitaraDock: View {
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func item(_ tab: MainTabView.Destination, dark: Bool) -> some View {
+    private func items(dark: Bool, showsSelectedTitle: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(MainTabView.Destination.allCases, id: \.self) { tab in
+                item(tab, dark: dark, showsSelectedTitle: showsSelectedTitle)
+            }
+        }
+    }
+
+    private func item(_ tab: MainTabView.Destination, dark: Bool, showsSelectedTitle: Bool) -> some View {
         let selected = tab == selection
         return Button {
             guard !selected else { return }
@@ -147,7 +154,7 @@ struct OrbitaraDock: View {
                 Image(systemName: tab.symbol)
                     .symbolVariant(selected ? .fill : .none)
                     .font(.system(size: selected ? 16 : 20, weight: selected ? .semibold : .light))
-                if selected {
+                if selected && showsSelectedTitle {
                     Text(tab.title)
                         .font(OrbitaraFont.sans(13, .semibold))
                         .tracking(0.2)
@@ -156,7 +163,7 @@ struct OrbitaraDock: View {
                 }
             }
             .foregroundStyle(selected ? (dark ? Palette.obsidian : Palette.champagne) : Color.inkMuted)
-            .padding(.horizontal, selected ? 18 : 0)
+            .padding(.horizontal, selected && showsSelectedTitle ? 18 : 0)
             .frame(minWidth: 44, minHeight: 42)
             .background {
                 if selected {
@@ -164,7 +171,7 @@ struct OrbitaraDock: View {
                         .fill(dark ? Color.gold : Palette.espresso)
                         .overlay(Capsule().strokeBorder(Color.gold.opacity(dark ? 0.0 : 0.6), lineWidth: 0.7))
                         .shadow(color: (dark ? Color.gold : Palette.espresso).opacity(0.35), radius: 8, y: 3)
-                        .matchedGeometryEffect(id: "jewel", in: jewel)
+                        .matchedGeometryEffect(id: showsSelectedTitle ? "jewel-title" : "jewel-icons", in: jewel)
                 }
             }
             // The jewel keeps its full width; the other tabs share what is left.
@@ -176,6 +183,9 @@ struct OrbitaraDock: View {
         .buttonStyle(DockPressStyle())
         .layoutPriority(selected ? 1 : 0)
         .accessibilityLabel(tab.title)
+        .accessibilityShowsLargeContentViewer {
+            Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
+        }
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }

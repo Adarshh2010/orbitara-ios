@@ -65,7 +65,7 @@ struct SoundView: View {
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in tick() }
         .onChange(of: scenePhase) { _, value in if value != .active { audio.pause() } }
         .onChange(of: paywall) { _, showing in if showing { audio.pause() } }
-        .onChange(of: AccountState.shared.isPremium) { _, pro in
+        .onChange(of: AccountPresentation.shared.isPremium) { _, pro in
             if !pro && locked(selectedHz) { audio.pause(); selectedHz = 432; elapsed = 0 }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in audio.pause() }
@@ -176,7 +176,7 @@ struct SoundView: View {
         return String(format: "%02d:%02d", seconds / 60, seconds % 60) + (timerMinutes > 0 ? " left" : "")
     }
 
-    private func locked(_ hz: Int) -> Bool { hz != 432 && hz != 528 && !AccountState.shared.isPremium }
+    private func locked(_ hz: Int) -> Bool { hz != 432 && hz != 528 && !AccountPresentation.shared.isPremium }
 
     private func choose(_ hz: Int) {
         guard !locked(hz) else { paywall = true; return }

@@ -16,6 +16,8 @@ struct AskView: View {
             Telemetry.shared.record(.answer(milliseconds: milliseconds), owner: owner)
         }
     })
+    @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var suggestions: [String] = []
     @State private var showsLibrary = false
     @State private var libraryInsertsDraft = false
@@ -62,7 +64,7 @@ struct AskView: View {
                     } label: {
                         Image(systemName: "books.vertical")
                     }
-                    .accessibilityLabel("Every question")
+                    .accessibilityLabel("See all questions")
                     .disabled(model.isLoading)
                 }
             }
@@ -102,8 +104,6 @@ struct AskView: View {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
                          onNeedsProfile: {
                              showsLogin = false
-                             ProfileStore.shared.clear()
-                             OnboardingDraft.clear()
                          })
             }
             .task(id: AuthService.shared.accountKey) {
@@ -138,12 +138,16 @@ struct AskView: View {
             }
             .onChange(of: router.askPrefill) { consumePrefill() }
             .onChange(of: model.category) { shuffle() }
+            .onChange(of: questionLanguage) { shuffle() }
+            .onChange(of: model.isPremium) { shuffle() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in shuffle() }
             .onChange(of: YourPersonStore.shared.current) { shuffle() }
             .onChange(of: router.tab) { _, tab in
                 if tab != .ask { offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil; showsVoice = false; showsLibrary = false; showsPerson = false; composing = false }
             }
             .onChange(of: scenePhase) {
                 if scenePhase != .active { offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil }
+                else { shuffle() }
             }
             .task(id: model.completedReading) {
                 guard let completed = model.completedReading,
@@ -186,7 +190,7 @@ struct AskView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 7) {
                                     HStack(alignment: .top, spacing: 3) {
-                                        Text(topic).textStyle(.heroHeadline.size(20, lineHeight: 26))
+                                        Text(AskQuestionBank.shared.tabLabel(tab: topic)).textStyle(.heroHeadline.size(20, lineHeight: 26))
                                         if topic == "Intimacy" { Text("PRO").textStyle(.todayCaption).foregroundStyle(.gold) }
                                     }
                                     Rectangle().fill(model.category == topic ? Color.gold : .clear)
@@ -319,9 +323,13 @@ struct AskView: View {
                     Hairline()
                 }
             }
-            HStack(spacing: 28) {
-                heroLink("Surprise me", action: surpriseMe)
-                heroLink("Every question") { libraryInsertsDraft = false; showsLibrary = true }
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) { discoveryLinks }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 28) { discoveryLinks }
+                    VStack(alignment: .leading, spacing: 4) { discoveryLinks }
+                }
             }
         }
     }
@@ -445,13 +453,27 @@ struct AskView: View {
         .accessibilityLabel("Ask: \(text)")
     }
 
-    /// A plain gold link in the serif italic, in place of a pill (Android: HeroLink).
-    private func heroLink(_ title: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder
+    private var discoveryLinks: some View {
+        heroLink("See all questions", symbol: "chevron.down") {
+            composing = false
+            libraryInsertsDraft = false
+            showsLibrary = true
+        }
+        heroLink("Surprise me", action: surpriseMe)
+    }
+
+    /// Plain links that can stack at larger text sizes, with a full native touch target.
+    private func heroLink(_ title: String, symbol: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .textStyle(.ritual.size(19, lineHeight: 24))
-                .foregroundStyle(.gold)
-                .frame(minHeight: 44)
+            HStack(spacing: 6) {
+                Text(title).textStyle(.ritual.size(19, lineHeight: 24))
+                if let symbol { Image(systemName: symbol).font(.system(size: 13)).accessibilityHidden(true) }
+            }
+            .foregroundStyle(.gold)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(model.isLoading)
@@ -462,7 +484,8 @@ struct AskView: View {
         let bank = AskQuestionBank.shared
         let current = bank.topicForTab(tab: model.category).flatMap { $0.isPro && !model.isPremium ? nil : $0 }
         guard let topic = current ?? bank.topics.filter({ !$0.isPro }).randomElement(),
-              let question = bank.shuffled(topic: topic, personName: YourPersonStore.shared.current?.firstName, count: 1).first
+              let question = FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
+                language: questionLanguage, day: Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1), count: Int32.max).randomElement()
         else { return }
         model.setCategory(topic.askCategory)
         model.submit(profile: profile, question: question)
@@ -480,8 +503,22 @@ struct AskView: View {
     }
 
     private func shuffle() {
-        guard let topic = AskQuestionBank.shared.topicForTab(tab: model.category) else { return }
-        suggestions = AskQuestionBank.shared.shuffled(topic: topic, personName: YourPersonStore.shared.current?.firstName, count: 3)
+        let bank = AskQuestionBank.shared
+        let day = Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1)
+        let person = YourPersonStore.shared.current?.firstName
+        if let topic = bank.topicForTab(tab: model.category), !topic.isPro || model.isPremium {
+            suggestions = FeaturedQuestions.shared.discovery(topic: topic, personName: person,
+                language: questionLanguage, day: day, count: 5)
+        } else {
+            // A routed category outside the four tabs gets Android's round-robin free editions.
+            let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.shuffled().map {
+                FeaturedQuestions.shared.discovery(topic: $0, personName: person,
+                    language: questionLanguage, day: day, count: 3)
+            }
+            var seen = Set<String>()
+            suggestions = Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
+                .filter { seen.insert($0).inserted }.prefix(5))
+        }
     }
 
     private func consumePrefill() {
@@ -503,6 +540,9 @@ private struct AskLibrary: View {
     let onPick: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
+
+    private var day: Int32 { Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1) }
 
     var body: some View {
         NavigationStack {
@@ -510,7 +550,8 @@ private struct AskLibrary: View {
                 ForEach(AskQuestionBank.shared.topics, id: \.askCategory) { topic in
                     if !topic.isPro || isPremium {
                         Section(topic.label) {
-                            ForEach(AskQuestionBank.shared.questions(topic: topic, personName: YourPersonStore.shared.current?.firstName)
+                            ForEach(FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
+                                language: questionLanguage, day: day, count: Int32.max)
                                 .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }, id: \.self) { question in
                                     Button(question) { onPick(question, topic.askCategory) }.foregroundStyle(.ink)
                                 }

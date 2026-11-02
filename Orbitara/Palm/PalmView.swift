@@ -22,7 +22,7 @@ struct PalmView: View {
     @State private var selectedArea: PalmArea?
     @State private var showsLines = true
 
-    private var isPro: Bool { AccountState.shared.isPremium }
+    private var isPro: Bool { AccountPresentation.shared.isPremium }
     private var busy: Bool { model.isLoading || importing }
 
     var body: some View {
@@ -46,7 +46,7 @@ struct PalmView: View {
                     Text("Ready to read this photo?").textStyle(.heroHeadline)
                     Text("Uses 1 question.")
                         .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                    Text(AccountState.shared.questionsAvailable.map { "Questions available: \($0)" } ?? "Your allowance is checked by Orbitara when you send.")
+                    Text(AccountPresentation.shared.questionsAvailable.map { "Questions available: \($0)" } ?? "Your allowance is checked by Orbitara when you send.")
                         .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     PrimaryPill("Read my palm") { confirmsSend = true }.disabled(busy)
                 }
@@ -94,7 +94,7 @@ struct PalmView: View {
                 ? "The previous request may already have used a question. This removes its photo and request from this phone. A new reading uses a new question."
                 : "This removes the photo and reading from this phone. A new reading uses a new question.")
         }
-        .task(id: AuthService.shared.accountKey) { model.restore(); await AccountState.shared.refresh() }
+        .task(id: AuthService.shared.accountKey) { model.restore(); await AccountPresentation.shared.refresh() }
         .onChange(of: selectedPhoto) { _, item in
             guard let item else { return }
             importTask?.cancel()

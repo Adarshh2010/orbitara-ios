@@ -14,29 +14,34 @@ enum CloudBackup {
     /// Brings the account's saved profile onto this phone after a log in. Nil when the account has
     /// no complete profile in the cloud, or the read failed (then uploads stay off until a later
     /// restore succeeds, so a good backup is never replaced with this phone's guesses).
-    static func restore() async -> UserProfile? {
-        guard let user = Auth.auth().currentUser, !user.isAnonymous else { return nil }
+    static func restore(expectedAccount: String, stillCurrent: @escaping @MainActor () -> Bool) async -> ProfileReadResult {
+        guard let user = Auth.auth().currentUser, user.uid == expectedAccount, !user.isAnonymous,
+              AuthService.shared.accountKey == expectedAccount, stillCurrent(), !Task.isCancelled else { return .accountChanged }
         let users = Firestore.firestore().collection("users").document(user.uid)
+        func current() -> Bool {
+            !Task.isCancelled && stillCurrent() && Auth.auth().currentUser?.uid == expectedAccount && AuthService.shared.accountKey == expectedAccount
+        }
         do {
             let backup = try await users.collection("backups").document("latest").getDocument(source: .server)
+            guard current() else { return .accountChanged }
             let hasProfile = !((backup.get("profile_name") as? String) ?? "").isEmpty
             let source = hasProfile ? backup : try await users.getDocument(source: .server)
-            guard Auth.auth().currentUser?.uid == user.uid else { return nil }
+            guard current() else { return .accountChanged }
             UserDefaults.standard.removeObject(forKey: blockedKey)
             if let journal = backup.get("journal") as? String, !journal.isEmpty {
-                JournalStore.shared.mergeRestored(journal)
+                JournalStore.shared.mergeRestored(journal, expectedAccount: user.uid)
             }
-            // The run and the milestones already claimed; a restore never pays a reward again.
             let streak = backup.get("streak") as? Int ?? 0
             let claimed = (backup.get("unlockedMilestones") as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue }
             if streak > 0 || !claimed.isEmpty { StreakStore.shared.restore(streak: streak, milestones: claimed) }
-            guard source.exists, var profile = profile(from: source, fallbackName: user.displayName) else { return nil }
+            guard source.exists, var profile = profile(from: source, fallbackName: user.displayName) else { return .missing }
             await locate(&profile)
-            guard Auth.auth().currentUser?.uid == user.uid else { return nil }
-            return profile
+            guard current() else { return .accountChanged }
+            return .profile(profile)
         } catch {
-            if Auth.auth().currentUser?.uid == user.uid { UserDefaults.standard.set(user.uid, forKey: blockedKey) }
-            return nil
+            guard current() else { return .accountChanged }
+            UserDefaults.standard.set(user.uid, forKey: blockedKey)
+            return .failed
         }
     }
 
@@ -48,8 +53,12 @@ enum CloudBackup {
 
     /// Saves the profile for a signed-in account. Quietly does nothing for an anonymous session,
     /// offline, or while uploads are blocked.
-    static func sync(_ profile: UserProfile) async {
-        guard let user = Auth.auth().currentUser, !user.isAnonymous, !isUploadBlocked else { return }
+    static func sync(_ profile: UserProfile, expectedAccount: String) async {
+        guard let user = Auth.auth().currentUser, user.uid == expectedAccount,
+              AuthService.shared.accountKey == expectedAccount,
+              !user.isAnonymous, !isUploadBlocked, ProfileStore.shared.recoveryPhase == .none,
+              ProfileStore.shared.profile == profile else { return }
+        let lease = ProfileStore.shared.lease
         let users = Firestore.firestore().collection("users").document(user.uid)
 
         var backup: [String: Any] = [
@@ -90,6 +99,9 @@ enum CloudBackup {
         }
 
         try? await users.collection("backups").document("latest").setData(backup, merge: true)
+        guard Auth.auth().currentUser?.uid == expectedAccount, AuthService.shared.accountKey == expectedAccount,
+              ProfileStore.shared.isCurrent(lease), ProfileStore.shared.recoveryPhase == .none,
+              ProfileStore.shared.profile == profile else { return }
         try? await users.setData(mirror, merge: true)
     }
 

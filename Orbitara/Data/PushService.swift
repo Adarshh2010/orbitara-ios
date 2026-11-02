@@ -1,3 +1,4 @@
+import CryptoKit
 import FirebaseAppCheck
 import FirebaseAuth
 import FirebaseCore
@@ -39,54 +40,161 @@ enum AppCheckSetup {
 
 /// Push through Firebase Cloud Messaging and APNs (Android: notifications/FCMManager.kt and
 /// MyFirebaseMessagingService.kt). The device token goes to users/{uid}.fcmToken, as Android
-/// writes it, so the same server campaigns reach both phones. A tapped message with a question
-/// opens Ask with it filled in.
+/// writes it, so the same server campaigns can target either phone. A tapped question is a draft;
+/// supported app destinations use the same safe router as app links.
 final class PushService: NSObject, UIApplicationDelegate, MessagingDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Self.lifecycle.start()
+        let savedOwner = UserDefaults.standard.string(forKey: Self.ownerKey)
+        if !AuthService.shared.isSignedIn || savedOwner != Self.ownerTag(AuthService.shared.accountKey) {
+            Self.revokeRegistration(owner: nil, immediately: false)
+        }
         Messaging.messaging().delegate = self
         UNUserNotificationCenter.current().delegate = self
-        Task { await Self.registerIfAllowed() }
+        Task { await Self.synchronize() }
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        guard AuthService.shared.isSignedIn, !Self.lifecycle.requiresRevocation else {
+            application.unregisterForRemoteNotifications()
+            return
+        }
         Messaging.messaging().apnsToken = deviceToken
+        Task { await Self.registration.refresh() }
     }
 
-    /// Registers with APNs once the reader has allowed notifications (onboarding asks).
-    static func registerIfAllowed() async {
+    private static let pendingKey = "orbitara.push.revocationPending"
+    private static let ownerKey = "orbitara.push.registeredOwnerTag"
+    private static func ownerTag(_ owner: String) -> String {
+        SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    private static var lastKnownToken: String?
+    private static var callbackGeneration = UUID()
+    private static let lifecycle: PushTokenLifecycle = PushTokenLifecycle(
+        pending: UserDefaults.standard.bool(forKey: pendingKey),
+        persist: { UserDefaults.standard.set($0, forKey: pendingKey) },
+        automatic: { Messaging.messaging().isAutoInitEnabled = $0 },
+        lookup: {
+            let value: String? = await withCheckedContinuation { continuation in
+                Messaging.messaging().token { value, _ in continuation.resume(returning: value) }
+            }
+            if !lifecycle.requiresRevocation { lastKnownToken = value }
+            return value
+        }, delete: {
+            // Unlike deleteToken, deleteData also succeeds when no check-in/token exists yet.
+            await withCheckedContinuation { continuation in
+                Messaging.messaging().deleteData { error in continuation.resume(returning: error == nil) }
+            }
+        })
+
+    /// Keep token mode while the existing server stores FCM registration tokens, not installation IDs.
+    private static let registration = PushRegistrationStore(owner: {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous,
+              AuthService.shared.isSignedIn, AuthService.shared.accountKey == user.uid else { return nil }
+        return user.uid
+    }, permission: {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        guard status == .authorized || status == .provisional else { return }
-        await MainActor.run { UIApplication.shared.registerForRemoteNotifications() }
+        let allowed = status == .authorized || status == .provisional
+        if !allowed { lifecycle.pause() }
+        return allowed
+    }, token: {
+        await lifecycle.token()
+    }, upload: { owner, token in
+        guard let user = Auth.auth().currentUser, user.uid == owner, !user.isAnonymous,
+              AuthService.shared.accountKey == owner, AuthService.shared.isSignedIn else { return }
+        let epoch = callbackGeneration
+        do {
+            try await Firestore.firestore().collection("users").document(owner).setData(
+                ["fcmToken": token, "lastTokenUpdate": FieldValue.serverTimestamp()], merge: true)
+            guard epoch == callbackGeneration, !lifecycle.requiresRevocation,
+                  Auth.auth().currentUser?.uid == owner, AuthService.shared.accountKey == owner else { return }
+            UserDefaults.standard.set(ownerTag(owner), forKey: ownerKey)
+        } catch { }
+    }, prepare: { await lifecycle.prepare() }, activate: {
+        if !UIApplication.shared.isRegisteredForRemoteNotifications { UIApplication.shared.registerForRemoteNotifications() }
+        lifecycle.activate()
+    }, providedIsCurrent: { !lifecycle.requiresRevocation && lastKnownToken == $0 })
+
+    static func synchronize() async {
+        await registration.refresh()
     }
 
-    /// Sends the current token up for the signed-in account (after sign-in, or a new token).
-    static func uploadToken() {
-        guard let user = Auth.auth().currentUser, !user.isAnonymous else { return }
-        Messaging.messaging().token { token, _ in
-            guard let token, !token.isEmpty else { return }
-            Firestore.firestore().collection("users").document(user.uid).setData(
-                ["fcmToken": token, "lastTokenUpdate": FieldValue.serverTimestamp()], merge: true
-            )
+    static func cancelRegistration() { registration.cancel() }
+
+    /// Called synchronously before publishing logout/account transfer. New registration waits.
+    static func revokeRegistration(owner: String?, immediately: Bool = true) {
+        let token = lastKnownToken
+        lastKnownToken = nil
+        UserDefaults.standard.removeObject(forKey: ownerKey)
+        callbackGeneration = UUID()
+        registration.cancel()
+        lifecycle.revoke(immediately: immediately)
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        DailyReminders.cancelAll()
+        // A server field may already belong to another device. Remove only our own token.
+        if let owner, let token,
+           let user = Auth.auth().currentUser, user.uid == owner, !user.isAnonymous,
+           AuthService.shared.accountKey == owner {
+            let reference = Firestore.firestore().collection("users").document(owner)
+            Firestore.firestore().runTransaction({ transaction, errorPointer -> Any? in
+                do {
+                    let document = try transaction.getDocument(reference)
+                    if document.get("fcmToken") as? String == token {
+                        transaction.updateData(["fcmToken": FieldValue.delete(), "lastTokenUpdate": FieldValue.serverTimestamp()], forDocument: reference)
+                    }
+                } catch { errorPointer?.pointee = error as NSError }
+                return nil
+            }, completion: { _, _ in })
         }
     }
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-        Task { @MainActor in Self.uploadToken() }
+        guard let fcmToken else { return }
+        // The resolved SDK delivers this callback on the main queue. A fallback lookup avoids
+        // trusting a stale supplied token if a future SDK changes that execution contract.
+        guard Thread.isMainThread else {
+            Task { @MainActor in await Self.registration.refresh() }
+            return
+        }
+        MainActor.assumeIsolated {
+            guard !Self.lifecycle.requiresRevocation else { return }
+            Self.lastKnownToken = fcmToken
+            let ticket = Self.callbackGeneration
+            Task { @MainActor in
+                guard ticket == Self.callbackGeneration, !Self.lifecycle.requiresRevocation else { return }
+                await Self.registration.refresh(providedToken: fcmToken)
+            }
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        let remote = notification.request.trigger is UNPushNotificationTrigger
+        let attribution = NotificationAttribution(userInfo: notification.request.content.userInfo,
+            requestIdentifier: notification.request.identifier, remote: remote)
+        return await MainActor.run {
+            guard ProfileStore.shared.profile != nil,
+                  !remote || (AuthService.shared.isSignedIn && !Self.lifecycle.requiresRevocation) else { return [] }
+            if let attribution {
+                Telemetry.shared.notification(attribution, kind: .received, owner: AuthService.shared.accountKey)
+            }
+            return [.banner, .sound, .list]
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let question = (info["auto_ask_question"] as? String) ?? (info["extra_auto_ask_question"] as? String)
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let remote = response.notification.request.trigger is UNPushNotificationTrigger
+        let payload = PushPayload(userInfo: response.notification.request.content.userInfo,
+                                  requestIdentifier: response.notification.request.identifier)
+        let attribution = NotificationAttribution(userInfo: response.notification.request.content.userInfo,
+            requestIdentifier: response.notification.request.identifier, remote: remote)
         await MainActor.run {
-            if let question, !question.trimmingCharacters(in: .whitespaces).isEmpty {
-                AppRouter.shared.ask(question)
-            } else {
-                AppRouter.shared.tab = .home
+            guard !remote || (AuthService.shared.isSignedIn && !Self.lifecycle.requiresRevocation) else { return }
+            AppRouter.shared.open(payload.destination)
+            if let attribution, ProfileStore.shared.profile != nil {
+                Telemetry.shared.notification(attribution, kind: .opened, owner: AuthService.shared.accountKey)
             }
         }
     }

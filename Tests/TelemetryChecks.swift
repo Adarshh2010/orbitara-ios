@@ -157,6 +157,82 @@ import Foundation
         expect(ProductEvent.checkout(.credits, product: "private@example.invalid", amount: 1, currency: "USD") == nil, "Private product identifier")
         expect(TelemetryEndpoint(rawValue: "ask?question=private") == nil && TelemetryEndpoint(rawValue: "events") == nil, "Unknown route or telemetry recursively measured")
         expect(ProductEvent.backend(.palm, status: 500, milliseconds: 20).parameters["endpoint"] == .text("palmistry"), "Native API route does not match the reporting endpoint")
+        // The actual notification boundary discards private payload fields and constrains IDs to
+        // Control Center's generated format. No SDK notification center is involved here.
+        let campaignID = "cmp_abcdefghijkl"
+        let campaign = NotificationAttribution(userInfo: ["type": "campaign", "campaignId": campaignID,
+            "gcm.message_id": "fictional-message-1", "title": "PRIVATE TITLE", "body": "PRIVATE BODY",
+            "question": "PRIVATE QUESTION", "source_slot": "PRIVATE SLOT", "deep_link": "orbitara://ask?q=PRIVATE"],
+            requestIdentifier: "fictional-request-1", remote: true)!
+        expect(campaign.source == .remote && campaign.slot == .campaign && campaign.campaign?.value == campaignID,
+               "Current campaign metadata was not recognized")
+        expect(campaign.identity.count == 64 && !campaign.identity.contains("fictional-message"), "Receipt identity was not hashed")
+        let campaignEvent = campaign.event(.opened)
+        expect(campaignEvent.parameters == ["source": .text("remote"), "slot": .text("campaign")],
+               "Firebase event retained payload data or an opaque message identifier")
+        expect(campaignEvent.ops?.props == ["source": .text("remote"), "slot": .text("campaign"), "campaignId": .text(campaignID)],
+               "Backend campaign attribution changed")
+        for raw in ["private@example.invalid", "Jane Smith", "cmp_short", "cmp_ABCDEFGHIJKL", "cmp_123456789012", "cmp_abcdefghijkl/", String(repeating: "x", count: 1000)] {
+            let unsafe = NotificationAttribution(userInfo: ["type": "campaign", "campaignId": raw], requestIdentifier: "fixture", remote: true)!
+            expect(unsafe.campaign == nil && unsafe.event(.received).ops?.props["campaignId"] == nil,
+                   "Unrecognized/private campaign ID survived")
+        }
+        expect(NotificationAttribution(userInfo: ["type": "campaign_test", "campaignId": campaignID], requestIdentifier: "test", remote: true) == nil,
+               "Admin test notification polluted usage")
+        let localNotification = NotificationAttribution(userInfo: ["type": "campaign", "campaignId": campaignID],
+            requestIdentifier: "orbitara.daily.night.owner.plan.day", remote: false)!
+        expect(localNotification.slot == .night && localNotification.campaign == nil && localNotification.source == .local, "Local metadata was taken from remote payload keys")
+        let morning = NotificationAttribution(userInfo: [:], requestIdentifier: "orbitara.daily.morning.owner.plan.day", remote: false)!
+        expect(morning.slot == .morning, "Morning reminder was not recognized")
+        expect(NotificationAttribution(userInfo: [:], requestIdentifier: "", remote: true) == nil, "Empty receipt identifier")
+        expect(NotificationAttribution(userInfo: [:], requestIdentifier: String(repeating: "x", count: 1025), remote: true) == nil, "Oversize receipt identifier")
+        let alternate = NotificationAttribution(userInfo: ["type": "campaign", "campaign_id": campaignID, "google.message_id": "fictional-message-1"],
+            requestIdentifier: "another-UN-request", remote: true)!
+        expect(alternate == campaign, "FCM aliases or stable message deduplication changed")
+        var ledger = NotificationReceiptLedger()
+        expect(ledger.insert(campaign, kind: .received) && !ledger.insert(alternate, kind: .received), "Duplicate receipt")
+        expect(ledger.insert(campaign, kind: .opened) && !ledger.insert(alternate, kind: .opened), "Receipts must not consume opens")
+        for index in 0..<256 {
+            let context = NotificationAttribution(userInfo: [:], requestIdentifier: "bounded-\(index)", remote: true)!
+            expect(ledger.insert(context, kind: .received), "Distinct receipt was lost")
+        }
+        expect(ledger.insert(campaign, kind: .received), "Receipt suppression did not evict its oldest entry")
+
+        let notificationStorage = TelemetryStorage(directory: root.appendingPathComponent("notification-check"))
+        let notifications = ReportingHarness()
+        let notificationStore = make(notifications, defaults, notificationStorage, enabled: false)
+        notificationStore.setUsage(false)
+        notificationStore.notification(campaign, kind: .opened, owner: notifications.uid)
+        expect(notifications.events.isEmpty && notificationStorage.read(notifications.uid) == nil,
+               "Disabled usage retained a notification event")
+        notificationStore.setUsage(true)
+        notificationStore.notification(campaign, kind: .received, owner: "old-reader")
+        expect(notifications.events.isEmpty, "Old account accepted notification attribution")
+        notificationStore.notification(campaign, kind: .received, owner: notifications.uid)
+        notificationStore.notification(alternate, kind: .received, owner: notifications.uid)
+        notificationStore.notification(campaign, kind: .opened, owner: notifications.uid)
+        notificationStore.notification(alternate, kind: .opened, owner: notifications.uid)
+        expect(notifications.events.count == 2 && notificationStorage.read(notifications.uid)?.events.count == 2,
+               "Duplicate notification callback reached a reporting adapter or queue")
+        notificationStore.setUsage(false)
+        expect(notificationStorage.read(notifications.uid) == nil, "Opt-out retained notification events")
+        notificationStore.setUsage(true)
+        notificationStore.notification(localNotification, kind: .opened, owner: notifications.uid)
+        notificationStore.clear(owner: notifications.uid)
+        notifications.uid = "reader-B"
+        notificationStore.notification(campaign, kind: .opened, owner: "reader-A")
+        expect(notificationStorage.read(notifications.uid) == nil, "Logout moved old notification telemetry to a new reader")
+        notificationStore.notification(campaign, kind: .opened, owner: notifications.uid)
+        expect(notificationStorage.read(notifications.uid)?.events.count == 1,
+               "A current account's own notification was blocked by a previous account's receipts")
+        let decodedCampaign = try JSONDecoder().decode(OpsEvent.self, from: JSONEncoder().encode(campaignEvent.ops!))
+        expect(decodedCampaign.props == campaignEvent.ops!.props, "Validated campaign ID did not survive protected queue storage")
+        let sanitized = OpsEvent(.notificationOpened, ["campaignId": .text("PRIVATE BODY"), "slot": .text("PRIVATE SLOT"),
+            "source": .text("private@example.invalid"), "body": .text("PRIVATE BODY")])
+        expect(sanitized.props.isEmpty, "Unknown notification metadata survived queue sanitization")
+        for slot in TelemetryReminderSlot.allCases {
+            expect(ProductEvent.notificationSlotToggled(slot, enabled: false).parameters["enabled"] == .integer(0), "Reminder toggle state changed")
+        }
         for surface in TelemetrySurface.allCases {
             var visit = PaywallVisit(owner: harness.uid, surface: surface, trigger: .profile, started: harness.date)
             expect(visit.close(owner: "old-reader", converted: false, now: harness.date) == nil, "Cross-account dismissal")
@@ -170,6 +246,13 @@ import Foundation
         var contractQueue = TelemetryQueue(owner: "fictional-fixture")
         var events: [ProductEvent] = [.birthProfile, .authentication(.email, signup: true), .journalSaved(created: true), .restored(succeeded: true, entitlements: 1)]
         events += TelemetryFeature.allCases.map(ProductEvent.feature)
+        for kind in TelemetryNotificationKind.allCases {
+            for source in TelemetryNotificationSource.allCases {
+                for slot in TelemetryNotificationSlot.allCases {
+                    events.append(.notification(kind, source: source, slot: slot, campaign: source == .remote ? TelemetryCampaignID(campaignID) : nil))
+                }
+            }
+        }
         for kind in TelemetryReading.allCases { events += [.reading(kind, completed: false), .reading(kind, completed: true)] }
         for surface in TelemetrySurface.allCases {
             events += [.paywall(surface, trigger: .profile, entitled: false), .dismissed(surface, trigger: .profile, seconds: 3),
@@ -181,6 +264,6 @@ import Foundation
             TelemetryBatch(Array(contractQueue.events[index..<min(index + 50, contractQueue.events.count)]), context: ["platform": .text("ios"), "appVersion": .text("1.0"), "appVersionCode": .integer(1), "source": .text("unknown")])
         }
         try JSONEncoder().encode(batches).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
-        print("Telemetry checks passed: queue/retry/account/opt-out races, typed privacy fields, price currency pairs and paywall outcomes")
+        print("Telemetry checks passed: queue/retry/account/opt-out races, notification attribution/privacy/duplicates, price currency pairs and paywall outcomes")
     }
 }

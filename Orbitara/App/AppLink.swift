@@ -1,7 +1,7 @@
 import Foundation
 
 /// Only explicit app destinations are accepted. An incoming question is a draft, never a send.
-enum AppLink: Equatable {
+nonisolated enum AppLink: Equatable, Sendable {
     case home, moon, ask(String?), journal, explore, profile, orba, sound
     case tarot, palm, compatibility, year2027, birthChart, numerology
     case invite(String?)
@@ -11,17 +11,17 @@ enum AppLink: Equatable {
         guard url.scheme?.lowercased() == "orbitara", url.user == nil, url.password == nil,
               url.port == nil, url.path.isEmpty || url.path == "/" else { return nil }
         switch url.host?.lowercased() {
-        case "today", "home": return .home
+        case "today", "home", "horoscope": return .home
         case "moon": return .moon
         case "journal": return .journal
         case "explore": return .explore
         case "profile": return .profile
         case "orba": return .orba
         case "sound": return .sound
-        case "tarot": return .tarot
+        case "tarot", "daily-card": return .tarot
         case "palm", "palmistry": return .palm
         case "match", "compatibility": return .compatibility
-        case "forecast2027", "year2027": return .year2027
+        case "forecast2027", "year2027", "year-2027": return .year2027
         case "natal": return .birthChart
         case "numerology": return .numerology
         case "sky-event":
@@ -34,9 +34,13 @@ enum AppLink: Equatable {
             if let raw, raw.count > 12 { return nil }
             return .invite(raw)
         case "ask":
-            let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-                .first(where: { $0.name == "question" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return .ask(value.flatMap { $0.isEmpty ? nil : String($0.prefix(6000)) })
+            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            for key in ["question", "q", "prefill"] {
+                if let value = fields.first(where: { $0.name == key })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                    return .ask(String(value.prefix(key == "question" ? 6000 : 300)))
+                }
+            }
+            return .ask(nil)
         default: return nil
         }
     }

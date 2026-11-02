@@ -24,15 +24,15 @@ struct HomeOfferHost: View {
             .task(id: visitKey) {
                 guard visible, router.tab == .home, scenePhase == .active else { return }
                 let uid = AuthService.shared.accountKey
-                let known = await AccountState.shared.refresh()
+                let known = await AccountPresentation.shared.refresh()
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 guard !Task.isCancelled, uid == AuthService.shared.accountKey else { return }
                 var blocked: [OfferKind] = []
                 if !known { blocked += [.pro, .packs, .birthChart, .compatibility] }
                 if !RemoteConfigStore.shared.isEnabled("compatibility") { blocked.append(.compatibility) }
                 let holdings = OfferHoldings(notificationsOn: [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus),
-                    isPro: AccountState.shared.isPremium, hasBirthChart: AccountState.shared.natalChartUnlocked,
-                    hasCompatibilityReport: (AccountState.shared.compatibilityReportsGranted ?? 0) > 0, blocked: blocked)
+                    isPro: AccountPresentation.shared.isPremium, hasBirthChart: AccountPresentation.shared.natalChartUnlocked,
+                    hasCompatibilityReport: (AccountPresentation.shared.compatibilityReportsGranted ?? 0) > 0, blocked: blocked)
                 guard let due = InvitationStore.shared.beginVisit(holdings: holdings) else { return }
                 do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
                 guard !Task.isCancelled, visible, router.tab == .home, scenePhase == .active,
@@ -83,9 +83,9 @@ struct HomeOfferHost: View {
 
     private func stillEligible(_ kind: OfferKind) -> Bool {
         switch kind {
-        case .pro, .packs: !AccountState.shared.isPremium
-        case .birthChart: !AccountState.shared.natalChartUnlocked
-        case .compatibility: RemoteConfigStore.shared.isEnabled("compatibility") && (AccountState.shared.compatibilityReportsGranted ?? 0) == 0
+        case .pro, .packs: !AccountPresentation.shared.isPremium
+        case .birthChart: !AccountPresentation.shared.natalChartUnlocked
+        case .compatibility: RemoteConfigStore.shared.isEnabled("compatibility") && (AccountPresentation.shared.compatibilityReportsGranted ?? 0) == 0
         case .notifications, .invite: true
         }
     }

@@ -1,8 +1,8 @@
 import RevenueCat
 import SwiftUI
 
-/// Orbitara Pro (Android: ui/premium/PremiumScreen.kt and ProPaywallContent.kt), drawn as
-/// Android draws it: a serif promise over the reader's own constellation, everything Pro opens,
+/// Orbitara Pro: the shared promise and inventory, adapted to native iOS scrolling and text sizes.
+/// A serif promise over the reader's own constellation, everything Pro opens,
 /// and a pinned footer with the three plans at their live App Store prices, the button, and the
 /// renewal line with Terms, Privacy and Restore. No countdowns, reviews or invented figures.
 struct PaywallView: View {
@@ -38,11 +38,18 @@ struct PaywallView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var store = PurchaseService.shared
     @State private var selected: String?
     @State private var working = false
     @State private var message: String?
     @State private var succeeded = false
+    @State private var showsWelcome = false
+    @State private var finishedWelcome = false
+
+    /// Large text keeps prices and terms in the same scroll view instead of covering the page.
+    private var scrollsCheckout: Bool { dynamicTypeSize >= .xxLarge }
 
     private func close() {
         if let onClose { onClose() } else { dismiss() }
@@ -99,9 +106,10 @@ struct PaywallView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
                 .padding(.top, 26)
+                if scrollsCheckout { footer }
             }
             .scrollIndicators(.hidden)
-            footer
+            if !scrollsCheckout { footer }
         }
         .background {
             ZStack {
@@ -117,7 +125,15 @@ struct PaywallView: View {
             if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier }
         }
         .interactiveDismissDisabled(working)
-        .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: reason.telemetryTrigger, entitled: AccountState.shared.isPremium, converted: succeeded))
+        .fullScreenCover(isPresented: $showsWelcome, onDismiss: {
+            if finishedWelcome { close() }
+        }) {
+            ProConfirmationView { finishedWelcome = true; showsWelcome = false }
+        }
+        .onChange(of: AuthService.shared.accountKey) {
+            showsWelcome = false; finishedWelcome = false; succeeded = false; message = nil
+        }
+        .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: reason.telemetryTrigger, entitled: AccountPresentation.shared.isPremium, converted: succeeded))
         .sensoryFeedback(.success, trigger: succeeded)
         .sensoryFeedback(.selection, trigger: selected)
     }
@@ -189,13 +205,6 @@ struct PaywallView: View {
                     planRow
                         .padding(.top, 6)
                         .padding(.bottom, 12)
-                    if let trial = selectedPackage.flatMap(Self.trial), let price = selectedPackage?.storeProduct.localizedPriceString {
-                        Text("Your \(trial) starts today. \(price) after it ends, unless you cancel before.")
-                            .textStyle(.todayCaption.size(11))
-                            .foregroundStyle(.inkSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.bottom, 8)
-                    }
                 }
                 if let message {
                     Text(message)
@@ -236,7 +245,6 @@ struct PaywallView: View {
         guard let package = selectedPackage else {
             return store.loadingPackages ? "Loading…" : "Prices unavailable"
         }
-        if let trial = Self.trial(package) { return "Start my \(trial)" }
         return "Continue with \(package.planName.lowercased())"
     }
 
@@ -255,7 +263,10 @@ struct PaywallView: View {
             }
             .disabled(store.loadingPackages || !store.isConfigured)
         } else {
-            HStack(spacing: 8) {
+            let layout = scrollsCheckout
+                ? AnyLayout(VStackLayout(spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
                 ForEach(packages, id: \.identifier) { package in
                     planColumn(package)
                 }
@@ -275,17 +286,17 @@ struct PaywallView: View {
                 Text(saving(for: package).map { "SAVE \($0)%" } ?? " ")
                     .font(OrbitaraFont.sans(9.5, .bold)).tracking(0.8)
                     .foregroundStyle(.gold)
-                    .lineLimit(1)
+                    .lineLimit(scrollsCheckout ? nil : 1)
                 Text(package.planName)
                     .textStyle(.todayCaption.size(13).weight(.semibold))
                     .foregroundStyle(.ink)
-                    .lineLimit(1)
+                    .lineLimit(scrollsCheckout ? nil : 1)
                     .padding(.top, 1)
                 Text(package.storeProduct.localizedPriceString)
                     .font(OrbitaraFont.sans(16, .semibold).monospacedDigit())
                     .foregroundStyle(.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(scrollsCheckout ? nil : 1)
+                    .minimumScaleFactor(scrollsCheckout ? 1 : 0.7)
                     .padding(.top, 4)
                 Text("per \(Self.period(package))")
                     .textStyle(.todayCaption.size(10.5))
@@ -294,21 +305,22 @@ struct PaywallView: View {
                     Text("\(perDay) a day")
                         .font(OrbitaraFont.sans(10.5, .semibold))
                         .foregroundStyle(isSelected ? Color.gold : Color.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(scrollsCheckout ? nil : 1)
+                        .minimumScaleFactor(scrollsCheckout ? 1 : 0.8)
                         .padding(.top, 4)
                 }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: scrollsCheckout ? nil : .infinity)
             .background(isSelected ? Color.gold.opacity(0.1) : .clear, in: shape)
             .overlay(shape.strokeBorder(isSelected ? Color.gold : Color.hairline, lineWidth: isSelected ? 1.5 : 1))
-            .scaleEffect(isSelected ? 1 : 0.97)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isSelected)
+            .scaleEffect(isSelected || reduceMotion ? 1 : 0.97)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: isSelected)
         }
         .buttonStyle(.plain)
         .disabled(working)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -319,14 +331,16 @@ struct PaywallView: View {
                 .textStyle(.todayCaption.size(11))
                 .foregroundStyle(.inkMuted)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 14) {
-                Link("Terms", destination: URL(string: "https://myorbitara.app/terms.html")!)
-                Link("Privacy", destination: URL(string: "https://myorbitara.app/privacy.html")!)
-                Button("Restore") { restore() }.disabled(working)
+            let layout = scrollsCheckout
+                ? AnyLayout(VStackLayout(spacing: 2))
+                : AnyLayout(HStackLayout(spacing: 14))
+            layout {
+                Link("Terms", destination: URL(string: "https://myorbitara.app/terms.html")!).frame(minWidth: 44, minHeight: 44)
+                Link("Privacy", destination: URL(string: "https://myorbitara.app/privacy.html")!).frame(minWidth: 44, minHeight: 44)
+                Button("Restore") { restore() }.disabled(working).frame(minWidth: 44, minHeight: 44)
             }
             .textStyle(.todayCaption.size(11))
             .foregroundStyle(.inkSecondary)
-            .frame(minHeight: 30)
         }
     }
 
@@ -334,8 +348,7 @@ struct PaywallView: View {
         if succeeded { return "Orbitara Pro is active on your account." }
         guard let package = selectedPackage else { return "Prices load from your App Store account." }
         let price = "\(package.storeProduct.localizedPriceString)/\(Self.period(package))"
-        let start = Self.trial(package).map { "\($0), then \(price)." } ?? "\(price)."
-        return "\(start) Renews automatically. Cancel anytime in Settings."
+        return "\(price). Renews automatically. Cancel anytime in Settings."
     }
 
     private static func period(_ package: Package) -> String {
@@ -368,32 +381,21 @@ struct PaywallView: View {
         return percent > 0 ? percent : nil
     }
 
-    /// A free trial only when the store actually offers one on this product.
-    private static func trial(_ package: Package) -> String? {
-        guard let intro = package.storeProduct.introductoryDiscount, intro.paymentMode == .freeTrial else { return nil }
-        let period = intro.subscriptionPeriod
-        let unit = switch period.unit {
-        case .day: "day"
-        case .week: "week"
-        case .month: "month"
-        case .year: "year"
-        @unknown default: "day"
-        }
-        return "\(period.value)-\(unit) free trial"
-    }
-
     private var selectedPackage: Package? { store.packages.first { $0.identifier == selected } }
 
     private func buy() {
         guard let package = selectedPackage, !working else { return }
         working = true
         message = nil
+        let owner = AuthService.shared.accountKey
         Task {
             let outcome = await store.purchase(package)
             working = false
+            guard owner == AuthService.shared.accountKey, AuthService.shared.isSignedIn else { return }
             switch outcome {
             case .success:
                 succeeded = true
+                showsWelcome = true
                 message = "Orbitara Pro is active on your account."
             case .cancelled:
                 break
@@ -407,12 +409,15 @@ struct PaywallView: View {
         guard !working else { return }
         working = true
         message = nil
+        let owner = AuthService.shared.accountKey
         Task {
             let outcome = await store.restore()
             working = false
+            guard owner == AuthService.shared.accountKey, AuthService.shared.isSignedIn else { return }
             switch outcome {
             case .success:
                 succeeded = true
+                showsWelcome = true
                 message = "Orbitara Pro is active on your account."
             case .cancelled:
                 break

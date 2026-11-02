@@ -29,7 +29,7 @@ import ImageIO
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             return Data(bytes: context.data!, count: image.width * image.height * 4)
         }
-        for index in 0..<9 {
+        for index in 0..<10 {
             let spec = try JSONDecoder().decode(ShareCardSpec.self, from: Data(contentsOf: fixtures.appendingPathComponent("card-\(index).json")))
             for night in [true, false] {
                 let assets = ShareCardRenderer.Assets.load(root: root, names: [spec.plate, spec.secondaryPlate], night: night, fonts: fonts, logo: logo)
@@ -56,6 +56,14 @@ import ImageIO
                         } } }
                     } else { story = image }
                     if spec.kind == .journal { precondition(result.text.contains { $0.words == spec.headline }, "Every selected journal character must survive rendering") }
+                    if spec.kind == .day {
+                        for pick in spec.picks ?? [] {
+                            precondition(result.text.contains { $0.words == pick.label.uppercased() })
+                            precondition(result.text.contains { $0.words == pick.value }, "Typical daily picks must survive rendering in full")
+                        }
+                        precondition(!result.text.contains { $0.words == "LEAN INTO" || $0.words == "LET GO OF" })
+                        if let focus = spec.dayFocus, !focus.isEmpty { precondition(result.text.contains { $0.words == focus }) }
+                    }
                     let forbidden = ["Priya Shah", "Rohan Mehta", "26 October 2026"]
                     precondition(!result.text.contains { item in forbidden.contains(where: item.words.contains) })
                     let name = "\(index)-\(night ? "night" : "day")-\(post ? "post" : "story").png"
@@ -91,6 +99,6 @@ import ImageIO
         let retry = Task { await model.refresh() }; await waitForDraw()
         h.continuations.removeFirst().resume(returning: bytes); await retry.value
         precondition(model.image == bytes && model.message == nil && !model.working)
-        print("Share card checks passed: 36 real day/night/story/post renders, approved assets, safe nonoverlapping text, exact post crop, journal character preservation, long names and privacy, plus option/account/cancellation/duplicate/retry races. No emulator, real share, Photos or production file operation was used. Proofs: \(output.path)")
+        print("Share card checks passed: 40 real day/night/story/post renders, current daily picks/focus, approved assets, safe nonoverlapping text, exact post crop, journal character preservation, long names and privacy, plus option/account/cancellation/duplicate/retry races. No emulator, real share, Photos or production file operation was used. Proofs: \(output.path)")
     }
 }

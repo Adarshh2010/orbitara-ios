@@ -5,11 +5,16 @@ import SwiftUI
 /// above the words.
 struct JournalView: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var store = JournalStore.shared
-    @State private var composing: JournalEntry?
-    @State private var chosenPrompt: String?
-    @State private var toDelete: JournalEntry?
-    @State private var deleteFailed = false
+    @State private var composing: JournalComposition?
+    @State private var toDelete: JournalDeleteRequest?
+    @State private var draftToDiscard: JournalDraftRequest?
+    @State private var journalError: String?
+    @State private var readingID: String?
+    @State private var justSavedID: String?
+    @State private var pendingReader: JournalDraftRequest?
     @AppStorage("orbitara.journal.theme") private var themeKey = JournalTheme.yourDay.rawValue
     @State private var promptOffset = 0
 
@@ -24,6 +29,26 @@ struct JournalView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else {
+                    if JournalCloudBridge.shared.phase(owner: AuthService.shared.accountKey) == .paused {
+                        Text("Journal cloud sync is paused while account deletion is unfinished. You can finish deleting your account from Profile.")
+                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                            .listRowBackground(Color.clear)
+                    }
+                    if store.hasNewDraft {
+                        draftCard
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 16, trailing: 24))
+                    }
+                    ForEach(store.orphanedDraftIDs, id: \.self) { id in
+                        Button {
+                            open(originalID: id, prompt: "")
+                        } label: {
+                            Label("Recover an unfinished edit", systemImage: "square.and.pencil")
+                                .textStyle(.todayBody).frame(minHeight: 44)
+                        }
+                        .listRowBackground(Color.clear)
+                    }
                     daily
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -48,17 +73,20 @@ struct JournalView: View {
 
                     ForEach(store.entries) { entry in
                         JournalEntryRow(entry: entry,
-                                        onEdit: { composing = entry },
-                                        onDelete: { toDelete = entry },
+                                        hasDraft: store.hasDraft(for: entry.id),
+                                        onRead: { justSavedID = nil; readingID = entry.id },
+                                        onEdit: { edit(entry) },
+                                        onDelete: { requestDelete(entry) },
+                                        onDiscardDraft: { requestDiscard(entry.id) },
                                         onTalk: { talk(about: entry) })
                             .listRowBackground(Color.clear)
                             .listRowSeparatorTint(Color.hairline)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Delete", systemImage: "trash", role: .destructive) { toDelete = entry }
+                                Button("Delete", systemImage: "trash", role: .destructive) { requestDelete(entry) }
                             }
                             .swipeActions(edge: .leading) {
                                 if !entry.isSavedReading {
-                                    Button("Edit", systemImage: "pencil") { composing = entry }
+                                    Button("Edit", systemImage: "pencil") { edit(entry) }
                                         .tint(.gold)
                                 }
                             }
@@ -75,7 +103,7 @@ struct JournalView: View {
                 }
                 .ignoresSafeArea()
             }
-            .refreshable { store.reload() }
+            .refreshable { store.reload(); await JournalCloudBridge.shared.refresh() }
             .navigationTitle("Journal")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -86,22 +114,55 @@ struct JournalView: View {
                     }
                     .accessibilityLabel("New entry")
                 }
+                if AuthService.shared.isSignedIn {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { Task { await JournalCloudBridge.shared.refresh() } } label: {
+                            Image(systemName: cloudSymbol).frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(cloudLabel)
+                        .accessibilityHint("Checks for your saved pages on other devices and uploads pending changes")
+                    }
+                }
             }
             .tint(.gold)
             .sensoryFeedback(.selection, trigger: composing?.id)
-            .fullScreenCover(item: $composing) { entry in
-                JournalComposer(entry: entry, isNew: !store.entries.contains { $0.id == entry.id })
+            .fullScreenCover(item: $composing, onDismiss: showSavedPage) { session in
+                JournalComposer(session: session) { id in
+                    pendingReader = JournalDraftRequest(originalID: id, owner: session.owner)
+                }
+            }
+            .navigationDestination(item: $readingID) { id in
+                JournalReader(initialID: id, justSavedID: justSavedID, onEdit: edit,
+                    onDelete: requestDelete, onDiscardDraft: { requestDiscard($0.id) }, onTalk: { entry in
+                        readingID = nil; talk(about: entry)
+                    })
+                    .id(id)
             }
             .confirmationDialog("Delete this entry?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
-                                titleVisibility: .visible, presenting: toDelete) { entry in
+                                titleVisibility: .visible, presenting: toDelete) { request in
                 Button("Delete", role: .destructive) {
-                    do { try store.delete(entry.id) } catch { deleteFailed = true }
+                    do { try store.delete(request.entry.id, expectedAccount: request.owner) }
+                    catch { journalError = "Couldn't delete the entry. Your saved words are still there. Please try again." }
                 }
             } message: { _ in
                 Text("This cannot be undone.")
             }
-            .alert("Couldn't delete the entry. Please try again.", isPresented: $deleteFailed) {
-                Button("OK", role: .cancel) {}
+            .confirmationDialog("Discard this draft?", isPresented: Binding(get: { draftToDiscard != nil }, set: { if !$0 { draftToDiscard = nil } }),
+                                titleVisibility: .visible, presenting: draftToDiscard) { request in
+                Button("Discard draft", role: .destructive) {
+                    do { try store.discardDraft(originalID: request.originalID, expectedAccount: request.owner) }
+                    catch { journalError = "Couldn't discard the draft. Please try again." }
+                }
+            } message: { request in
+                Text(request.originalID == nil ? "This unfinished draft will be removed from this iPhone." : "Your saved entry will stay unchanged.")
+            }
+            .alert("Journal", isPresented: Binding(get: { journalError != nil }, set: { if !$0 { journalError = nil } })) {
+                Button("OK", role: .cancel) { journalError = nil }
+            } message: { Text(journalError ?? "Please try again.") }
+            .task(id: AuthService.shared.accountKey) { store.reload() }
+            .onChange(of: AuthService.shared.accountKey) {
+                composing = nil; readingID = nil; pendingReader = nil; justSavedID = nil
+                toDelete = nil; draftToDiscard = nil; journalError = nil
             }
             .appliesNavigationInset()
         }
@@ -126,6 +187,7 @@ struct JournalView: View {
                                 Text(choice.label)
                                     .textStyle(.todayCaption.size(13))
                                     .foregroundStyle(choice == theme ? Color.ink : Color.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Rectangle().fill(choice == theme ? Color.gold : .clear).frame(width: 24, height: 1)
                             }
                             .frame(minHeight: 44)
@@ -156,13 +218,17 @@ struct JournalView: View {
                 Text("Write an entry")
                     .textStyle(.todayBody.size(15).weight(.semibold))
                     .foregroundStyle(.primaryInk)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(.primaryFill, in: Capsule())
             }
             .buttonStyle(.orbitaraPress)
             .padding(.top, 22)
             Button("Another question") {
-                withAnimation(.easeInOut(duration: 0.3)) { promptOffset += 1 }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { promptOffset += 1 }
             }
             .textStyle(.todayCaption.size(13))
             .foregroundStyle(.gold)
@@ -174,11 +240,15 @@ struct JournalView: View {
     private var pagesHeader: some View {
         VStack(spacing: 0) {
             Hairline()
-            HStack(alignment: .firstTextBaseline) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text("Your pages")
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 27, lineHeight: 33, tracking: 0))
                     .foregroundStyle(.ink)
-                Spacer()
+                    .accessibilityAddTraits(.isHeader)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 if !store.entries.isEmpty {
                     Text("\(store.entries.count) \(store.entries.count == 1 ? "entry" : "entries")")
                         .textStyle(.todayCaption.size(11))
@@ -186,6 +256,7 @@ struct JournalView: View {
                 }
             }
             .padding(.top, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -206,8 +277,62 @@ struct JournalView: View {
     }
 
     private func newEntry(prompt: String?) {
-        let question = prompt ?? JournalPrompts.forDate(.now)
-        composing = JournalEntry(content: "", mood: .reflective, astrologicalContext: question)
+        open(originalID: nil, prompt: prompt ?? JournalPrompts.forDate(.now))
+    }
+    private var cloudSymbol: String {
+        switch JournalCloudBridge.shared.phase(owner: AuthService.shared.accountKey) {
+        case .syncing: "arrow.triangle.2.circlepath.icloud"
+        case .waiting: "icloud.slash"
+        case .paused: "icloud.slash"
+        case .current: store.pendingSyncCount == 0 ? "checkmark.icloud" : "icloud.and.arrow.up"
+        case .idle: "icloud"
+        }
+    }
+    private var cloudLabel: String {
+        switch JournalCloudBridge.shared.phase(owner: AuthService.shared.accountKey) {
+        case .syncing: "Journal cloud sync in progress"
+        case .waiting: "Journal saved on this iPhone. Retry cloud sync"
+        case .paused: "Journal cloud sync paused while account deletion is unfinished"
+        case .current: store.pendingSyncCount == 0 ? "Journal cloud sync is up to date. Check again" : "Journal changes waiting to sync"
+        case .idle: "Sync journal with your account"
+        }
+    }
+    private func edit(_ entry: JournalEntry) { open(originalID: entry.id, prompt: entry.astrologicalContext) }
+    private func open(originalID: String?, prompt: String) {
+        let owner = AuthService.shared.accountKey
+        do { composing = JournalComposition(draft: try store.openDraft(originalID: originalID, prompt: prompt, expectedAccount: owner), owner: owner) }
+        catch JournalStore.Failure.entryChanged {
+            journalError = "This entry changed. Discard its old draft to begin again from the saved page."
+        } catch { journalError = "Couldn't open your draft. Your saved pages haven't been removed. Please try again after unlocking your iPhone." }
+    }
+    private func requestDelete(_ entry: JournalEntry) {
+        toDelete = JournalDeleteRequest(entry: entry, owner: AuthService.shared.accountKey)
+    }
+    private func requestDiscard(_ originalID: String?) {
+        draftToDiscard = JournalDraftRequest(originalID: originalID, owner: AuthService.shared.accountKey)
+    }
+    private func showSavedPage() {
+        defer { pendingReader = nil }
+        guard let request = pendingReader, request.owner == AuthService.shared.accountKey,
+              let id = request.originalID, store.entries.contains(where: { $0.id == id }) else { return }
+        justSavedID = id; readingID = id
+    }
+    private var draftCard: some View {
+        TodayCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { newEntry(prompt: nil) } label: {
+                    Label("Continue your draft", systemImage: "square.and.pencil")
+                        .textStyle(.todayBody.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Text("Your unfinished words are saved on this iPhone.")
+                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Button("Discard draft", role: .destructive) { requestDiscard(nil) }
+                    .frame(minHeight: 44)
+            }
+        }
     }
 
     /// "Talk it through": the entry goes to Ask as a question (Android: onAskAboutEntry).
@@ -223,50 +348,80 @@ struct JournalView: View {
 /// talk it through. No card around it.
 private struct JournalEntryRow: View {
     let entry: JournalEntry
+    let hasDraft: Bool
+    let onRead: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
+    let onDiscardDraft: () -> Void
     let onTalk: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var dateLabel: String {
+        entry.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().hour().minute())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Text(entry.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().hour().minute()))
-                    .textStyle(.todayCaption)
-                    .foregroundStyle(.inkMuted)
-                if !entry.isSavedReading {
-                    Text("  ·  ").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                    Eyebrow(entry.mood.label, color: Color.gold.opacity(0.85))
+            HStack(alignment: .top, spacing: 12) {
+                let metadata = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 0))
+                metadata {
+                    Text(dateLabel)
+                        .textStyle(.todayCaption)
+                        .foregroundStyle(.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !entry.isSavedReading {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("  ·  ").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                                .accessibilityHidden(true)
+                        }
+                        Eyebrow(entry.mood.label, color: Color.gold.opacity(0.85))
+                    }
                 }
+                .accessibilityElement(children: .combine)
                 Spacer()
                 Menu {
+                    Button("Read entry", systemImage: "book", action: onRead)
                     if !entry.isSavedReading {
-                        Button("Edit", systemImage: "pencil", action: onEdit)
+                        Button(hasDraft ? "Resume editing" : "Edit", systemImage: "pencil", action: onEdit)
+                        if hasDraft { Button("Discard draft", role: .destructive, action: onDiscardDraft) }
                     }
                     Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15))
                         .foregroundStyle(.inkMuted)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Entry options")
+                .accessibilityLabel("Entry options for \(dateLabel)")
             }
             .padding(.top, 8)
-            if !entry.astrologicalContext.isEmpty {
-                Text(entry.astrologicalContext)
-                    .textStyle(.ritual.size(18, lineHeight: 25))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.bottom, 10)
+            Button(action: onRead) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !entry.astrologicalContext.isEmpty {
+                        Text(entry.astrologicalContext)
+                            .textStyle(.ritual.size(18, lineHeight: 25)).foregroundStyle(.inkSecondary).lineLimit(2)
+                    }
+                    Text(entry.content).textStyle(.todayBody).foregroundStyle(.ink).lineLimit(4)
+                    Label("Read entry", systemImage: "book").textStyle(.todayCaption).foregroundStyle(.gold)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Text(entry.content)
-                .textStyle(.todayBody)
-                .foregroundStyle(.ink)
-                .textSelection(.enabled)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Read entry from \(dateLabel)")
+            .accessibilityValue(String(entry.content.prefix(240)))
+            .accessibilityHint("Opens the full entry")
             Button(action: onTalk) {
                 Text("Talk it through")
                     .textStyle(.todayCaption.weight(.medium))
                     .foregroundStyle(.gold)
                     .padding(.vertical, 6)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.top, 8)
@@ -275,6 +430,7 @@ private struct JournalEntryRow: View {
                 .textStyle(.todayCaption).foregroundStyle(.gold)
         }
         .contextMenu {
+            Button("Read entry", systemImage: "book", action: onRead)
             if !entry.isSavedReading {
                 Button("Edit", systemImage: "pencil", action: onEdit)
             }
@@ -283,114 +439,208 @@ private struct JournalEntryRow: View {
     }
 }
 
-/// A full page to write on: Cancel and Save at the top, the question above the words (tap it for
-/// another), the mood as words, and the rest of the page for writing.
+private struct JournalComposition: Identifiable {
+    let draft: JournalStore.Draft
+    let owner: String
+    var id: String { draft.entry.id }
+}
+private struct JournalDeleteRequest: Identifiable {
+    let entry: JournalEntry
+    let owner: String
+    var id: String { entry.id }
+}
+private struct JournalDraftRequest: Identifiable {
+    let originalID: String?
+    let owner: String
+    var id: String { originalID ?? "new" }
+}
+
+/// A native writing page: Done keeps a private draft, Save publishes the entry, and explicit
+/// Discard removes the draft. The prompt, moods and growing editor share one scrolling area.
 private struct JournalComposer: View {
-    let isNew: Bool
+    private let original: JournalEntry?
+    private let owner: String
+    let onSaved: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var entry: JournalEntry
     @State private var promptOffset = 0
     @State private var saving = false
     @State private var saveError: String?
     @State private var saved = false
+    @State private var finished = false
+    @State private var draftSaved = false
+    @State private var confirmsDiscard = false
     @FocusState private var writing: Bool
+    @AccessibilityFocusState private var saveErrorFocused: Bool
 
-    init(entry: JournalEntry, isNew: Bool) {
-        _entry = State(initialValue: entry)
-        self.isNew = isNew
+    init(session: JournalComposition, onSaved: @escaping (String) -> Void) {
+        _entry = State(initialValue: session.draft.entry)
+        original = session.draft.original; owner = session.owner; self.onSaved = onSaved
     }
-
-    private var canSave: Bool { !saving && !entry.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isNew: Bool { original == nil }
+    private var blank: Bool { entry.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var conflicted: Bool {
+        guard let original else { return false }
+        return JournalStore.shared.entries.first { $0.id == original.id } != original
+    }
+    private var canSave: Bool { owner == AuthService.shared.accountKey && !saving && !finished && !blank && !conflicted }
+    private var draft: JournalStore.Draft { JournalStore.Draft(entry: entry, original: original) }
+    private var wordCount: Int { entry.content.split(whereSeparator: \.isWhitespace).count }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Cancel") { dismiss() }
-                    .textStyle(.todayBody.size(16))
-                    .foregroundStyle(.inkSecondary)
-                    .disabled(saving)
-                Spacer()
-                Eyebrow(isNew ? Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.wide)) : "Your entry", color: .inkMuted)
-                Spacer()
-                Button(saving ? "Saving" : "Save", action: save)
-                    .textStyle(.todayBody.size(16).weight(.semibold))
-                    .foregroundStyle(canSave ? Color.gold : Color.inkMuted.opacity(0.5))
-                    .disabled(!canSave)
-            }
-            .padding(.horizontal, 22)
-            .frame(height: 56)
-            Hairline()
-            if let saveError {
-                Text(saveError)
-                    .textStyle(.todayCaption)
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 10)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    guard isNew else { return }
-                    promptOffset += 1
-                    entry.astrologicalContext = JournalPrompts.forDate(.now, offset: promptOffset)
-                } label: {
-                    Text(entry.astrologicalContext.isEmpty ? "Your entry" : entry.astrologicalContext)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Eyebrow(isNew ? entry.date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide)) : "Your entry", color: .inkMuted)
+                    if let saveError {
+                        Text(saveError).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                            .padding(.top, 14).accessibilityFocused($saveErrorFocused)
+                    }
+                    if conflicted {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("The saved page changed while you were writing. Keep both by saving your draft as a new page.")
+                                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                            Button("Save as a new page", action: saveCopy)
+                                .frame(minHeight: 44).disabled(saving || blank)
+                        }
+                        .padding(.top, 14)
+                    }
+                    Text(entry.astrologicalContext.isEmpty ? "What's on your mind?" : entry.astrologicalContext)
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 30, lineHeight: 36, tracking: 0))
-                        .foregroundStyle(.ink)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader).padding(.top, 22)
+                    if isNew && blank {
+                        let layout = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 20))
+                        layout {
+                            Button {
+                                promptOffset += 1
+                                entry.astrologicalContext = JournalPrompts.forDate(.now, offset: promptOffset)
+                            } label: {
+                                Text("Another prompt").frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            Button { entry.astrologicalContext = "" } label: {
+                                Text("Write freely").frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                        }
+                        .buttonStyle(.plain).textStyle(.todayCaption).foregroundStyle(.gold)
+                        .padding(.top, 10).disabled(saving)
+                    }
+                    Eyebrow("Today's mood", color: .inkMuted).padding(.top, 20)
+                    MoodWords(selected: $entry.mood).padding(.top, 10).disabled(saving)
+                    Hairline().padding(.top, 18)
+                    TextField("", text: $entry.content, prompt: Text("Start writing").foregroundStyle(.inkMuted), axis: .vertical)
+                        .textStyle(.todayReading.size(19, lineHeight: 31)).foregroundStyle(.ink).tint(.gold)
+                        .focused($writing).disabled(saving).accessibilityLabel("Journal entry")
+                        .padding(.top, 18).frame(minHeight: 200, alignment: .top)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(blank ? "Just for you" : draftSaved ? "Private draft saved" : "Saving your words",
+                              systemImage: draftSaved && !blank ? "checkmark" : "lock")
+                        Text("\(wordCount) \(wordCount == 1 ? "word" : "words")")
+                    }
+                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 20)
+                    if !blank || JournalStore.shared.hasDraft(for: original?.id) {
+                        Button("Discard draft", role: .destructive) { confirmsDiscard = true }
+                            .frame(minHeight: 44).padding(.top, 12).disabled(saving)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(isNew ? "Shows another question" : "")
-                .sensoryFeedback(.selection, trigger: promptOffset)
-                .padding(.top, 22)
-
-                Eyebrow("Today's mood", color: .inkMuted)
-                    .padding(.top, 20)
-                MoodWords(selected: $entry.mood)
-                    .padding(.top, 10)
-                    .disabled(saving)
-                Hairline()
-                    .padding(.top, 18)
-                TextField("", text: $entry.content, prompt: Text("Start writing").foregroundStyle(.inkMuted), axis: .vertical)
-                    .textStyle(.todayReading.size(19, lineHeight: 31))
-                    .foregroundStyle(.ink)
-                    .tint(.gold)
-                    .focused($writing)
-                    .disabled(saving)
-                    .padding(.top, 18)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                .padding(24).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 24)
+            .scrollDismissesKeyboard(.interactively).background(Color.canvas.ignoresSafeArea())
+            .navigationTitle(isNew ? "New entry" : "Edit entry").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: keepAndClose).disabled(saving)
+                        .accessibilityLabel("Keep draft and close")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving" : "Save", action: save).fontWeight(.semibold).disabled(!canSave)
+                }
+            }
+            .tint(.gold)
         }
-        .background(Color.canvas.ignoresSafeArea())
         .onAppear { writing = true }
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(!finished)
         .sensoryFeedback(.success, trigger: saved)
+        .onChange(of: saveError) { _, value in saveErrorFocused = value != nil }
+        .onChange(of: AuthService.shared.accountKey) { finished = true; dismiss() }
+        .task(id: entry) {
+            draftSaved = false
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            guard !Task.isCancelled, !finished, !saving, owner == AuthService.shared.accountKey else { return }
+            _ = persistDraft()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active && !finished { _ = persistDraft() }
+        }
+        .onDisappear {
+            if !finished && owner == AuthService.shared.accountKey { _ = persistDraft() }
+        }
+        .confirmationDialog("Discard this draft?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+            Button("Discard draft", role: .destructive) {
+                do {
+                    try JournalStore.shared.discardDraft(originalID: original?.id, expectedAccount: owner)
+                    finished = true; dismiss()
+                } catch { saveError = "Couldn't discard the draft. Your words are still here. Please try again." }
+            }
+            Button("Keep writing", role: .cancel) {}
+        } message: {
+            Text(isNew ? "This unfinished draft will be removed from this iPhone." : "Your saved entry will stay unchanged.")
+        }
     }
-
+    private func persistDraft() -> Bool {
+        guard owner == AuthService.shared.accountKey else { return false }
+        do {
+            try JournalStore.shared.saveDraft(draft, expectedAccount: owner)
+            draftSaved = true; saveError = nil
+            return true
+        } catch {
+            saveError = "Your draft couldn't be saved yet. Keep this page open and try again."
+            return false
+        }
+    }
+    private func keepAndClose() {
+        guard !saving, !finished else { return }
+        saving = true
+        defer { saving = false }
+        guard persistDraft() else { return }
+        finished = true; dismiss()
+    }
     private func save() {
         guard canSave else { return }
-        saving = true
-        saveError = nil
-        var final = entry
-        final.content = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let created = !JournalStore.shared.entries.contains { $0.id == final.id }
+        saving = true; saveError = nil
+        defer { saving = false }
         do {
-            try JournalStore.shared.save(final)
-            Telemetry.shared.record(.journalSaved(created: created))
-            saved = true
-            dismiss()
+            try JournalStore.shared.saveWritten(draft, expectedAccount: owner)
+            finished = true; saved = true
+            Telemetry.shared.record(.journalSaved(created: isNew), owner: owner)
+            onSaved(entry.id); dismiss()
+        } catch JournalStore.Failure.entryChanged {
+            saveError = "This saved entry changed. Your draft hasn't replaced it. Close this page and review the saved entry."
         } catch {
             saveError = "Couldn't save. Your words are still here. Try again."
-            Telemetry.shared.report(.journal, .unavailable)
+            Telemetry.shared.report(.journal, .unavailable, owner: owner)
         }
-        saving = false
+    }
+    private func saveCopy() {
+        guard !saving, !finished, !blank, owner == AuthService.shared.accountKey else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            let copy = try JournalStore.shared.saveCopy(draft, expectedAccount: owner)
+            finished = true; saved = true
+            Telemetry.shared.record(.journalSaved(created: true), owner: owner)
+            onSaved(copy.id); dismiss()
+        } catch { saveError = "Couldn't save a new page. Your words are still here. Please try again." }
     }
 }
 
 /// Five moods as words, not coloured chips: the chosen one in ink over a short gold rule.
 private struct MoodWords: View {
     @Binding var selected: JournalMood
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -398,7 +648,7 @@ private struct MoodWords: View {
                 ForEach(JournalMood.allCases, id: \.self) { mood in
                     let isSelected = mood == selected
                     Button {
-                        withAnimation(.easeOut(duration: 0.22)) { selected = mood }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = mood }
                     } label: {
                         VStack(spacing: 4) {
                             Text(mood.label)
@@ -409,6 +659,8 @@ private struct MoodWords: View {
                                 .frame(width: isSelected ? 24 : 0, height: 1)
                         }
                         .padding(.vertical, 6)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])

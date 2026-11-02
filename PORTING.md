@@ -1,23 +1,29 @@
 # Porting the Android app to iPhone
 
-The iPhone app is the Android app, screen for screen: same flow, same words, same Orbitara look
-(fonts, colour tokens, engravings, the design rules). It behaves like a native iPhone app, though:
-NavigationStack with swipe-back, native sheets, Apple's date and time wheels, a native tab bar,
-native alerts and haptics. Android-only chrome is not copied. Where the iPhone version
-deliberately differs, note it under "Differences from Android" so the later Android redesign can
-follow. This file is the checklist. Tick a box only when the screen builds, runs in the Simulator, and has been
-compared side by side with Android (the Android `design_renders/` images where they exist, else
-the Compose source).
+The iPhone app shares Android's features, authored content and business rules while feeling
+native to iOS. Keep Orbitara's fonts, colour tokens and engravings; use native navigation,
+swipe-back, sheets, controls, alerts, haptics, Dynamic Type and VoiceOver. A platform-appropriate
+layout or interaction may differ from Android when it makes the iPhone experience better.
+Android's current active Compose code and the shared Kotlin core are references for behavior
+and content, not a requirement to reproduce Android chrome or every layout.
 
-Source of truth for every screen is the Compose code in `../Astrology 2/app/src/main/java/com/orbitara/astrology/`.
+This file is the acceptance checklist. Existing checked boxes record earlier acceptance; do not
+tick additional boxes from compilation alone. Emulator interaction is cancelled by the owner.
+Code work uses generic iOS builds and relevant host checks; the owner will verify visual,
+interaction, accessibility, store and device behavior manually. No recurring checks are scheduled.
 
 ## How each screen is ported
 
-1. Read the Compose screen and every component it uses.
-2. Rebuild it in SwiftUI under `Orbitara/<Area>/`, using `Theme/` tokens and primitives only.
-3. Same copy, word for word. Same order of sections. Same light and dark behaviour.
-4. Logic that is pure Kotlin goes into `shared/` in the Android repo (with a parity test), not into Swift.
-5. Build, run on the iPhone 18 Pro Simulator, screenshot light and dark, compare, commit.
+1. Read the active Compose screen and the shared rules/content it uses; distinguish active flows
+   from unused legacy components and preserve concurrent work in both repositories.
+2. Build the SwiftUI experience under `Orbitara/<Area>/`, using `Theme/` tokens and native iOS
+   conventions. Favor clear hierarchy, readable type and accessible controls.
+3. Keep authored copy and business rules aligned. Borrow the better idea from either platform,
+   adapting layout and interaction to iOS instead of mechanically copying Android.
+4. Pure domain logic belongs in the shared Kotlin core with parity coverage, not a second Swift
+   implementation. Native presentation and platform services stay in Swift.
+5. Run a generic iOS build and appropriate host checks. Document platform differences and the
+   owner's remaining manual checks. Do not boot, install, launch, control or reset an emulator.
 
 ## Foundation
 
@@ -54,8 +60,9 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
       date and day/night switch, sign plate backdrop, pull to refresh
 - [ ] Today: streak mark, Sun/Rising read-for switch, compact bar on scroll, share moment,
       tense-sky line, Your person, add-widget link, On record
-- [x] Horoscope card: headline, paragraphs, Lean into / Let go of, today at a glance, why, one
-      thing to do, mood, colour, number (info sheets, driver sheet, practice line, share: to do)
+- [x] Horoscope card: headline, paragraphs, practical picks, today at a glance, why, one
+      thing to do, mood, colour, number (newer pick rows/explanations/export code added;
+      manual acceptance remains, including driver sheets)
 - [x] Moon card (MoonPhase.kt) and Moon in the real world; rise and set for the birth place
 - [x] Daily question card ("Ask the astrologer"), from the shared question bank
 - [ ] Moon history sheet ("Last 7 nights"). The daily horoscope
@@ -76,9 +83,11 @@ Source of truth for every screen is the Compose code in `../Astrology 2/app/src/
 ## Journal (`ui/journal/`)
 
 - [x] Journal: starters, entries (date, mood, question, words, Talk it through), the writing page
-      with the day's question and mood words, edit and delete; stored in Android's JSON with iOS
-      file protection, backed up and restored with the cloud backup
-- [ ] Journal: saving readings from Ask into the journal ("ask:" entries display already)
+      with the day's question and mood words, edit and delete; protected account-bound local files;
+      finished entries export Android's JSON and restore from the cloud backup
+- [ ] Journal: saving readings from Ask into the journal ("ask:" entries display already);
+      resumable drafts and dedicated entry reader (code added; manual acceptance remains);
+      per-entry synchronization/outbox (code added; live cloud/device acceptance remains)
 
 ## Explore (`ui/explore/`)
 
@@ -208,7 +217,8 @@ One backend for both apps: nothing iPhone-only on the server.
 - Life rating uses a tick ruler with a haptic at each whole number in place of the magnetic
   ruler; same eleven rungs, word for word.
 
-The design here leads: the user will change Android to follow these.
+The current direction is native iOS quality with shared content and rules. Neither platform’s
+layout automatically overrides the other; deliberate platform differences are welcome.
 
 ## Apple features (App of the Day)
 
@@ -283,7 +293,7 @@ Added core Analytics/Crashlytics wiring, typed fields, account-specific bounded 
 
 ## Code continuation — 27 October 2026
 
-Added explicit Moon/event Live Activity controls, Lock Screen and Dynamic Island views, a Profile management page, local state/authorization observation and foreground refresh. Countdown data preserves the shared engine's UTC instants and rounded-minute Moon horizon precision; meteor peak nights retain date-only wording. Stale snapshots show their update time and refresh cue. Account/context/cancellation guards prevent old work or cleanup from affecting another session; activity links navigate without submitting Ask. [Live Activity verification](docs/qa/ios-live-activities-2026-10-27.md) records 95 shared tests, all 82 catalogue events, 112 native payload/lifecycle fixtures, link/chart/reporting regressions, host layout proofs and the app/widget build. Updated the old question tests to the current authored four free topics and six editions per topic, preserving seven-language Android parity and discovery deduplication. Device acceptance, remote activity delivery and the other platform/release work remain unfinished. Emulator work remains cancelled; no real activity or reports were started/uploaded.
+Added explicit Moon/event Live Activity controls, Lock Screen and Dynamic Island views, a Profile management page, local state/authorization observation and foreground refresh. Countdown data preserves the shared engine's UTC instants and rounded-minute Moon horizon precision; meteor peak nights retain date-only wording. Stale snapshots show their update time and refresh cue. Account/context/cancellation guards prevent old work or cleanup from affecting another session; activity links navigate without submitting Ask. [Live Activity verification](docs/qa/ios-live-activities-2026-10-27.md) records 96 shared tests, all 82 catalogue events, 112 native payload/lifecycle fixtures, link/chart/reporting regressions, host layout proofs and the app/widget build. Updated the old question tests to the current authored four free topics and six editions per topic, preserving seven-language Android parity and discovery deduplication. Device acceptance, remote activity delivery and the other platform/release work remain unfinished. Emulator work remains cancelled; no real activity or reports were started/uploaded.
 
 ## Code continuation — 28 October 2026
 
@@ -299,3 +309,140 @@ before it could listen (stale owner); onboarding questions now scroll instead of
 the Birth chart bar can be closed. Removed instruction and disclaimer copy across the app.
 Store art (10 App Store, 8 Play frames), the App Store preview and the YouTube film are in
 `~/Downloads/Orbitara Store Assets`; generators live in `StoreArt/`.
+
+## Native iOS continuation — 29 October 2026
+
+Updated Ask to the current shared language editions: five daily opening questions, correct
+Self/Work/Social display labels, a clear question-library link and native larger-text stacking.
+Added an upright serif token for names/headings while retaining readable italic accents.
+Today now has an explicit disclosure button instead of a tappable reading container; its
+columns adapt to larger text, score values are individually accessible, and loading/press
+animations honor Reduce Motion. [Native polish verification](docs/qa/ios-native-polish-2026-10-29.md)
+records build/host evidence and remaining manual checks. Native iOS behavior takes precedence
+over copying Android layouts. No recurring checks remain; emulator work remains cancelled.
+
+Extended that pass to Explore, Profile and Pro: larger text gets stacked sky/placement rows,
+list-like tool links, wider zodiac cards, wrapping profile names and a scrolling checkout area
+with readable prices and full legal/Restore targets. Regular-size branded layouts remain.
+Wellness/plan-selection motion responds to Reduce Motion while open. Verification and remaining
+manual checks are in the same native polish report; no new acceptance boxes are ticked.
+
+The owner has chosen Pro subscription plans without trials. Removed trial promises, trial-duration copy,
+introductory-offer eligibility lookups and the associated temporary feature/tests. The iOS
+paywall shows the regular live plan price, billing period and renewal terms. Any introductory
+trial already configured in App Store Connect must also be removed there by the owner; client
+copy cannot change the offer Apple's purchase sheet applies. No store configuration was changed.
+
+## Native iOS continuation — 30 October 2026
+
+Explore's missing birth-detail prompts now open Edit profile. The editor freezes its starting
+account/profile and merges permitted changes into current data, rejecting conflicts and
+preserving newer portraits/preferences. Profile/journal backup tasks retain their originating
+account; the SDK adapter checks that identity before upload and before the following mirror
+write. The compact dock gains an icon-only narrow-width fallback and native large-content
+previews. [Profile/navigation verification](docs/qa/ios-profile-editing-2026-10-30.md) records
+real-store host tests, SDK build evidence and remaining device/cloud acceptance. No emulator,
+schedule, trial feature or production operation is introduced.
+
+Added typed notification destinations (including all current backend template aliases),
+Journal routing for the night reminder, draft-only question handoffs, stale-navigation cleanup
+and account/permission-aware token registration. Added Apple alert payloads to the backend
+campaign/referral source while retaining Android's data-message pipeline; these backend changes
+are not deployed. [Push verification](docs/qa/ios-push-2026-10-30.md) records native/fake backend
+checks and SDK builds. The following continuation adds logout token revocation; remaining
+notification analytics, credentials/deployment and live device acceptance remain unfinished.
+
+Added logout/account-transfer push revocation, startup owner-stamp checks and a persistent
+cleanup barrier before the next account registers. Pending local reminder updates now retain
+account/plan ownership and cannot erase a newer plan. Conditional server-token cleanup preserves
+another device's replacement field and remains best effort when Auth/network access changes.
+[Revocation verification](docs/qa/ios-push-revocation-2026-10-30.md) records injected lifecycle and
+real-scheduler checks plus SDK builds. Backend delivery source remains undeployed; live APNs,
+cloud/OS timing and release acceptance are still open. No emulator or automation was used.
+
+Normal logout now waits for successful Firebase credential removal before clearing local data.
+Profile reports a failed logout with a native alert and keeps the existing session usable;
+changed-account requests cannot clear the new account. Permanent-deletion cleanup remains
+separate. [Logout verification](docs/qa/ios-sign-out-2026-10-30.md) records the injected failure
+checks, build status and remaining device acceptance. Ordinary logout may leave a stale server
+token for backend pruning because its credentials are removed before local push cleanup.
+
+Added optional notification reporting for native foreground receipts, default taps and explicit
+morning/night switch changes, aligned with Android's event names. Notification content is
+discarded; fixed categories and validated current Control Center campaign IDs pass through the
+existing protected per-account reporting queue. Duplicate callbacks are bounded in memory.
+[Reporting verification](docs/qa/ios-notification-reporting-2026-10-30.md) records host/privacy and
+backend-parser checks, build status and remaining device acceptance. OS background delivery is
+not inferred from scheduling. No emulator, analytics send, trial or automation was used.
+
+Improved Auth/Journal accessibility in code: growing action labels, larger touch targets,
+explicit field/heading semantics, error focus requests and Reduce Motion support. Journal uses
+a native navigation toolbar and scrolling editor, with changed-writing discard confirmation
+and an opening-account save guard. [Auth/Journal review](docs/qa/ios-auth-journal-accessibility-2026-10-30.md)
+records the source findings, build status and device checks still required. The current Android
+Journal's draft/resume and dedicated reader flows are tracked separately; these layout changes
+do not implement them. No emulator, trial or automation was introduced.
+
+## Journal continuation — 31 October 2026
+
+Added new/edit draft recovery, local autosave/Done, atomic finished-save plus draft removal,
+explicit discard and a native paged entry reader. Journals now use protected account-bound local
+envelopes with legacy-array migration; finished-entry cloud JSON remains compatible. Logout
+detaches rather than destroying that account's writing, and permanent deletion erases only the
+requested account. Stale/conflicting drafts cannot overwrite a newer page; explicit save-copy
+recovery keeps both. [Journal verification](docs/qa/ios-journal-drafts-reader-2026-10-31.md) records
+real-file failure/migration/account checks, SDK builds and remaining manual device acceptance.
+Current Android's newer per-entry cloud outbox remains separate work. No emulator, real journal,
+cloud operation, trial or automation was used.
+
+Added the versioned per-entry Journal outbox, immutable chunk/revision publication, paged
+integrity-checked recovery, nanosecond checkpoints, migration and account/session cancellation.
+Foreground/save/manual reconciliation uses the same Firestore protocol as Android; drafts stay
+local, and a remotely removed original leaves a recoverable unfinished edit. Journal now shows
+cloud status/retry, and deletion pauses reconciliation before cloud erasure. During the shared
+audit, brought over Android's newer topic-specific Home questions, Sky articles and one-day
+review eligibility. [Cloud/content verification](docs/qa/ios-journal-cloud-2026-10-31.md) records
+98 passing shared tests, native real-store/fake-transport and backend protocol checks, rebuilt
+framework/SDK builds and live acceptance still required. No emulator, production write, trial,
+domain operation or recurring automation was used; these are code changes awaiting device checks.
+
+Added native local Developer tools with verified/hash-configured Release access, bounded
+account-scoped presentation previews, paywall/studio shortcuts, sample PDF checks and explicit
+cache actions. Real balances, receipts and export licensing stay canonical; checkout is paused
+during preview. Pro purchase/restore success now opens a native welcome screen, guarded against
+account changes. Server grants and counts also hide immediately when their owner changes.
+[Developer tools verification](docs/qa/ios-admin-tools-2026-10-31.md) records passing policy,
+preview/account-isolation tests and the generic SDK build. Manual UI/store/Release acceptance
+is still required; no acceptance checkbox was ticked from compilation alone.
+
+Brought Today and its exported daily card up to Android's current focus, short-reading,
+placement-note and Wear/Carry/Try/Not today presentation. Weekday traditions and pick rules
+live in the shared core with parity checks against Android's actual functions. Native rows
+stack for accessibility text and use scrolling explanation sheets; practice actions and
+scores remain under More for today. [Today verification](docs/qa/ios-today-reading-2026-10-31.md)
+records shared/native fixture and renderer evidence plus the remaining manual UI acceptance.
+The remembered Sun/Moon/Rising selector remains separate work.
+
+## Remembered reading choice — 1 November 2026
+
+Added the saved Sun/Moon/Rising choice, native segmented/menu picker, missing-placement
+fallback and selected-sign widget/preload/morning-reminder integration. Shared/native
+preference and injected reminder checks pass. The native library also discovers new shared
+categories and uses the shared catalogue's multiword, alias and article-text search.
+[Reading-choice verification](docs/qa/ios-reading-choice-2026-11-01.md) records evidence and
+manual checks. The expanded articles/practices are integrated, 104 shared tests pass and the
+matching framework has rebuilt. Generic app/widget SDK builds pass for that verified bundled
+revision. Android's later article corrections/published-library changes arrived during further
+builds; the source guard rejected those outputs. Their integration remains active work, with
+the previous verified framework retained. No concurrent content work was removed and no
+acceptance checkbox was ticked.
+
+Added native library shelves, subject/category filters, bookmarks, explicit read/unread,
+last-opened navigation and all seven shared reading paths with completion counts. Explore now
+uses the shared daily discovery rules and account-local progress instead of its earlier fixed
+weekday/sign/house rotation. Added protected per-owner progress files and last-good published
+article caching through the existing public feed; foreground/manual refresh is bounded and
+does not create an Auth session. [Library verification](docs/qa/ios-library-2026-11-01.md) records
+native file/failure/race and intercepted-transport checks, 113 passing shared tests, the rebuilt
+framework and passing generic app/widget SDK build. Manual UI/live-feed/device acceptance
+remains. No emulator or recurring automation was introduced.

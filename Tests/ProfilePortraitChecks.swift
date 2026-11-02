@@ -17,7 +17,7 @@ import Foundation
 }
 @MainActor enum CloudBackup {
     static var syncs = 0
-    static func sync(_ profile: UserProfile) async { syncs += 1 }
+    static func sync(_ profile: UserProfile, expectedAccount: String) async { syncs += 1 }
 }
 
 @main enum ProfilePortraitChecks {

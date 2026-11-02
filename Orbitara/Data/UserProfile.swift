@@ -36,3 +36,18 @@ func initials(for name: String) -> String {
         .joined()
     return letters.isEmpty ? "?" : letters
 }
+
+extension UserProfile {
+    var mayAddBirthTime: Bool {
+        let value = birthTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || value.caseInsensitiveCompare("unknown") == .orderedSame
+    }
+
+    var mayAddBirthPlace: Bool {
+        guard !birthPlace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let latitude, latitude.isFinite, (-90...90).contains(latitude),
+              let longitude, longitude.isFinite, (-180...180).contains(longitude),
+              let timeZoneId, TimeZone(identifier: timeZoneId) != nil else { return true }
+        return false
+    }
+}

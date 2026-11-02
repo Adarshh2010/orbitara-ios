@@ -9,6 +9,7 @@ import UIKit
 /// How a sign-in attempt ended (Android: data/AuthResult).
 enum AuthOutcome: Equatable {
     case success
+    case authenticated(ProfileSessionLease)
     case cancelled
     case failure(String)
 }
@@ -36,18 +37,21 @@ final class AuthService {
 
     /// The Firebase user, anonymous until the reader signs up or logs in.
     private(set) var user: User?
+    private var identitySnapshot = ProfileIdentity.local
+    var profileIdentity: ProfileIdentity { identitySnapshot }
 
     /// True for a real account; an anonymous session does not count.
-    var isSignedIn: Bool { user.map { !$0.isAnonymous } ?? false }
+    var isSignedIn: Bool { user != nil && !identitySnapshot.isGuest }
 
     /// The account's email, when it has one (an Apple account may hide it behind a relay).
     var email: String? { user?.email }
+    var emailVerified: Bool { user?.isEmailVerified == true }
 
     /// True when the account signs in with Apple; deleting it then takes a fresh Apple sign-in.
     var usesApple: Bool { user?.providerData.contains { $0.providerID == "apple.com" } == true }
 
     /// The key per-account preferences are stored under ("local" when signed out, as on Android).
-    var accountKey: String { user?.uid ?? "local" }
+    var accountKey: String { identitySnapshot.key }
 
     @ObservationIgnored private var listener: AuthStateDidChangeListenerHandle?
     /// The raw nonce for the Sign in with Apple request in flight; Apple only sees its hash.
@@ -56,9 +60,29 @@ final class AuthService {
 
     private init() {
         user = Auth.auth().currentUser
+        identitySnapshot = ProfileIdentity(key: user?.uid ?? "local", isGuest: user?.isAnonymous ?? true)
         listener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            MainActor.assumeIsolated { self?.user = user }
+            MainActor.assumeIsolated { self?.acceptUser(user) }
         }
+    }
+
+    /// Both the Auth listener and sign-in completion can publish first. Apply transitions once.
+    private func acceptUser(_ value: User?) {
+        let previous = identitySnapshot
+        let next = ProfileIdentity(key: value?.uid ?? "local", isGuest: value?.isAnonymous ?? true)
+        if previous != next {
+            ProfileStore.shared.identityChanged(from: previous, to: next)
+            AdminPreviewStore.shared.reset()
+            JournalCloudBridge.shared.cancel()
+            AppRouter.shared.cancelAutomaticSend()
+        }
+        if previous.key != next.key {
+            WidgetBridge.clear()
+            SkyLiveBridge.shared.clear(owner: previous.key)
+            if previous.key != "local" { PushService.revokeRegistration(owner: previous.key) }
+        }
+        identitySnapshot = next
+        user = value
     }
 
     // MARK: Email
@@ -67,16 +91,17 @@ final class AuthService {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !email.isEmpty, !password.isEmpty else { return .failure("Please enter both your email and password.") }
         guard Self.looksLikeEmail(email) else { return .failure(Self.badEmail) }
-        // No "is this email registered" pre-check: with Firebase's email-enumeration protection
-        // it always answers no. Firebase's own reply is the truth.
+        let profiles = ProfileStore.shared, auth = Auth.auth()
+        guard let attempt = profiles.beginAuthentication(.login) else { return .failure("Another sign-in is still finishing. Please try again in a moment.") }
+        defer { acceptUser(auth.currentUser); profiles.finishAuthentication(attempt, succeeded: false) }
         do {
-            try await Auth.auth().signIn(withEmail: email, password: password)
+            let result = try await auth.signIn(withEmail: email, password: password)
+            guard auth.currentUser?.uid == result.user.uid else { return .failure("Your account changed. Please try signing in again.") }
             onAuthenticated()
+            guard profiles.finishAuthentication(attempt, succeeded: true) else { return .failure("Your account changed. Please try signing in again.") }
             Telemetry.shared.record(.authentication(.email, signup: false))
-            return .success
-        } catch {
-            return .failure(Self.describeEmailError(error, isSignup: false))
-        }
+            return .authenticated(profiles.lease)
+        } catch { return .failure(Self.describeEmailError(error, isSignup: false)) }
     }
 
     func signUp(email: String, password: String) async -> AuthOutcome {
@@ -84,19 +109,21 @@ final class AuthService {
         guard !email.isEmpty, !password.isEmpty else { return .failure("Please enter both your email and password.") }
         guard Self.looksLikeEmail(email) else { return .failure(Self.badEmail) }
         guard password.count >= 6 else { return .failure("Please choose a stronger password with at least 6 characters.") }
+        let profiles = ProfileStore.shared, auth = Auth.auth()
+        guard let attempt = profiles.beginAuthentication(.signup) else { return .failure("Another sign-in is still finishing. Please try again in a moment.") }
+        defer { acceptUser(auth.currentUser); profiles.finishAuthentication(attempt, succeeded: false) }
         do {
-            if let anonymous = Auth.auth().currentUser, anonymous.isAnonymous {
-                // Upgrading the anonymous session keeps the questions already used.
-                try await anonymous.link(with: EmailAuthProvider.credential(withEmail: email, password: password))
-            } else {
-                try await Auth.auth().createUser(withEmail: email, password: password)
-            }
+            let result: AuthDataResult
+            if let anonymous = auth.currentUser, anonymous.isAnonymous {
+                result = try await anonymous.link(with: EmailAuthProvider.credential(withEmail: email, password: password))
+            } else { result = try await auth.createUser(withEmail: email, password: password) }
+            guard auth.currentUser?.uid == result.user.uid else { return .failure("Your account changed. Please try signing up again.") }
             onAuthenticated()
+            guard profiles.finishAuthentication(attempt, succeeded: true, createdAccount: true) else { return .failure("Your account changed. Please try signing up again.") }
+            OnboardingDraft.claimForSignup(owner: result.user.uid, source: attempt.initialIdentity)
             Telemetry.shared.record(.authentication(.email, signup: true))
-            return .success
-        } catch {
-            return .failure(Self.describeEmailError(error, isSignup: true))
-        }
+            return .authenticated(profiles.lease)
+        } catch { return .failure(Self.describeEmailError(error, isSignup: true)) }
     }
 
     /// Keep registered and unknown addresses indistinguishable, but report transport failures
@@ -167,8 +194,20 @@ final class AuthService {
     // MARK: Session
 
     /// Signs out and forgets this reader on this phone (Android: AuthManager.logout).
-    func signOut() {
-        endSession(uid: accountKey)
+    func signOut() -> AuthOutcome {
+        do {
+            let result = try AccountSignOutFlow.run(expectedAccount: accountKey,
+                currentAccount: { Auth.auth().currentUser?.uid },
+                signOut: { try Auth.auth().signOut() },
+                clearLocal: { self.endSession(uid: $0) })
+            switch result {
+            case .success: return .success
+            case .accountChanged:
+                return .failure("Your account changed. Check the account shown in Profile before logging out.")
+            }
+        } catch {
+            return .failure("We couldn't log you out. Your account is still open on this iPhone. Please try again.")
+        }
     }
 
     private func clearAccountFiles(uid: String) {
@@ -178,20 +217,27 @@ final class AuthService {
         TarotDailyStore.shared.clear(uid: uid)
         EngagementStore.shared.clearAccount(uid: uid)
         ReadingRecordStore.shared.clear(uid: uid)
+        LibraryProgressStore.shared.clear(uid: uid)
         PalmSessionStore.clear(uid: uid)
         ReportArchive.clear(uid: uid)
     }
 
     private func endSession(uid: String) {
+        AdminPreviewStore.shared.reset()
+        JournalCloudBridge.shared.cancel()
+        PushService.revokeRegistration(owner: uid)
+        AppRouter.shared.resetForSignOut()
         // Invalidate model/store guards synchronously, before the asynchronous Auth callback.
         user = nil
+        identitySnapshot = .local
         ReferralStore.shared.signedOut()
         clearAccountFiles(uid: uid)
         ReadingRecordStore.shared.clear(uid: "local")
+        LibraryProgressStore.shared.clear(uid: "local")
         ChartCacheBridge.shared.clear(owner: "local")
         SkyLiveBridge.shared.clear(owner: "local")
         ProfileStore.shared.clear()
-        JournalStore.shared.clear()
+        JournalStore.shared.detach(owner: uid)
         WidgetBridge.clear()
         StreakStore.shared.clear()
         YourPersonStore.shared.clear()
@@ -204,7 +250,6 @@ final class AuthService {
         CloudBackup.clearSyncState()
         SkyRotation.onSignedOut()
         GIDSignIn.sharedInstance.signOut()
-        try? Auth.auth().signOut()
     }
 
     /// Erases the account and everything stored against it (Android: AuthManager.deleteAccount).
@@ -219,24 +264,43 @@ final class AuthService {
     private func deleteAccount(expectedAccount: String, appleAuthorizationCode: String?) async -> DeleteAccountOutcome {
         guard let user = Auth.auth().currentUser, !user.isAnonymous else { return .failure("You're already signed out.") }
         guard user.uid == expectedAccount else { return .failure("Your account changed. Sign back in to the account you want to delete.") }
+        let journalToken = JournalCloudBridge.shared.suspend(owner: user.uid)
+        var cloudErased = false
+        defer {
+            // A legacy backend may erase cloud data before Firebase asks for a recent login.
+            // Do not immediately upload the same journal again while that deletion is unfinished.
+            if !cloudErased { JournalCloudBridge.shared.resume(owner: user.uid, token: journalToken) }
+        }
         do {
             let outcome = try await deletion.run(uid: user.uid,
                 currentAccount: { Auth.auth().currentUser?.uid },
-                eraseCloud: { await BackendClient.deleteAccountData(expectedAccount: $0) },
+                eraseCloud: {
+                    let receipt = await BackendClient.deleteAccountData(expectedAccount: $0)
+                    if receipt != nil { cloudErased = true }
+                    return receipt
+                },
                 revokeApple: {
                     if let code = appleAuthorizationCode {
                         try await Auth.auth().revokeToken(withAuthorizationCode: code)
                     }
                 }, deleteIdentity: { try await user.delete() },
                 eraseLocal: { uid in
+                    JournalStore.shared.clear(owner: uid)
                     DailyPracticeStore.shared.clearAccount(uid: uid)
                     self.clearAccountFiles(uid: uid)
                     ReferralStore.shared.clearAccount(uid: uid)
                     RemoteConfigStore.shared.clearAccount(uid: uid)
                     PurchaseService.shared.clearAccount(uid: uid)
-                }, endSession: { self.endSession(uid: $0) })
+                }, endSession: { uid in
+                    // Here deletion has already succeeded, so local erasure must proceed even
+                    // if the SDK cannot remove its cached credential from the Keychain.
+                    try? Auth.auth().signOut()
+                    self.endSession(uid: uid)
+                })
             switch outcome {
-            case .success: return .success
+            case .success:
+                JournalCloudBridge.shared.completedErasure(owner: user.uid)
+                return .success
             case .inProgress: return .failure("Your account is already being deleted. Please wait.")
             case .accountChanged: return .failure("Your account changed. Sign back in to the account you want to delete.")
             case .cloudUnavailable: return .failure("We couldn't erase your cloud data. Check your connection and try again.")
@@ -288,14 +352,16 @@ final class AuthService {
 
     private func ensureUser() async -> User? {
         if let user = Auth.auth().currentUser { return user }
-        return try? await Auth.auth().signInAnonymously().user
+        guard let created = try? await Auth.auth().signInAnonymously().user else { return nil }
+        acceptUser(created)
+        return created
     }
 
     /// After any successful sign-in: the identity mirror on users/{uid} that the Control Center
     /// reads (Android: onAuthenticated), with only the keys the Firestore rules let a client write.
     private func onAuthenticated() {
         guard let user = Auth.auth().currentUser else { return }
-        self.user = user
+        acceptUser(user)
         var data: [String: Any] = [
             "uid": user.uid,
             "userId": user.uid,
@@ -330,12 +396,17 @@ final class AuthService {
     /// never keeps an account it just created. Sign-up links, and never walks into an existing
     /// account under the birth details just typed for a new one.
     private func finishFederated(_ credential: AuthCredential, provider: Provider, isSignup: Bool) async -> AuthOutcome {
-        let auth = Auth.auth()
+        let auth = Auth.auth(), profiles = ProfileStore.shared
+        guard let attempt = profiles.beginAuthentication(isSignup ? .signup : .login) else {
+            return .failure("Another sign-in is still finishing. Please try again in a moment.")
+        }
+        defer { acceptUser(auth.currentUser); profiles.finishAuthentication(attempt, succeeded: false) }
         do {
             let isNew: Bool
+            let result: AuthDataResult
             if isSignup, let anonymous = auth.currentUser, anonymous.isAnonymous {
                 do {
-                    try await anonymous.link(with: credential)
+                    result = try await anonymous.link(with: credential)
                     // A link only succeeds for an identity no account holds yet.
                     isNew = true
                 } catch where Self.code(of: error) == .credentialAlreadyInUse {
@@ -343,14 +414,15 @@ final class AuthService {
                     return .failure(provider.alreadyRegistered)
                 }
             } else {
-                let result = try await auth.signIn(with: credential)
+                result = try await auth.signIn(with: credential)
                 isNew = result.additionalUserInfo?.isNewUser == true
             }
 
+            guard auth.currentUser?.uid == result.user.uid else { return .failure("Your account changed. Please try signing in again.") }
             if !isSignup, isNew {
                 // Only ever the empty record Firebase made a moment ago for this attempt.
-                try? await auth.currentUser?.delete()
-                try? auth.signOut()
+                try? await result.user.delete()
+                if auth.currentUser?.uid == result.user.uid { try? auth.signOut() }
                 if provider == .google { GIDSignIn.sharedInstance.signOut() }
                 return .failure(provider.noAccount)
             }
@@ -360,8 +432,12 @@ final class AuthService {
                 return .failure(provider.alreadyRegistered)
             }
             onAuthenticated()
+            guard profiles.finishAuthentication(attempt, succeeded: true, createdAccount: isSignup && isNew) else {
+                return .failure("Your account changed. Please try signing in again.")
+            }
+            if isSignup { OnboardingDraft.claimForSignup(owner: result.user.uid, source: attempt.initialIdentity) }
             Telemetry.shared.record(.authentication(provider == .google ? .google : .apple, signup: isSignup))
-            return .success
+            return .authenticated(profiles.lease)
         } catch {
             switch Self.code(of: error) {
             case .accountExistsWithDifferentCredential, .emailAlreadyInUse, .credentialAlreadyInUse:

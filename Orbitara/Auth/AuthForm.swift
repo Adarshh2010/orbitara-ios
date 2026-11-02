@@ -20,6 +20,9 @@ struct AuthForm<Fields: View>: View {
     @ViewBuilder var fields: Fields
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var focusedBanner: Banner?
+    private enum Banner: Hashable { case error, notice }
 
     var body: some View {
         ScrollView {
@@ -50,6 +53,7 @@ struct AuthForm<Fields: View>: View {
                 Text(title)
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 40, lineHeight: 44, tracking: -0.5))
                     .foregroundStyle(.ink)
+                    .accessibilityAddTraits(.isHeader)
                     .padding(.top, 10)
                 Text(subtitle)
                     .textStyle(.todayBody.size(15, lineHeight: 22))
@@ -67,14 +71,16 @@ struct AuthForm<Fields: View>: View {
                 VStack(spacing: 10) {
                     if let error {
                         AuthBanner(text: error, symbol: "exclamationmark.circle.fill", tint: .red)
+                            .accessibilityFocused($focusedBanner, equals: .error)
                     }
                     if let notice {
                         AuthBanner(text: notice, symbol: "envelope.fill", tint: .green)
+                            .accessibilityFocused($focusedBanner, equals: .notice)
                     }
                 }
                 .padding(.top, error == nil && notice == nil ? 0 : 14)
-                .animation(.easeOut(duration: 0.25), value: error)
-                .animation(.easeOut(duration: 0.25), value: notice)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: error)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: notice)
 
                 ContinueButton(title: isLoading ? "Please wait…" : primaryTitle, enabled: !isLoading, action: onPrimary)
                     .padding(.top, 22)
@@ -84,7 +90,9 @@ struct AuthForm<Fields: View>: View {
                     Text("or continue with")
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)
-                        .fixedSize()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .layoutPriority(1)
                     Hairline()
                 }
                 .padding(.vertical, 22)
@@ -105,8 +113,16 @@ struct AuthForm<Fields: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
-        .animation(.easeOut(duration: 0.2), value: isLoading)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isLoading)
         .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
+        .onChange(of: error) { _, value in
+            if value != nil { focusedBanner = .error }
+            else if focusedBanner == .error { focusedBanner = nil }
+        }
+        .onChange(of: notice) { _, value in
+            if value != nil { focusedBanner = .notice }
+            else if focusedBanner == .notice { focusedBanner = nil }
+        }
     }
 }
 
@@ -126,6 +142,7 @@ struct AuthField: View {
                 .font(.system(size: 17))
                 .foregroundStyle(.inkSecondary)
                 .frame(width: 22)
+                .accessibilityHidden(true)
             Group {
                 if kind == .email {
                     TextField("", text: $text, prompt: prompt)
@@ -159,6 +176,8 @@ struct AuthField: View {
                         .foregroundStyle(.inkSecondary)
                         .frame(width: 34, height: 34)
                         .background(Color.canvas.opacity(0.7), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.orbitaraPress)
                 .accessibilityLabel(revealed ? "Hide password" : "Show password")
@@ -184,6 +203,7 @@ private struct GoogleButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var labelSize: CGFloat = 19
 
     var body: some View {
         Button(action: action) {
@@ -191,12 +211,16 @@ private struct GoogleButton: View {
                 Image("GoogleG")
                     .resizable()
                     .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
                 Text("Continue with Google")
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(size: labelSize, weight: .medium))
                     .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.12))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .background(.white, in: Capsule())
             .overlay(Capsule().strokeBorder(colorScheme == .dark ? .clear : Color.hairline, lineWidth: 1))
         }
@@ -211,6 +235,7 @@ private struct AuthBanner: View {
     let text: String
     let symbol: String
     let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -218,6 +243,7 @@ private struct AuthBanner: View {
             Image(systemName: symbol)
                 .font(.system(size: 15))
                 .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(text)
                 .textStyle(.bodySmall.size(14, lineHeight: 19))
                 .foregroundStyle(.ink)
@@ -227,7 +253,7 @@ private struct AuthBanner: View {
         .padding(.vertical, 12)
         .background(tint.opacity(0.1), in: shape)
         .overlay(shape.strokeBorder(tint.opacity(0.28), lineWidth: 0.7))
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         .accessibilityElement(children: .combine)
     }
 }

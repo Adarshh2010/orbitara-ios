@@ -15,6 +15,7 @@ struct AuthView: View {
     @State private var error: String?
     @State private var notice: String?
     @State private var needsRestore = false
+    @State private var restoreLease: ProfileSessionLease?
 
     var body: some View {
         ZStack {
@@ -40,11 +41,16 @@ struct AuthView: View {
                 Hairline().padding(.horizontal, 18)
                 AuthField(kind: isSignup ? .newPassword : .password, text: $password, onSubmit: signInWithEmail)
                 if !isSignup {
-                    Button("Forgot password?", action: resetPassword)
-                        .textStyle(.todayCaption)
-                        .foregroundStyle(.gold)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(18)
+                    Button(action: resetPassword) {
+                        Text("Forgot password?")
+                            .textStyle(.todayCaption)
+                            .foregroundStyle(.gold)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -55,7 +61,8 @@ struct AuthView: View {
 
     private func signInWithEmail() {
         if needsRestore {
-            run { .success }
+            if let restoreLease { run { .authenticated(restoreLease) } }
+            else { error = "Your account changed. Please sign in again."; needsRestore = false }
         } else {
             run {
                 if isSignup { return await AuthService.shared.signUp(email: email, password: password) }
@@ -72,20 +79,24 @@ struct AuthView: View {
         Task {
             defer { isLoading = false }
             switch await operation() {
-            case .success:
-                if isSignup {
-                    onSuccess()
-                } else if let restored = await CloudBackup.restore() {
-                    profiles.save(restored, backup: false)
-                    OnboardingDraft.clear()
-                    onSuccess()
-                } else if CloudBackup.isUploadBlocked {
+            case .authenticated(let lease):
+                guard profiles.isCurrent(lease) else { error = "Your account changed. Please sign in again."; return }
+                if isSignup { onSuccess(); return }
+                restoreLease = lease
+                switch await ProfileRecoveryCoordinator.shared.recover(expected: lease) {
+                case .restored:
+                    guard profiles.isCurrent(lease) else { return }
+                    OnboardingDraft.clear(); onSuccess()
+                case .missing:
+                    guard profiles.isCurrent(lease) else { return }
+                    onNeedsProfile()
+                case .failed:
                     needsRestore = true
                     error = "You're signed in, but we couldn't load your chart. Check your connection and try again."
-                } else {
-                    // A real account without birth details returns to onboarding. Never invent them.
-                    onNeedsProfile()
+                case .accountChanged, .unconfirmed:
+                    error = "Your account changed. Please sign in again."
                 }
+            case .success: break
             case .cancelled: break
             case .failure(let message): error = message
             }

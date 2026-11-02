@@ -22,12 +22,12 @@ struct StreakView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DAILY RITUAL").textStyle(.todayCaption.size(11).weight(.medium).tracking(1.4)).foregroundStyle(.gold)
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("\(streak.current)")
+                        Text("\(StreakPresentation.current)")
                             .font(.system(size: 64, weight: .light, design: .serif))
                             .foregroundStyle(.ink)
                             .contentTransition(.numericText())
-                        Text(streak.current == 1 ? "day" : "days")
-                            .textStyle(.ritual.size(22, lineHeight: 26))
+                        Text(StreakPresentation.current == 1 ? "day" : "days")
+                            .textStyle(.editorialTitle.size(22, lineHeight: 26))
                             .foregroundStyle(.inkSecondary)
                     }
                     Text("Days in a row you opened your reading")
@@ -41,15 +41,15 @@ struct StreakView: View {
                     }
                 }
                 .padding(.vertical, 8)
-                LabeledContent("Longest streak", value: streak.longest == 1 ? "1 day" : "\(streak.longest) days")
+                LabeledContent("Longest streak", value: StreakPresentation.longest == 1 ? "1 day" : "\(StreakPresentation.longest) days")
                 MonthGrid(days: streak.monthDays)
                     .padding(.vertical, 6)
             }
             .listRowBackground(Color.card)
 
-            if streak.current > 0 {
+            if StreakPresentation.current > 0 {
                 Section {
-                    ShareCardButton(input: ShareCardInput(kind: .streak, name: ProfileStore.shared.profile?.name ?? "", current: streak.current, longest: max(streak.current, streak.longest)),
+                    ShareCardButton(input: ShareCardInput(kind: .streak, name: ProfileStore.shared.profile?.name ?? "", current: StreakPresentation.current, longest: max(StreakPresentation.current, StreakPresentation.longest)),
                         title: "A little proud? You should be.", explanation: "Celebrate your ritual. Invite a friend to start one with you.")
                 }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
@@ -58,9 +58,9 @@ struct StreakView: View {
             if streak.recoverable > 0 {
                 Section {
                     Button(restoring ? "Restoring…" : "Restore your \(streak.recoverable)-day streak") { confirmsRestore = true }
-                        .disabled(restoring)
+                        .disabled(restoring || AdminPreviewStore.shared.isActive)
                 } footer: {
-                    Text(AccountState.shared.isPremium ? "Included with Pro. Available today." : "Uses four questions. Available today.")
+                    Text(AccountPresentation.shared.isPremium ? "Included with Pro. Available today." : "Uses four questions. Available today.")
                 }
                 .listRowBackground(Color.card)
             }
@@ -94,7 +94,7 @@ struct StreakView: View {
             .listRowBackground(Color.card)
 
             Section {
-                ForEach(StreakStore.milestones(for: streak.current)) { milestone in
+                ForEach(StreakStore.milestones(for: StreakPresentation.current)) { milestone in
                     milestoneRow(milestone)
                 }
             } header: {
@@ -112,7 +112,7 @@ struct StreakView: View {
         .navigationBarTitleDisplayMode(.large)
         .sensoryFeedback(.success, trigger: streak.unlocked.count)
         .confirmationDialog("Restore your streak?", isPresented: $confirmsRestore, titleVisibility: .visible) {
-            Button(AccountState.shared.isPremium ? "Restore streak" : "Restore for 4 questions") {
+            Button(AccountPresentation.shared.isPremium ? "Restore streak" : "Restore for 4 questions") {
                 restoring = true
                 Task { await streak.recover(); restoring = false }
             }
@@ -126,7 +126,7 @@ struct StreakView: View {
     }
 
     private func milestoneRow(_ milestone: StreakMilestone) -> some View {
-        let reached = streak.current >= milestone.day
+        let reached = StreakPresentation.current >= milestone.day
         let opened = streak.unlocked.contains(milestone.day)
         return HStack(spacing: 14) {
             Text("\(milestone.day)")
@@ -157,7 +157,7 @@ struct StreakView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.gold)
-                .disabled(claiming != nil)
+                .disabled(claiming != nil || AdminPreviewStore.shared.isActive)
             } else {
                 Image(systemName: "lock").foregroundStyle(.inkMuted)
                     .accessibilityLabel("Opens on day \(milestone.day)")

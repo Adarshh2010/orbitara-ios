@@ -20,10 +20,13 @@ import Foundation
 @main enum AccountAccessChecks {
     @MainActor static func main() async {
         let state = AccountState.shared
-        state.reset(for: "reader-A"); state.apply(["isPremium": true])
+        state.reset(for: "reader-A"); state.apply(["isPremium": true, "natalChartUnlocked": true, "forecast2027Unlocked": true,
+            "questions": 10, "questionsAvailable": 12, "compatibilityReportsRemaining": 4])
         precondition(state.isPremium)
         AuthService.shared.accountKey = "reader-B"
         precondition(!state.isPremium, "A new account cannot inherit server Pro while reset/refresh is pending")
+        precondition(!state.natalChartUnlocked && !state.forecast2027Unlocked && state.walletQuestions == nil && state.questionsAvailable == nil && state.compatibilityReportsAvailable == nil,
+                     "A new account cannot inherit other server grants while reset/refresh is pending")
         state.reset(for: "reader-B"); state.apply(["isPremium": false])
         precondition(!state.isPremium)
         PurchaseService.shared.isPro = true; precondition(state.isPremium)

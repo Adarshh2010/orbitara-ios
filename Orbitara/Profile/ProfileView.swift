@@ -13,10 +13,12 @@ struct ProfileView: View {
     @Environment(AppRouter.self) private var router
     @Environment(Appearance.self) private var appearance
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var chartModel = ChartPageModel.live()
     private var chart: CastChart? { chartModel.current(for: profile).map(CastChart.init) }
     @State private var showsLogin = false
     @State private var confirmsLogOut = false
+    @State private var logoutError: String?
     @State private var showsDelete = false
     @State private var notificationsOn: Bool?
     @State private var showsPaywall = false
@@ -30,7 +32,7 @@ struct ProfileView: View {
     #endif
 
     private var auth: AuthService { .shared }
-    private var account: AccountState { .shared }
+    private var account: AccountPresentation { .shared }
 
     var body: some View {
         NavigationStack {
@@ -156,13 +158,13 @@ struct ProfileView: View {
                         StreakView()
                     } label: {
                         LabeledContent {
-                            Text(StreakStore.shared.current == 1 ? "1 day" : "\(StreakStore.shared.current) days")
+                            Text(StreakPresentation.current == 1 ? "1 day" : "\(StreakPresentation.current) days")
                         } label: {
                             Label("Current streak", systemImage: "flame")
                         }
                     }
                     LabeledContent {
-                        Text(StreakStore.shared.longest == 1 ? "1 day" : "\(StreakStore.shared.longest) days")
+                        Text(StreakPresentation.longest == 1 ? "1 day" : "\(StreakPresentation.longest) days")
                     } label: {
                         Label("Longest streak", systemImage: "trophy")
                     }
@@ -227,6 +229,19 @@ struct ProfileView: View {
                 }
                 .listRowBackground(Color.card)
 
+                if AdminAccess.allowed {
+                    Section("Developer") {
+                        NavigationLink { AdminToolsView(profile: profile) } label: {
+                            Label("Developer tools", systemImage: "wrench.and.screwdriver")
+                        }
+                        if AdminPreviewStore.shared.isActive {
+                            Text("Local presentation preview is active.").textStyle(.todayCaption)
+                            Button("Stop local preview") { AdminPreviewStore.shared.reset() }
+                        }
+                    }
+                    .listRowBackground(Color.card)
+                }
+
                 if auth.isSignedIn {
                     Section {
                         Button("Log out") { confirmsLogOut = true }
@@ -275,14 +290,23 @@ struct ProfileView: View {
             .onChange(of: router.inviteRequested) { consumeInvite() }
             .task(id: ChartProfileKey(profile: profile)) { await chartModel.load(profile) }
             .task(id: auth.accountKey) {
-                AccountState.shared.reset(for: auth.accountKey)
-                await AccountState.shared.refresh()
+                AccountPresentation.shared.reset(for: auth.accountKey)
+                await AccountPresentation.shared.refresh()
             }
             .task { await readNotificationSetting() }
             .confirmationDialog("Log out of Orbitara on this iPhone?", isPresented: $confirmsLogOut, titleVisibility: .visible) {
-                Button("Log out", role: .destructive) { auth.signOut() }
+                Button("Log out", role: .destructive) {
+                    if case .failure(let message) = auth.signOut() { logoutError = message }
+                }
             } message: {
                 Text("Your chart and readings stay in your account. Log in again to see them.")
+            }
+            .alert("Couldn't log out", isPresented: Binding(
+                get: { logoutError != nil }, set: { if !$0 { logoutError = nil } }
+            )) {
+                Button("OK", role: .cancel) { logoutError = nil }
+            } message: {
+                Text(logoutError ?? "Please try again.")
             }
             .sheet(isPresented: $showsDelete) { DeleteAccountSheet() }
             .sheet(isPresented: $showsPortraits) { PortraitPickerView() }
@@ -293,8 +317,6 @@ struct ProfileView: View {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
                          onNeedsProfile: {
                              showsLogin = false
-                             ProfileStore.shared.clear()
-                             OnboardingDraft.clear()
                          })
             }
             .appliesNavigationInset()
@@ -309,7 +331,10 @@ struct ProfileView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 16) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
             Button { showsPortraits = true } label: {
                 Avatar(name: profile.name, size: 64, portraitID: profile.avatarId)
                     .overlay(alignment: .bottomTrailing) {
@@ -324,8 +349,8 @@ struct ProfileView: View {
                 Text(profile.name.isEmpty ? "Add your name" : profile.name)
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 28, lineHeight: 33, tracking: -0.3))
                     .foregroundStyle(profile.name.isEmpty ? Color.inkMuted : Color.ink)
-                    .lineLimit(1)
-                Text((account.isPremium ? "Orbitara Pro" : "Free plan") + (StreakStore.shared.current > 1 ? " · \(StreakStore.shared.current)-day streak" : ""))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text((account.isPremium ? "Orbitara Pro" : "Free plan") + (StreakPresentation.current > 1 ? " · \(StreakPresentation.current)-day streak" : ""))
                     .textStyle(.todayBody.size(15, lineHeight: 20).weight(.medium))
                     .foregroundStyle(account.isPremium ? Color.gold : Color.inkSecondary)
             }.accessibilityElement(children: .combine)
@@ -394,12 +419,17 @@ struct ProfileView: View {
 private struct ProfileBigThree: View {
     let placements: [(String, String)]
     let onAsk: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(Array(placements.enumerated()), id: \.offset) { index, item in
                 if index > 0 {
-                    Rectangle().fill(Color.hairline).frame(width: 0.8).padding(.horizontal, 12)
+                    if dynamicTypeSize.isAccessibilitySize { Hairline() }
+                    else { Rectangle().fill(Color.hairline).frame(width: 0.8).padding(.horizontal, 12) }
                 }
                 Button {
                     onAsk(Self.question(item.0, item.1))
@@ -407,17 +437,18 @@ private struct ProfileBigThree: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Eyebrow(item.0, color: .inkMuted)
                         Text(item.1)
-                            .textStyle(.ritual.size(22, lineHeight: 26))
+                            .textStyle(.editorialTitle.size(22, lineHeight: 26))
                             .foregroundStyle(.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(item.0) in \(item.1)")
-                .accessibilityHint("Asks about your \(item.0) in \(item.1)")
+                .accessibilityHint("Opens an Ask draft about your \(item.0) in \(item.1)")
             }
         }
         .fixedSize(horizontal: false, vertical: true)

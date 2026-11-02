@@ -42,6 +42,7 @@ struct NotificationsAskView: View {
         Task {
             let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             on = granted
+            if granted { await PushService.synchronize() }
         }
     }
 

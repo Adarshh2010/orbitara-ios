@@ -24,8 +24,12 @@ final class AppRouter {
     @discardableResult
     func open(_ url: URL) -> Bool {
         guard let link = AppLink.parse(url) else { return false }
-        askSendNow = false
-        skyEventID = nil
+        open(link)
+        return true
+    }
+
+    func open(_ link: AppLink) {
+        clearPendingNavigation()
         switch link {
         case .home: tab = .home
         case .moon: homeSection = "moon"; tab = .home
@@ -51,7 +55,6 @@ final class AppRouter {
             askPrefill = question
             tab = .ask
         }
-        return true
     }
 
     init() {
@@ -68,6 +71,23 @@ final class AppRouter {
             tab = .explore
         }
         #endif
+    }
+
+    /// An identity transition must never carry an automatic paid action to the next reader.
+    func cancelAutomaticSend() {
+        askSendNow = false
+        askTopic = nil
+    }
+
+    private func clearPendingNavigation() {
+        cancelAutomaticSend()
+        askPrefill = nil; homeSection = nil; wellnessPage = nil; explorePage = nil
+        skyEventID = nil; inviteRequested = false
+    }
+
+    func resetForSignOut() {
+        clearPendingNavigation()
+        tab = .home
     }
 
     func ask(_ question: String) {

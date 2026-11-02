@@ -18,6 +18,8 @@ struct OnboardingFlow: View {
     /// Which question the "About you" step is on: 0 name, 1 birthday, 2 which describes you.
     @State private var aboutStage: Int
     @State private var showsLogin = false
+    @State private var draftLease = ProfileStore.shared.lease
+    @State private var saveError = false
 
     init() {
         if let preview = DebugLaunch.onboardingStep {
@@ -29,7 +31,7 @@ struct OnboardingFlow: View {
         // Any progress from a previous, abandoned run. A resumed draft never lands past the chart:
         // that is the right place to pick the story back up.
         let saved = OnboardingDraft.load()
-        _step = State(initialValue: min(saved?.step ?? .welcome, .skyAssembly))
+        _step = State(initialValue: min(saved?.step ?? (ProfileStore.shared.recoveryPhase == .needsProfile ? .birthday : .welcome), .skyAssembly))
         _draft = State(initialValue: saved?.profile ?? UserProfile())
         _aboutStage = State(initialValue: saved?.aboutStage ?? 0)
     }
@@ -56,7 +58,7 @@ struct OnboardingFlow: View {
                 case .skyAssembly:
                     ChartBuildingView(profile: draft, onNext: next)
                 case .signup:
-                    AuthView(isSignup: true, onBack: back, onSuccess: next)
+                    AuthView(isSignup: true, onBack: back, onSuccess: { draftLease = profiles.lease; next() })
                 case .lifeRating:
                     LifeRatingView(profile: $draft, onNext: afterLifeRating)
                 case .notifications:
@@ -74,6 +76,12 @@ struct OnboardingFlow: View {
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.16) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.9), value: step)
+        .onChange(of: AuthService.shared.profileIdentity) { previous, next in
+            if previous.isGuest && next.isGuest { draftLease = profiles.lease; save() }
+        }
+        .alert("Couldn't save your profile", isPresented: $saveError) { Button("OK", role: .cancel) {} } message: {
+            Text("Your answers are kept. Please try again after your account has loaded.")
+        }
         .onChange(of: draft) { save() }
         .onChange(of: step) { save() }
         .onChange(of: aboutStage) { save() }
@@ -84,10 +92,8 @@ struct OnboardingFlow: View {
                 onSuccess: { showsLogin = false },
                 onNeedsProfile: {
                     showsLogin = false
-                    // Do not attach an anonymous reader's draft to an existing account.
-                    draft = UserProfile()
-                    aboutStage = 0
-                    step = .birthday
+                    // Root recovery starts the matching account's profile flow.
+                    if profiles.isCurrent(draftLease) { draftLease = profiles.lease }
                 }
             )
         }
@@ -152,38 +158,14 @@ struct OnboardingFlow: View {
     }
 
     private func finish() {
-        profiles.save(draft)
+        guard profiles.save(draft, expectedLease: draftLease) else { saveError = true; return }
         Telemetry.shared.record(.birthProfile)
         OnboardingDraft.clear()
     }
 
     private func save() {
-        guard step.rawValue >= 1, DebugLaunch.onboardingStep == nil else { return }
-        OnboardingDraft(step: step, profile: draft, aboutStage: aboutStage).save()
-    }
-}
-
-/// Progress through onboarding, kept so a reader who leaves can pick up where they were
-/// (Android: UserManager.OnboardingDraft).
-struct OnboardingDraft: Codable {
-    var step: OnboardingFlow.Step
-    var profile: UserProfile
-    var aboutStage: Int
-
-    private static let key = "orbitara.onboardingDraft"
-
-    static func load() -> OnboardingDraft? {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(OnboardingDraft.self, from: $0) }
-    }
-
-    func save() {
-        if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: Self.key)
-        }
-    }
-
-    static func clear() {
-        UserDefaults.standard.removeObject(forKey: key)
+        guard step.rawValue >= 1, DebugLaunch.onboardingStep == nil, profiles.isCurrent(draftLease) else { return }
+        OnboardingDraft(step: step, profile: draft, aboutStage: aboutStage, owner: draftLease.owner).save()
     }
 }
 

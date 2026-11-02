@@ -145,7 +145,7 @@ struct ReportReaderView: View {
                 Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }
                 Text("One-time purchase. No subscription.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            } else if let available = AccountState.shared.compatibilityReportsAvailable, available > 0 {
+            } else if let available = AccountPresentation.shared.compatibilityReportsAvailable, available > 0 {
                 Text("\(available) report\(available == 1 ? "" : "s") available").textStyle(.todayCaption)
                 PrimaryPill("Open the full report") { confirmsUse = true }
             } else {

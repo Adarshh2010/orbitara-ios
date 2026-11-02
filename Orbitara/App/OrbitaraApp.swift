@@ -51,10 +51,24 @@ struct OrbitaraApp: App {
                     AccountState.shared.reset(for: key)
                     ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
-                    if AuthService.shared.isSignedIn {
-                        await PushService.registerIfAllowed()
-                        PushService.uploadToken()
+                }
+                .task(id: "push:\(AuthService.shared.accountKey):\(AuthService.shared.isSignedIn):\(scenePhase == .active)") {
+                    guard scenePhase == .active, AuthService.shared.isSignedIn else {
+                        PushService.cancelRegistration()
+                        return
                     }
+                    await PushService.synchronize()
+                }
+                .task(id: "journal:\(AuthService.shared.accountKey):\(AuthService.shared.isSignedIn):\(scenePhase == .active)") {
+                    guard scenePhase == .active, AuthService.shared.isSignedIn else {
+                        JournalCloudBridge.shared.cancel()
+                        return
+                    }
+                    JournalCloudBridge.shared.request(owner: AuthService.shared.accountKey)
+                }
+                .task(id: "library:\(scenePhase == .active)") {
+                    guard scenePhase == .active else { PublishedLibraryStore.shared.cancel(); return }
+                    await PublishedLibraryStore.shared.refresh()
                 }
                 .task {
                     Telemetry.shared.active(scenePhase == .active)

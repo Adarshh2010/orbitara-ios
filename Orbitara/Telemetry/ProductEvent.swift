@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only categorical values and bounded counts can reach a reporting adapter.
+/// Only categorical values, validated service identifiers and bounded counts reach reporting.
 nonisolated enum TelemetryValue: Codable, Equatable, Sendable {
     case text(String), integer(Int), number(Double), flag(Bool)
     init(from decoder: Decoder) throws {
@@ -29,6 +29,21 @@ nonisolated enum TelemetrySurface: String, CaseIterable {
 nonisolated enum TelemetryTrigger: String, CaseIterable { case general, profile, askLimit = "ask_limit", deepReading = "deep_reading", tarot, intimacy, palm, chart, compatibility, year2027, credits, partner, other }
 nonisolated enum TelemetryFailure: String, CaseIterable { case network, server, unavailable, cancelled, accountChanged = "account_changed", invalidResponse = "invalid_response", store }
 nonisolated enum TelemetryOperation: String, CaseIterable { case backend, purchase, restore, chart, palm, report, journal, configuration, liveActivity = "live_activity" }
+nonisolated enum TelemetryNotificationKind: String, CaseIterable, Sendable { case received, opened }
+nonisolated enum TelemetryNotificationSource: String, CaseIterable, Sendable { case local, remote }
+nonisolated enum TelemetryReminderSlot: String, CaseIterable, Sendable { case morning, night }
+nonisolated enum TelemetryNotificationSlot: String, CaseIterable, Sendable { case morning, night, campaign, unknown }
+
+/// Control Center creates campaign identifiers with newId("cmp"): cmp_ and 12 lowercase letters.
+/// Do not accept arbitrary payload text, legacy free-form identifiers or campaign titles.
+nonisolated struct TelemetryCampaignID: Equatable, Sendable {
+    let value: String
+    init?(_ value: String) {
+        guard value.count == 16, value.hasPrefix("cmp_"),
+              value.dropFirst(4).allSatisfy({ $0.isASCII && $0 >= "a" && $0 <= "z" }) else { return nil }
+        self.value = value
+    }
+}
 nonisolated enum TelemetryEndpoint: String, CaseIterable {
     case ask, account = "account-state", purchaseSync = "sync-purchases", config = "app-config", palm = "palmistry", report = "report-writing"
     case partner, referral = "referral/claim", streakCheck = "streak/checkin", streakClaim = "streak/claim", streakRestore = "streak/restore"
@@ -64,6 +79,17 @@ nonisolated struct ProductEvent: Equatable, Sendable {
     }
     static func answer(milliseconds: Int) -> Self { Self("answer_received", ["response_time_ms": .integer(max(0, min(600000, milliseconds)))]) }
     static func journalSaved(created: Bool) -> Self { Self(created ? "journal_entry_created" : "journal_entry_updated", ops: OpsEvent(.journal)) }
+    static func notification(_ kind: TelemetryNotificationKind, source: TelemetryNotificationSource,
+                             slot: TelemetryNotificationSlot, campaign: TelemetryCampaignID? = nil) -> Self {
+        let fields: [String: TelemetryValue] = ["source": .text(source.rawValue), "slot": .text(slot.rawValue)]
+        var opsFields = fields
+        if source == .remote, let campaign { opsFields["campaignId"] = .text(campaign.value) }
+        return Self("notification_" + kind.rawValue, fields,
+                    ops: OpsEvent(kind == .received ? .notificationReceived : .notificationOpened, opsFields))
+    }
+    static func notificationSlotToggled(_ slot: TelemetryReminderSlot, enabled: Bool) -> Self {
+        Self("notification_slot_toggled", ["slot": .text(slot.rawValue), "enabled": .integer(enabled ? 1 : 0)])
+    }
     static func paywall(_ surface: TelemetrySurface, trigger: TelemetryTrigger, entitled: Bool) -> Self {
         Self("paywall_viewed", ["surface": .text(surface.rawValue), "trigger": .text(trigger.rawValue), "is_entitled": .integer(entitled ? 1 : 0)], ops: OpsEvent(.paywallViewed, ["placement": .text(surface.placement)]))
     }
@@ -125,6 +151,7 @@ nonisolated struct OpsEvent: Codable, Equatable, Sendable {
         case dailyCard = "daily_card", chart = "chart_viewed", tarot, compatibility, journal, palmistry, featureUsed = "feature_used"
         case paywallViewed = "paywall_viewed", paywallDismissed = "paywall_dismissed", checkoutStarted = "checkout_started", checkoutCancelled = "checkout_cancelled", purchase, purchaseFailed = "purchase_failed", restorePurchases = "restore_purchases"
         case readingStarted = "reading_started", readingCompleted = "reading_completed"
+        case notificationReceived = "notification_received", notificationOpened = "notification_opened"
     }
     let name: Name
     let props: [String: TelemetryValue]
@@ -141,6 +168,9 @@ nonisolated struct OpsEvent: Codable, Equatable, Sendable {
         case "productId": return text.hasPrefix("orbitara_") && text.count <= 80 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0)) }
         case "feature": return TelemetryFeature.allCases.contains { $0.rawValue == text }
         case "reading_kind": return TelemetryReading.allCases.contains { $0.rawValue == text }
+        case "slot": return TelemetryNotificationSlot(rawValue: text) != nil
+        case "source": return TelemetryNotificationSource(rawValue: text) != nil
+        case "campaignId": return TelemetryCampaignID(text) != nil
         default: return false
         }
     }

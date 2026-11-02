@@ -27,7 +27,7 @@ struct InviteView: View {
                 }
                 if store.isWorking { ProgressView("Checking your invite…").tint(.gold) }
                 if store.isForCurrentAccount, let message = store.message { Text(message).textStyle(.todayBody).accessibilityAddTraits(.updatesFrequently) }
-                if AuthService.shared.isSignedIn, let balance = AccountState.shared.questionsAvailable {
+                if AuthService.shared.isSignedIn, let balance = AccountPresentation.shared.questionsAvailable {
                     Text(balance == 1 ? "1 question available" : "\(balance) questions available")
                         .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 }
@@ -62,7 +62,7 @@ struct InviteView: View {
                     } else if !store.isWorking {
                         Button("Prepare my invite") { Task { await store.loadCode() } }.frame(minHeight: 44)
                     }
-                    if let joined = AccountState.shared.referralBonusesPaid {
+                    if let joined = AccountPresentation.shared.referralBonusesPaid {
                         Text(joined == 1 ? "1 friend joined with your invite" : "\(joined) friends joined with your invite")
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     }
@@ -95,7 +95,7 @@ struct InviteView: View {
             share = nil
             await store.resumePending()
             await store.loadCode()
-            await AccountState.shared.refresh()
+            await AccountPresentation.shared.refresh()
         }
         .sheet(item: $share) { item in
             if item.owner == AuthService.shared.accountKey {
@@ -105,7 +105,7 @@ struct InviteView: View {
         }
         .fullScreenCover(isPresented: $showsLogin) {
             AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false }, onNeedsProfile: {
-                showsLogin = false; ProfileStore.shared.clear(); OnboardingDraft.clear()
+                showsLogin = false
             })
         }
         .onChange(of: AuthService.shared.accountKey) { share = nil; typedCode = ""; audience = nil; showsLogin = false }
