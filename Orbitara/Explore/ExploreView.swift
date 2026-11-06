@@ -37,10 +37,14 @@ struct ExploreView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    TabPageTitle("Explore")
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
                     Text(SkyDates.long(minute).uppercased())
                         .textStyle(.todayCaption.size(11).weight(.medium).tracking(1.6))
                         .foregroundStyle(.inkMuted)
                         .padding(.horizontal, 20)
+                        .padding(.top, 4)
 
                     TonightSection(sky: sky, userSign: userSign, nextEvent: upcoming.first, eventCount: upcoming.count, path: $path)
                         .padding(.top, 18)
@@ -78,6 +82,7 @@ struct ExploreView: View {
                 .ignoresSafeArea()
             }
             .navigationTitle("Explore")
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { refresh() }
             .navigationDestination(for: ExploreRoute.self) { route in
                 // Also set here: a page opened by a link can be pushed before Explore's first

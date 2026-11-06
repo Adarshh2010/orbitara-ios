@@ -24,6 +24,25 @@ struct JournalView: View {
     var body: some View {
         NavigationStack {
             List {
+                TabPageTitle("Journal") {
+                    if AuthService.shared.isSignedIn {
+                        Button { Task { await JournalCloudBridge.shared.refresh() } } label: {
+                            Image(systemName: cloudSymbol).font(.system(size: 18)).frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(cloudLabel)
+                        .accessibilityHint("Checks for your saved pages on other devices and uploads pending changes")
+                    }
+                    Button {
+                        newEntry(prompt: nil)
+                    } label: {
+                        Image(systemName: "square.and.pencil").font(.system(size: 19)).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("New entry")
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 4, trailing: 14))
                 if store.loadFailed {
                     loadError
                         .listRowBackground(Color.clear)
@@ -105,25 +124,7 @@ struct JournalView: View {
             }
             .refreshable { store.reload(); await JournalCloudBridge.shared.refresh() }
             .navigationTitle("Journal")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        newEntry(prompt: nil)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New entry")
-                }
-                if AuthService.shared.isSignedIn {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { Task { await JournalCloudBridge.shared.refresh() } } label: {
-                            Image(systemName: cloudSymbol).frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel(cloudLabel)
-                        .accessibilityHint("Checks for your saved pages on other devices and uploads pending changes")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .tint(.gold)
             .sensoryFeedback(.selection, trigger: composing?.id)
             .fullScreenCover(item: $composing, onDismiss: showSavedPage) { session in

@@ -36,12 +36,19 @@ struct OrbaView: View {
     var body: some View {
         ZStack {
             Color.canvas.ignoresSafeArea()
-            if !reduceMotion {
-                LoopingVideo(name: "wellness_sky_loop")
-                    .opacity(0.65)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
+            Group {
+                // The loop's first frame sits underneath, so the Milky Way is there the moment
+                // Orba opens (the video takes a moment to start) and stays, still, with Reduce Motion.
+                if let still = UIImage(named: "wellness_sky_still.jpg") {
+                    Image(uiImage: still).resizable().scaledToFill()
+                }
+                if !reduceMotion {
+                    LoopingVideo(name: "wellness_sky_loop")
+                }
             }
+            .opacity(0.65)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
             EngravedSky(plate: SkyRotation.forSlot("orba"), placement: .low, intensity: 0.45)
                 .ignoresSafeArea()
 
@@ -85,7 +92,8 @@ struct OrbaView: View {
             // Store recordings (`-orbitaraLive YES`): a thought is written, then let go.
             guard DebugLaunch.live, thought.isEmpty else { return }
             try? await Task.sleep(for: .seconds(1.2))
-            for ch in "I keep replaying what I said in the meeting." {
+            // `-orbitaraOrbaThought "…"` writes a different thought, for reels.
+            for ch in UserDefaults.standard.string(forKey: "orbitaraOrbaThought") ?? "I keep replaying what I said in the meeting." {
                 thought.append(ch)
                 try? await Task.sleep(for: .milliseconds(55))
             }

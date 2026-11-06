@@ -41,7 +41,8 @@ struct CompatibilityView: View {
             }
             .task {
                 guard let key = UserDefaults.standard.string(forKey: "orbitaraCompatRead") else { return }
-                try? await Task.sleep(for: .seconds(1))
+                // Recordings (`-orbitaraLive YES`) hold on the match first, as a person would.
+                try? await Task.sleep(for: .seconds(DebugLaunch.live ? 6 : 1))
                 debugRead = key
             }
         #endif

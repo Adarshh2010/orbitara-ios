@@ -40,6 +40,11 @@ final class WellnessAudio {
         }
     }
 
+    /// Changes the level of what is playing, at once (the listener is moving a slider).
+    func setVolume(_ volume: Float) {
+        player?.volume = volume
+    }
+
     func pause() {
         player?.pause()
         isPlaying = false

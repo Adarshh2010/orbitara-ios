@@ -2,7 +2,12 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// Android's seven tones and box-breathing session, with native iPhone playback controls.
+/// Sound Sanctuary (Android: ui/explore/SoundSanctuaryContent.kt and SoundSanctuaryScreen.kt): a
+/// quiet player first, the library and explanations second, reachable without stopping the tone.
+/// Water on the cover, the tone's name in the serif with its frequency in gold, the timer, play and
+/// volume in one row, and a single gold line that follows the box breathing (it is not a simulated
+/// audio spectrum). The seven tones sit in one list; the timer, volume, the guide and "Find a tone"
+/// open as sheets over the player.
 struct SoundView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -11,60 +16,76 @@ struct SoundView: View {
     @State private var audio = WellnessAudio()
     @State private var selectedHz = 432
     @State private var timerMinutes = 15
+    @State private var volume: Float = 0.6
     @State private var elapsed = 0.0
     @State private var lastTick = ProcessInfo.processInfo.systemUptime
     @State private var finished = false
-    @State private var sessions = 0
     @State private var paywall = false
-    private let needs: [(String, Int)] = [("Sleep", 432), ("Cramp days", 528), ("Stress", 528),
+    @State private var panel: Panel?
+    /// Which tone the guide is about: the playing one, or the one whose ⓘ was tapped.
+    @State private var guideHz: Int?
+
+    private enum Panel: String, Identifiable {
+        case timer, volume, guide, needs
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .timer: "Sleep timer"
+            case .volume: "Listening volume"
+            case .guide: "Your listening guide"
+            case .needs: "What do you need?"
+            }
+        }
+    }
+
+    /// Short names, as on Android's player.
+    private static let titles = [432: "Rest", 528: "Unwind", 639: "Connection", 741: "Focus", 396: "Let go", 852: "Stillness", 963: "Reset"]
+    /// Need-first entry points. Tapping one picks the tone people most often use for it.
+    private static let needs: [(String, Int)] = [("Sleep", 432), ("Cramp days", 528), ("Stress", 528),
         ("After an argument", 639), ("Focus", 741), ("A worry", 396), ("Overthinking", 852), ("Reset", 963)]
-    private let phases = ["Breathe in", "Hold", "Breathe out", "Rest"]
+    private static let timers = [5, 10, 15, 20, 30, 0]
+    private static let phases = ["Breathe in", "Hold", "Breathe out", "Rest"]
+
     private var tones: [WellnessCopy.Tone] { WellnessCopy.shared?.tones ?? [] }
     private var tone: WellnessCopy.Tone? { tones.first { $0.hz == selectedHz } }
     private var phaseIndex: Int { Int(elapsed) / 4 % 4 }
-    private var phaseText: String { finished ? "Well done." : audio.isPlaying ? phases[phaseIndex] : "Press play, then breathe with the circle" }
+    private func title(_ hz: Int) -> String { Self.titles[hz] ?? "\(hz) Hz" }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Eyebrow("Orbitara wellness")
-                    Text("Sound").textStyle(.heroHeadline.size(38, lineHeight: 44)).accessibilityAddTraits(.isHeader)
-                    Text("A steady tone and a slow breath. Pick what you need right now and give it ten minutes.")
-                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                    if let tone {
-                        needPicker
-                        player(tone)
-                        timerPicker
-                        Eyebrow("The seven tones")
-                        ForEach(tones) { item in toneCard(item) }
-                        explanation
-                    } else {
-                        ContentUnavailableView("Sound couldn’t be opened", systemImage: "speaker.slash",
-                            description: Text("Close this page and try again."))
+        VStack(spacing: 0) {
+            topBar
+            if let tone {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        cover.padding(.top, 12)
+                        heading(tone).padding(.top, 20)
+                        controls.padding(.top, 12)
+                        status.padding(.top, 10)
+                        BreathingTrace(elapsed: elapsed, playing: audio.isPlaying, reduceMotion: reduceMotion)
+                            .frame(height: 32)
+                        toneList.padding(.top, 18)
+                        guideRow.padding(.top, 20)
                     }
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity)
                 }
-                .foregroundStyle(.ink).frame(maxWidth: 600).frame(maxWidth: .infinity).padding(24)
+                .scrollIndicators(.hidden)
+            } else {
+                ContentUnavailableView("Sound couldn’t be opened", systemImage: "speaker.slash",
+                    description: Text("Close this page and try again."))
             }
-            .background {
-                ZStack {
-                    Color.canvas
-                    EngravedSky(plate: SkyRotation.forSlot("sound"), placement: .headerEnd, intensity: 0.45)
-                }.ignoresSafeArea()
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Close Sound")
-                }
-            }
-            .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
         }
-        .preferredColorScheme(.dark).tint(.gold)
-        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in tick() }
+        .foregroundStyle(.ink)
+        .background(Color.canvas.ignoresSafeArea())
+        .tint(.gold)
+        .sheet(item: $panel) { sheet($0) }
+        .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
+        .onReceive(Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()) { _ in tick() }
         .onChange(of: scenePhase) { _, value in if value != .active { audio.pause() } }
         .onChange(of: paywall) { _, showing in if showing { audio.pause() } }
+        .onChange(of: volume) { _, value in audio.setVolume(value) }
         .onChange(of: AccountPresentation.shared.isPremium) { _, pro in
             if !pro && locked(selectedHz) { audio.pause(); selectedHz = 432; elapsed = 0 }
         }
@@ -73,7 +94,7 @@ struct SoundView: View {
         .modifier(RemoteFeatureGate(key: "sound", title: "Sound"))
         #if DEBUG
         .task {
-            // Store recordings (`-orbitaraLive YES`): press play so the breathing circle moves.
+            // Store recordings (`-orbitaraLive YES`): press play so the breathing line moves.
             guard DebugLaunch.live, !audio.isPlaying else { return }
             try? await Task.sleep(for: .seconds(1.5))
             togglePlay()
@@ -81,100 +102,310 @@ struct SoundView: View {
         #endif
         .sensoryFeedback(.success, trigger: finished)
         .sensoryFeedback(.selection, trigger: selectedHz)
+        // A soft tap as each breathing phase turns, so the rhythm can be felt with eyes closed.
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: audio.isPlaying ? phaseIndex : -1)
     }
 
-    private var needPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("What do you need right now?")
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(needs, id: \.0) { label, hz in
-                        Button { choose(hz) } label: {
-                            HStack(spacing: 6) {
-                                Text(label)
-                                if locked(hz) { Image(systemName: "lock").accessibilityLabel("Pro") }
-                            }
-                            .textStyle(.todayCaption.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(selectedHz == hz ? Color.cardInset : .clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(selectedHz == hz ? Color.gold : Color.hairline))
-                        }
-                        .accessibilityAddTraits(selectedHz == hz ? .isSelected : [])
+    // MARK: The player
+
+    private var topBar: some View {
+        HStack(spacing: 4) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44)
+            }
+            .foregroundStyle(.ink)
+            .accessibilityLabel("Back")
+            Text("Sound Sanctuary")
+                .font(OrbitaraFont.sans(17, .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { guideHz = nil; panel = .guide } label: {
+                Image(systemName: "info.circle").font(.system(size: 19)).frame(width: 44, height: 44)
+            }
+            .foregroundStyle(.inkSecondary)
+            .accessibilityLabel("Listening guide")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 56)
+    }
+
+    private var cover: some View {
+        Group {
+            if let image = UIImage(named: "sanctuary_water.jpg") {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Color.cardInset
+            }
+        }
+        .frame(height: typeSize.isAccessibilitySize ? 112 : 168)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private func heading(_ tone: WellnessCopy.Tone) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title(tone.hz)).font(OrbitaraFont.serif(34))
+                    Spacer(minLength: 12)
+                    hzLabel(tone.hz)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title(tone.hz)).font(OrbitaraFont.serif(30))
+                    hzLabel(tone.hz)
+                }
+            }
+            Text(tone.oneLine)
+                .font(OrbitaraFont.sans(14))
+                .lineSpacing(4)
+                .foregroundStyle(.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .id(tone.hz)
+        .transition(.opacity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: tone.hz)
+    }
+
+    private func hzLabel(_ hz: Int) -> some View {
+        Text("\(hz) Hz").font(.system(size: 14, design: .monospaced)).foregroundStyle(.gold)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            sideControl(symbol: "clock", label: timerMinutes == 0 ? "No timer" : "\(timerMinutes) min") { panel = .timer }
+                .accessibilityLabel("Sleep timer, \(timerMinutes == 0 ? "no timer" : "\(timerMinutes) minutes")")
+            Button { togglePlay() } label: {
+                Image(systemName: locked(selectedHz) ? "lock.fill" : audio.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.canvas)
+                    .offset(x: audio.isPlaying || locked(selectedHz) ? 0 : 2)
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(Color.ink))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(locked(selectedHz) ? "Open this tone with Pro" : audio.isPlaying ? "Pause sound"
+                : finished ? "Start again" : elapsed > 0 ? "Resume sound" : "Play sound")
+            sideControl(symbol: volume == 0 ? "speaker.slash" : "speaker.wave.2", label: "Volume") { panel = .volume }
+        }
+    }
+
+    private func sideControl(symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(.inkSecondary)
+                Text(label).font(OrbitaraFont.sans(13)).foregroundStyle(.ink)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var status: some View {
+        let text = finished ? "Session complete" : audio.isPlaying ? Self.phases[phaseIndex] : elapsed > 0 ? "Paused" : "Ready to listen"
+        let seconds = timerMinutes > 0 ? max(0, timerMinutes * 60 - Int(elapsed)) : Int(elapsed)
+        let clock = String(format: "%d:%02d", seconds / 60, seconds % 60) + (timerMinutes > 0 ? " remaining" : "")
+        return HStack {
+            Text(text).font(OrbitaraFont.sans(12)).foregroundStyle(.inkSecondary)
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.3), value: text)
+                .accessibilityAddTraits(.updatesFrequently)
+            Spacer()
+            Text(clock).font(.system(size: 11, design: .monospaced)).foregroundStyle(.inkSecondary).monospacedDigit()
+        }
+        .frame(minHeight: 30)
+    }
+
+    // MARK: The library
+
+    private var toneList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Choose a tone").font(OrbitaraFont.sans(19, .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Find a tone") { panel = .needs }
+                    .font(OrbitaraFont.sans(13))
+                    .foregroundStyle(.gold)
+                    .frame(minHeight: 48)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(tones.enumerated()), id: \.element.hz) { index, item in
+                    toneRow(item)
+                    if index < tones.count - 1 {
+                        Rectangle().fill(Color.hairline).frame(height: 0.5).padding(.leading, 74)
                     }
                 }
-            }.scrollIndicators(.hidden)
-        }
-    }
-
-    private func player(_ tone: WellnessCopy.Tone) -> some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle().strokeBorder(Color.gold.opacity(0.6), lineWidth: 1)
-                    .background(Circle().fill(Color.gold.opacity(0.06)))
-                    .scaleEffect(reduceMotion ? 0.86 : audio.isPlaying && phaseIndex < 2 ? 1 : 0.74)
-                    .animation(reduceMotion ? nil : .linear(duration: 4), value: phaseIndex)
-                    .accessibilityHidden(true)
-                Text(phaseText).textStyle(.heroHeadline.size(26, lineHeight: 32))
-                    .multilineTextAlignment(.center).padding(32)
             }
-            .frame(maxWidth: 300).frame(minHeight: typeSize.isAccessibilitySize ? 360 : 260)
-            Text("\(tone.hz) Hz · \(tone.name) · \(timeText)")
-                .textStyle(.todayCaption).foregroundStyle(.inkSecondary).multilineTextAlignment(.center)
-            if finished {
-                Text(sessions == 1 ? "One session done. Notice how your shoulders feel." : "\(sessions) sessions done tonight.")
-                    .textStyle(.ritual).multilineTextAlignment(.center)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    private func toneRow(_ item: WellnessCopy.Tone) -> some View {
+        let active = item.hz == selectedHz
+        let pro = locked(item.hz)
+        return HStack(spacing: 0) {
+            Button { choose(item.hz) } label: {
+                HStack(spacing: 0) {
+                    Text("\(item.hz)")
+                        .font(.system(size: 14, design: .monospaced))
+                        .foregroundStyle(active ? Color.gold : Color.inkSecondary)
+                        .frame(minWidth: 48, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(title(item.hz)).font(OrbitaraFont.sans(16, .medium)).foregroundStyle(.ink)
+                            // Pro sits with the name, the same on every locked row.
+                            if pro {
+                                Text("PRO")
+                                    .font(OrbitaraFont.sans(9, .semibold)).tracking(0.8)
+                                    .foregroundStyle(.gold)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.gold.opacity(0.5), lineWidth: 0.8))
+                            }
+                        }
+                        Text(item.moments.first ?? "").font(OrbitaraFont.sans(12)).foregroundStyle(.inkSecondary)
+                    }
+                    .padding(.horizontal, 10)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
             }
-            PrimaryPill(audio.isPlaying ? "Pause" : finished ? "Play again" : "Play \(tone.hz) Hz") { togglePlay() }
-            if let error = audio.error { Text(error).textStyle(.todayCaption).foregroundStyle(.inkSecondary) }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title(item.hz)), \(item.hz) hertz, \(item.moments.first ?? "")")
+            .accessibilityValue(pro ? "Requires Pro" : "")
+            .accessibilityAddTraits(active ? [.isSelected] : [])
+            // One trailing slot, the same width on every row: the tick on the tone that is on,
+            // an ⓘ for the guide on every other one.
+            Group {
+                if active {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.gold)
+                        .accessibilityHidden(true)
+                } else {
+                    Button { guideHz = item.hz; panel = .guide } label: {
+                        Image(systemName: "info.circle").font(.system(size: 17)).foregroundStyle(.inkSecondary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("About \(item.hz) Hz")
+                }
+            }
+            .frame(width: 44, height: 44)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.leading, 16).padding(.trailing, 6)
+        .background(active ? Color.gold.opacity(0.06) : Color.clear)
     }
 
-    private var timerPicker: some View {
-        Picker("Session timer", selection: $timerMinutes) {
-            ForEach([5, 10, 15, 20, 30, 0], id: \.self) { value in
-                Text(value == 0 ? "No timer" : "\(value) min").tag(value)
+    private var guideRow: some View {
+        Button { guideHz = nil; panel = .guide } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "headphones").font(.system(size: 17)).foregroundStyle(.inkSecondary)
+                Text("About your listening session").font(OrbitaraFont.sans(14)).foregroundStyle(.inkSecondary)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(.inkSecondary)
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Sheets
+
+    private func sheet(_ shown: Panel) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch shown {
+                    case .timer:
+                        note("The tone stops when your time is up.")
+                        ForEach(Self.timers, id: \.self) { minutes in
+                            choice(minutes == 0 ? "No timer" : "\(minutes) minutes", selected: minutes == timerMinutes) {
+                                timerMinutes = minutes
+                                elapsed = 0; finished = false; lastTick = ProcessInfo.processInfo.systemUptime
+                                panel = nil
+                            }
+                        }
+                    case .volume:
+                        note("Start low and find a comfortable level.")
+                        HStack(spacing: 14) {
+                            Image(systemName: "speaker").foregroundStyle(.inkSecondary)
+                            Slider(value: $volume, in: 0 ... 1).tint(.ink).accessibilityLabel("Sound volume")
+                            Image(systemName: "speaker.wave.3").foregroundStyle(.inkSecondary)
+                        }
+                        .padding(.top, 20)
+                    case .needs:
+                        ForEach(Self.needs, id: \.0) { need, hz in
+                            Button { choose(hz); panel = nil } label: {
+                                HStack {
+                                    Text(need).font(OrbitaraFont.sans(16)).foregroundStyle(.ink)
+                                    Spacer()
+                                    Text(locked(hz) ? "\(hz) Hz · Pro" : "\(hz) Hz").font(OrbitaraFont.sans(12)).foregroundStyle(.inkSecondary)
+                                }
+                                .frame(minHeight: 56)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Rectangle().fill(Color.hairline).frame(height: 0.5)
+                        }
+                    case .guide:
+                        if let item = tones.first(where: { $0.hz == (guideHz ?? selectedHz) }) {
+                            section("\(item.hz) Hz · \(item.name)", item.ritual)
+                            section("Good moments for this tone", item.moments.joined(separator: "\n"))
+                            section("The breathing rhythm", "Four seconds in, hold, out, rest. Follow the line while you listen, or simply breathe at your own pace.")
+                            section("Where it comes from", item.story)
+                            section(item.evidence, item.evidenceNote)
+                            Text("Cover: NASA Earth Observatory / ocean surface, Red Sea.")
+                                .font(OrbitaraFont.sans(10)).foregroundStyle(.inkSecondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
+            }
+            .background(Color.card.ignoresSafeArea())
+            .navigationTitle(shown.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { panel = nil }.foregroundStyle(.gold) }
             }
         }
-        .pickerStyle(.menu).frame(minHeight: 44)
-        .onChange(of: timerMinutes) { elapsed = 0; finished = false; lastTick = ProcessInfo.processInfo.systemUptime }
+        .presentationDetents(shown == .guide || shown == .needs ? [.medium, .large] : [.medium])
+        .presentationCornerRadius(28)
+        .presentationBackground(Color.card)
+        .tint(.gold)
     }
 
-    private func toneCard(_ item: WellnessCopy.Tone) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("\(item.hz) Hz").textStyle(.heroHeadline.size(42, lineHeight: 48)).foregroundStyle(.gold)
-            Text(item.evidence).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            Text(item.name).textStyle(.ritual.size(24, lineHeight: 30)).accessibilityAddTraits(.isHeader)
-            Text(item.oneLine).textStyle(.todayBody)
-            Eyebrow("People use it for")
-            ForEach(item.moments, id: \.self) { Text("• \($0)").textStyle(.todayBody) }
-            Eyebrow("Try it tonight")
-            Text(item.ritual).textStyle(.todayBody)
-            DisclosureGroup("The story and evidence") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(item.story)
-                    Text(item.evidenceNote)
-                }.textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 8)
+    private func note(_ text: String) -> some View {
+        Text(text).font(OrbitaraFont.sans(14)).lineSpacing(5).foregroundStyle(.inkSecondary).padding(.bottom, 14)
+    }
+
+    private func choice(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(label).font(OrbitaraFont.sans(16)).foregroundStyle(.ink)
+                Spacer()
+                if selected { Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.gold) }
             }
-            SecondaryPill(title: locked(item.hz) ? "Open with Pro" : selectedHz == item.hz ? "Selected" : "Use this tone") { choose(item.hz) }
-                .accessibilityHint(locked(item.hz) ? "Opens the Pro plans" : "Selects \(item.hz) Hz")
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
         }
-        .padding(22).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(selectedHz == item.hz ? Color.gold : Color.hairline))
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var explanation: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("Why the circle")
-            Text("Four seconds in, hold, out, rest.").textStyle(.heroHeadline.size(23, lineHeight: 30))
-            Text("This is box breathing, taught by clinicians, athletes and the military to settle the body under stress. Research on slow breathing links it to a lower heart rate and a calmer mood. The tone is there to give your attention somewhere steady to rest.")
-                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+    private func section(_ title: String, _ body: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(OrbitaraFont.sans(16, .semibold)).foregroundStyle(.ink)
+            Text(body).font(OrbitaraFont.sans(14)).lineSpacing(7).foregroundStyle(.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.bottom, 24)
     }
 
-    private var timeText: String {
-        let seconds = timerMinutes > 0 ? max(0, timerMinutes * 60 - Int(elapsed)) : Int(elapsed)
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60) + (timerMinutes > 0 ? " left" : "")
-    }
+    // MARK: Playback
 
     private func locked(_ hz: Int) -> Bool { hz != 432 && hz != 528 && !AccountPresentation.shared.isPremium }
 
@@ -187,7 +418,7 @@ struct SoundView: View {
         elapsed = 0
         finished = false
         lastTick = ProcessInfo.processInfo.systemUptime
-        if wasPlaying { _ = audio.play("freq_\(hz)", volume: 0.6) }
+        if wasPlaying { _ = audio.play("freq_\(hz)", volume: volume) }
     }
 
     private func togglePlay() {
@@ -196,7 +427,7 @@ struct SoundView: View {
         else {
             if finished { elapsed = 0; finished = false }
             lastTick = ProcessInfo.processInfo.systemUptime
-            _ = audio.play("freq_\(selectedHz)", volume: 0.6)
+            _ = audio.play("freq_\(selectedHz)", volume: volume)
         }
     }
 
@@ -209,7 +440,41 @@ struct SoundView: View {
             elapsed = Double(timerMinutes * 60)
             audio.pause()
             finished = true
-            sessions += 1
         }
+    }
+}
+
+/// One gold line that swells with the breath: in, hold full, out, rest low. Flat and faint while
+/// the tone is paused.
+private struct BreathingTrace: View {
+    let elapsed: Double
+    let playing: Bool
+    let reduceMotion: Bool
+
+    /// 0 at rest, 1 at the top of the breath.
+    private var breath: CGFloat {
+        guard playing, !reduceMotion else { return playing ? 0.5 : 0 }
+        let t = elapsed.truncatingRemainder(dividingBy: 16)
+        let eased = { (x: Double) in CGFloat(0.5 - 0.5 * cos(.pi * x)) }
+        switch t {
+        case ..<4: return eased(t / 4)
+        case ..<8: return 1
+        case ..<12: return 1 - eased((t - 8) / 4)
+        default: return 0
+        }
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let amplitude = playing ? 3 + 8 * breath : 2
+            var path = Path()
+            for i in 0 ... 100 {
+                let t = CGFloat(i) / 100
+                let point = CGPoint(x: size.width * t, y: size.height / 2 + sin(t * 2 * .pi) * amplitude * sin(t * .pi))
+                if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+            ctx.stroke(path, with: .color(Color.gold.opacity(playing ? 0.65 : 0.22)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+        }
+        .accessibilityHidden(true)
     }
 }
