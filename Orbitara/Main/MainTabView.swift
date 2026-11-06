@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// The five tabs (Android: ui/main/MainScreen.kt, MainDestination.kt and BottomNavBar.kt), under
-/// Orbitara's own floating dock, the same bar on both phones.
+/// Orbitara's own tab bar, the same bar on both phones.
 struct MainTabView: View {
     let profile: UserProfile
 
@@ -52,13 +52,6 @@ struct MainTabView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !keyboardUp {
                 OrbitaraDock(selection: Binding(get: { router.tab }, set: { router.tab = $0 }))
-                    .background(alignment: .bottom) {
-                        // Only within the dock's own height: nothing placed above the dock is covered.
-                        LinearGradient(colors: [Color.canvas.opacity(0), Color.canvas.opacity(0.85), Color.canvas],
-                                       startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(edges: .bottom)
-                            .allowsHitTesting(false)
-                    }
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -83,105 +76,77 @@ struct MainTabView: View {
     }
 }
 
-/// Orbitara's floating dock (Android: BottomNavBar, drawn the same). A glass capsule with a
-/// fine metallic rim; the chosen tab becomes a small jewel, espresso by day and gold by night,
-/// holding its icon and name, and glides to the next tab when another is chosen. The rest show
-/// their icons alone.
+/// Orbitara's tab bar (Android: BottomNavBar, drawn the same): a quiet, full-width bar resting
+/// on the page, not a floating capsule. The page's own paper under a fine hairline, five fixed
+/// places each with its icon and name, so the thumb learns where everything lives. The open tab is
+/// in full ink with a filled icon, and a slim gold ribbon on the hairline above it glides to the
+/// next tab with a soft spring.
 struct OrbitaraDock: View {
     @Binding var selection: MainTabView.Destination
 
-    @Namespace private var jewel
-    @Environment(\.colorScheme) private var colorScheme
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// The palette both phones share.
-    enum Palette {
-        static let espresso = Color(red: 0.165, green: 0.129, blue: 0.094)
-        static let champagne = Color(red: 0.95, green: 0.88, blue: 0.70)
-        static let obsidian = Color(red: 0.063, green: 0.063, blue: 0.082)
-        static let ivory = Color(red: 0.98, green: 0.969, blue: 0.941)
+    private static let ribbonWidth: CGFloat = 22
+
+    /// Taller when system text is larger, as on Android; normal sizes keep their rhythm.
+    private var barHeight: CGFloat {
+        typeSize >= .accessibility2 ? 74 : typeSize >= .xxLarge ? 66 : 58
     }
 
     var body: some View {
-        let dark = colorScheme == .dark
-        ViewThatFits(in: .horizontal) {
-            items(dark: dark, showsSelectedTitle: true)
-            items(dark: dark, showsSelectedTitle: false)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 64)
-        .background {
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill((dark ? Palette.obsidian : Palette.ivory).opacity(dark ? 0.82 : 0.86))
+        let tabs = MainTabView.Destination.allCases
+        let index = CGFloat(tabs.firstIndex(of: selection) ?? 0)
+        GeometryReader { geo in
+            let slot = geo.size.width / CGFloat(tabs.count)
+            ZStack(alignment: .topLeading) {
+                // The ribbon: a short gold mark on the hairline above the open tab. Only it moves.
+                UnevenRoundedRectangle(bottomLeadingRadius: 2, bottomTrailingRadius: 2)
+                    .fill(Color.gold)
+                    .frame(width: Self.ribbonWidth, height: 2)
+                    .offset(x: slot * index + (slot - Self.ribbonWidth) / 2)
+                    .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 480, damping: 36), value: selection)
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.self) { tab in item(tab) }
+                }
             }
         }
-        .overlay {
-            // A metallic rim: gold catching the light along the top, fading into the hairline.
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(colors: [Color.gold.opacity(dark ? 0.55 : 0.45), Color.hairline.opacity(dark ? 0.35 : 0.9)],
-                                   startPoint: .top, endPoint: .bottom),
-                    lineWidth: 0.8
-                )
+        .frame(height: barHeight)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background {
+            Color.canvas
+                .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.6) }
+                .ignoresSafeArea(edges: .bottom)
         }
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(dark ? 0.55 : 0.10), radius: 24, y: 12)
-        .shadow(color: .black.opacity(dark ? 0.30 : 0.06), radius: 3, y: 1)
-        .frame(maxWidth: 560)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func items(dark: Bool, showsSelectedTitle: Bool) -> some View {
-        HStack(spacing: 2) {
-            ForEach(MainTabView.Destination.allCases, id: \.self) { tab in
-                item(tab, dark: dark, showsSelectedTitle: showsSelectedTitle)
-            }
-        }
-    }
-
-    private func item(_ tab: MainTabView.Destination, dark: Bool, showsSelectedTitle: Bool) -> some View {
+    private func item(_ tab: MainTabView.Destination) -> some View {
         let selected = tab == selection
         return Button {
             guard !selected else { return }
-            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.82)) { selection = tab }
+            selection = tab
         } label: {
-            HStack(spacing: 7) {
+            VStack(spacing: 4) {
                 Image(systemName: tab.symbol)
                     .symbolVariant(selected ? .fill : .none)
-                    .font(.system(size: selected ? 16 : 20, weight: selected ? .semibold : .light))
-                if selected && showsSelectedTitle {
-                    Text(tab.title)
-                        .font(OrbitaraFont.sans(13, .semibold))
-                        .tracking(0.2)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
-                }
+                    .font(.system(size: 21, weight: selected ? .medium : .light))
+                    .frame(height: 24)
+                Text(tab.title)
+                    .font(OrbitaraFont.sans(11, selected ? .semibold : .medium))
+                    .tracking(0.1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? (dark ? Palette.obsidian : Palette.champagne) : Color.inkMuted)
-            .padding(.horizontal, selected && showsSelectedTitle ? 18 : 0)
-            .frame(minWidth: 44, minHeight: 42)
-            .background {
-                if selected {
-                    Capsule()
-                        .fill(dark ? Color.gold : Palette.espresso)
-                        .overlay(Capsule().strokeBorder(Color.gold.opacity(dark ? 0.0 : 0.6), lineWidth: 0.7))
-                        .shadow(color: (dark ? Color.gold : Palette.espresso).opacity(0.35), radius: 8, y: 3)
-                        .matchedGeometryEffect(id: showsSelectedTitle ? "jewel-title" : "jewel-icons", in: jewel)
-                }
-            }
-            // The jewel keeps its full width; the other tabs share what is left.
-            .fixedSize(horizontal: selected, vertical: false)
-            .frame(maxWidth: selected ? nil : .infinity)
-            .frame(height: 64)
+            .foregroundStyle(selected ? Color.ink : Color.inkMuted)
+            .animation(.easeOut(duration: 0.2), value: selected)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(DockPressStyle())
-        .layoutPriority(selected ? 1 : 0)
         .accessibilityLabel(tab.title)
         .accessibilityShowsLargeContentViewer {
             Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
