@@ -122,7 +122,7 @@ struct PaywallView: View {
         .task {
             store.configure()
             if store.packages.isEmpty { await store.loadPackages() }
-            if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first { $0.packageType == .monthly })?.identifier }
+            if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier }
         }
         .interactiveDismissDisabled(working)
         .fullScreenCover(isPresented: $showsWelcome, onDismiss: {
@@ -248,10 +248,9 @@ struct PaywallView: View {
         return "Continue with \(package.planName.lowercased())"
     }
 
-    /// Yearly and monthly side by side, each with its live price. No weekly plan (a week-long
-    /// subscription reads as a trap) and no daily figure ("₹8 a day" reads as a sales trick).
+    /// The three plans side by side, yearly first, each with its live price and a daily figure.
     @ViewBuilder private var planRow: some View {
-        let order: [PackageType] = [.annual, .monthly]
+        let order: [PackageType] = [.annual, .monthly, .weekly]
         let packages = order.compactMap { type in store.packages.first { $0.packageType == type } }
         if packages.isEmpty {
             Button {
@@ -302,6 +301,14 @@ struct PaywallView: View {
                 Text("per \(Self.period(package))")
                     .textStyle(.todayCaption.size(10.5))
                     .foregroundStyle(.inkSecondary)
+                if let perDay = Self.perDay(package) {
+                    Text("\(perDay) a day")
+                        .font(OrbitaraFont.sans(10.5, .semibold))
+                        .foregroundStyle(isSelected ? Color.gold : Color.inkSecondary)
+                        .lineLimit(scrollsCheckout ? nil : 1)
+                        .minimumScaleFactor(scrollsCheckout ? 1 : 0.8)
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 10)
@@ -352,6 +359,17 @@ struct PaywallView: View {
         }
     }
 
+    private static func perDay(_ package: Package) -> String? {
+        let days: Decimal = switch package.packageType {
+        case .weekly: 7
+        case .monthly: 30
+        case .annual: 365
+        default: 0
+        }
+        guard days > 0, let formatter = package.storeProduct.priceFormatter?.copy() as? NumberFormatter else { return nil }
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: (package.storeProduct.price / days) as NSDecimalNumber)
+    }
 
     /// The yearly plan's saving against twelve months of the monthly plan, as Android shows it.
     private func saving(for package: Package) -> Int? {
