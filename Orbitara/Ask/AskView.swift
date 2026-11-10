@@ -17,7 +17,6 @@ struct AskView: View {
         }
     })
     @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var suggestions: [String] = []
     @State private var showsLibrary = false
     @State private var libraryInsertsDraft = false
@@ -323,14 +322,6 @@ struct AskView: View {
                     Hairline()
                 }
             }
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) { discoveryLinks }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 28) { discoveryLinks }
-                    VStack(alignment: .leading, spacing: 4) { discoveryLinks }
-                }
-            }
         }
     }
 
@@ -453,44 +444,6 @@ struct AskView: View {
         .accessibilityLabel("Ask: \(text)")
     }
 
-    @ViewBuilder
-    private var discoveryLinks: some View {
-        heroLink("See all questions", symbol: "chevron.down") {
-            composing = false
-            libraryInsertsDraft = false
-            showsLibrary = true
-        }
-        heroLink("Surprise me", action: surpriseMe)
-    }
-
-    /// Plain links that can stack at larger text sizes, with a full native touch target.
-    private func heroLink(_ title: String, symbol: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title).textStyle(.ritual.size(19, lineHeight: 24))
-                if let symbol { Image(systemName: symbol).font(.system(size: 13)).accessibilityHidden(true) }
-            }
-            .foregroundStyle(.gold)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(model.isLoading)
-    }
-
-    /// Asks one question from this topic's bank, or from any free topic when this one is Pro.
-    private func surpriseMe() {
-        let bank = AskQuestionBank.shared
-        let current = bank.topicForTab(tab: model.category).flatMap { $0.isPro && !model.isPremium ? nil : $0 }
-        guard let topic = current ?? bank.topics.filter({ !$0.isPro }).randomElement(),
-              let question = FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
-                language: questionLanguage, day: Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1), count: Int32.max).randomElement()
-        else { return }
-        model.setCategory(topic.askCategory)
-        model.submit(profile: profile, question: question)
-    }
-
     private var greeting: String {
         let prefix = switch Calendar.current.component(.hour, from: .now) {
         case 5 ... 11: "Good morning"
@@ -508,16 +461,16 @@ struct AskView: View {
         let person = YourPersonStore.shared.current?.firstName
         if let topic = bank.topicForTab(tab: model.category), !topic.isPro || model.isPremium {
             suggestions = FeaturedQuestions.shared.discovery(topic: topic, personName: person,
-                language: questionLanguage, day: day, count: 5)
+                language: questionLanguage, day: day, count: 3)
         } else {
             // A routed category outside the four tabs gets Android's round-robin free editions.
-            let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.shuffled().map {
+            let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.map {
                 FeaturedQuestions.shared.discovery(topic: $0, personName: person,
                     language: questionLanguage, day: day, count: 3)
             }
             var seen = Set<String>()
             suggestions = Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
-                .filter { seen.insert($0).inserted }.prefix(5))
+                .filter { seen.insert($0).inserted }.prefix(3))
         }
     }
 
