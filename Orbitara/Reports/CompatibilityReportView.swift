@@ -105,7 +105,14 @@ struct ReportReaderView: View {
         .background(Color.canvas).tint(.gold).navigationTitle(model.prepared.kind.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showsPurchase) {
             OneTimePurchaseView(product: model.prepared.kind.product) {
-                Task { await model.checkStatus() }
+                Task {
+                    await model.checkStatus()
+                    // A report bought from this couple's page is for this couple: open it now
+                    // rather than asking again (Android opens it straight after the purchase).
+                    if model.prepared.kind == .compatibility, !model.unlocked, model.statusKnown {
+                        await model.write(allowSpend: true)
+                    }
+                }
             }
         }
         .confirmationDialog("Use one report for \(model.document.title)?", isPresented: $confirmsUse, titleVisibility: .visible) {

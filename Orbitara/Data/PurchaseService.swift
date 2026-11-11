@@ -14,8 +14,19 @@ final class PurchaseService {
         case success, cancelled, failure(String)
     }
 
-    /// The entitlement Android uses for Pro.
-    static let proEntitlement = "pro"
+    /// The entitlement names Android (PREMIUM_ENTITLEMENT_ID) and the server accept for Pro.
+    static let proEntitlements = ["pro", "Astrocat Pro"]
+    /// The server's NATAL_CHART_ENTITLEMENT_ID default.
+    static let natalEntitlements = ["natal_chart", "natal_chart_lifetime"]
+    /// Pro plan ids, for plans the current offering does not carry (Android: SubscriptionManager).
+    private static let planProducts: [String: PackageType] = [
+        "orbitara_pro_weekly": .weekly, "orbitara_pro_monthly": .monthly, "orbitara_pro_annual": .annual,
+    ]
+    /// Marks a package built straight from an App Store product rather than taken from an offering.
+    private static let storeOffering = "orbitara.store"
+    /// A checkout the store never recorded is released after this long, so a closed app or a
+    /// declined payment can't lock a report away for good.
+    private static let pendingGrace: TimeInterval = 30 * 60
 
     private(set) var isConfigured = false
     private var proEntitled = false
@@ -40,6 +51,9 @@ final class PurchaseService {
         let uid: String
         let product: OneTimeProduct
         let previousBalance: Int
+        /// The store's transactions for this product before checkout. Nil when they couldn't be read.
+        var previousTransactions: Set<String>? = nil
+        var startedAt: Date? = nil
     }
 
     private func productKey(_ uid: String, _ product: OneTimeProduct) -> String {
@@ -115,11 +129,59 @@ final class PurchaseService {
               uid == AuthService.shared.accountKey,
               await refreshProductBalance(product), uid == AuthService.shared.accountKey else { return false }
         if let pending = pendingProducts[product.rawValue] {
-            guard productBalance(product) >= pending.previousBalance + 1 else { return false }
+            guard productBalance(product) >= pending.previousBalance + 1 else {
+                // Paid and not delivered yet stays pending. A checkout the store never recorded
+                // (the app closed on the payment sheet) is let go once it is old enough.
+                if let started = pending.startedAt, Date().timeIntervalSince(started) > Self.pendingGrace,
+                   !(await storeRecorded(product, since: pending)), uid == AuthService.shared.accountKey {
+                    forgetPending(product, uid: uid)
+                }
+                return false
+            }
             forgetPending(product, uid: uid)
             Telemetry.shared.record(.unlocked(product.telemetrySurface), owner: uid)
         }
         return productBalance(product) > 0 || (product == .partnerChange && YourPersonStore.shared.changesLeft > 0)
+    }
+
+    /// This product's store transactions, read fresh from RevenueCat. Nil when they can't be read.
+    private func storeTransactions(_ product: String) async -> Set<String>? {
+        guard hasCurrentAccount, let info = try? await Purchases.shared.customerInfo(fetchPolicy: .fetchCurrent),
+              hasCurrentAccount else { return nil }
+        return Set(info.nonSubscriptions.filter { $0.productIdentifier == product }.map(\.transactionIdentifier))
+    }
+
+    /// Whether the store holds a transaction for this product made since checkout opened.
+    /// Unknown counts as recorded, so a checkout is never let go on a guess.
+    private func storeRecorded(_ product: OneTimeProduct, since pending: PendingProduct) async -> Bool {
+        guard let before = pending.previousTransactions, let now = await storeTransactions(product.rawValue) else { return true }
+        return !now.subtracting(before).isEmpty
+    }
+
+    /// RevenueCat errors that mean the App Store itself said no. A network or server error after
+    /// payment is not one of them: the charge may have gone through and is still being posted.
+    private static func storeDeclined(_ error: Error) -> String? {
+        guard let code = error as? RevenueCat.ErrorCode else { return nil }
+        switch code {
+        case .purchaseNotAllowedError:
+            return "Purchases aren't allowed on this iPhone. Check your Screen Time and App Store settings."
+        case .productNotAvailableForPurchaseError, .purchaseInvalidError, .ineligibleError:
+            return "This isn't available from your App Store account right now. Please try again later."
+        case .paymentPendingError:
+            return "Your purchase is waiting for approval. It will unlock here as soon as it's approved."
+        case .storeProblemError:
+            return "The App Store didn't finish the purchase. Please try again."
+        default:
+            return nil
+        }
+    }
+
+    /// Products bought from an offering go through the offering, so RevenueCat can attribute them.
+    private func buy(_ package: Package) async throws -> PurchaseResultData {
+        if package.presentedOfferingContext.offeringIdentifier == Self.storeOffering {
+            return try await Purchases.shared.purchase(product: package.storeProduct)
+        }
+        return try await Purchases.shared.purchase(package: package)
     }
 
     func purchaseProduct(_ product: OneTimeProduct) async -> QuestionOutcome {
@@ -138,14 +200,16 @@ final class PurchaseService {
             return .failure("Couldn’t check your account. Please try again when you’re online.")
         }
         if productBalance(product) > 0 || (product == .partnerChange && YourPersonStore.shared.changesLeft > 0) { return .delivered }
-        let pending = PendingProduct(uid: uid, product: product, previousBalance: productBalance(product))
+        let pending = PendingProduct(uid: uid, product: product, previousBalance: productBalance(product),
+                                     previousTransactions: await storeTransactions(product.rawValue), startedAt: Date())
+        guard uid == AuthService.shared.accountKey else { return .failure("Your account changed. Please try again.") }
         // Persist BEFORE opening checkout: a process exit after payment cannot invite a second purchase.
         guard let data = try? JSONEncoder().encode(pending) else { return .failure("Couldn’t start checkout. Please try again.") }
         UserDefaults.standard.set(data, forKey: productKey(uid, product))
         pendingProducts[product.rawValue] = pending
         do {
             Telemetry.checkout(package.storeProduct, surface: product.telemetrySurface, completed: false, owner: uid)
-            let result = try await Purchases.shared.purchase(package: package)
+            let result = try await buy(package)
             if result.userCancelled {
                 Telemetry.shared.record(.purchaseFailed(product.telemetrySurface, reason: .cancelled), owner: uid)
                 forgetPending(product, uid: uid)
@@ -161,10 +225,21 @@ final class PurchaseService {
                 forgetPending(product, uid: uid)
                 return .cancelled
             }
-            // An ambiguous store response must be checked before another charge is offered.
             Telemetry.shared.record(.purchaseFailed(product.telemetrySurface, reason: .store), owner: uid)
             Telemetry.shared.report(.purchase, .store, owner: uid)
-            return .pending
+            guard uid == AuthService.shared.accountKey else { return .pending }
+            // Already owned (a durable report bought before): the server check delivers it.
+            if let rc = error as? RevenueCat.ErrorCode, rc == .productAlreadyPurchasedError {
+                return await checkProduct(product) ? .delivered : .pending
+            }
+            // The App Store said no and recorded nothing: no charge, so the reader may try again.
+            // Anything ambiguous stays pending and is checked before another charge is offered.
+            if let declined = Self.storeDeclined(error), !(await storeRecorded(product, since: pending)),
+               uid == AuthService.shared.accountKey {
+                forgetPending(product, uid: uid)
+                return .failure(declined)
+            }
+            return await checkProduct(product) ? .delivered : .pending
         }
     }
 
@@ -251,23 +326,41 @@ final class PurchaseService {
         loadingPackages = true
         loadFailed = false
         defer { loadingPackages = false }
-        do {
-            let offerings = try await Purchases.shared.offerings()
-            let all = offerings.all.values.flatMap { $0.availablePackages }
-            productPackages = Dictionary(all.compactMap { package in
-                OneTimeProduct(rawValue: package.storeProduct.productIdentifier).map { ($0.rawValue, package) }
-            }, uniquingKeysWith: { first, _ in first })
-            questionPackages = Dictionary(all.compactMap { package in
-                QuestionPack(rawValue: package.storeProduct.productIdentifier).map { ($0.rawValue, package) }
-            }, uniquingKeysWith: { first, _ in first })
-            let order: [PackageType] = [.weekly, .monthly, .annual]
-            packages = (offerings.current?.availablePackages ?? [])
-                .filter { order.contains($0.packageType) }
-                .sorted { (order.firstIndex(of: $0.packageType) ?? 9) < (order.firstIndex(of: $1.packageType) ?? 9) }
-            loadFailed = packages.isEmpty
-        } catch {
-            loadFailed = true
+        let offerings = try? await Purchases.shared.offerings()
+        let all = offerings?.all.values.flatMap { $0.availablePackages } ?? []
+        var products = Dictionary(all.compactMap { package in
+            OneTimeProduct(rawValue: package.storeProduct.productIdentifier).map { ($0.rawValue, package) }
+        }, uniquingKeysWith: { first, _ in first })
+        var questions = Dictionary(all.compactMap { package in
+            QuestionPack(rawValue: package.storeProduct.productIdentifier).map { ($0.rawValue, package) }
+        }, uniquingKeysWith: { first, _ in first })
+        let order: [PackageType] = [.weekly, .monthly, .annual]
+        var plans = (offerings?.current?.availablePackages ?? []).filter { order.contains($0.packageType) }
+
+        // Products set up in App Store Connect and RevenueCat but not attached to an offering are
+        // still sold, so ask the store for them directly (Android: BillingManager.fetchMissingFromStore).
+        // Without this a report missing from the offering showed "unavailable" for good.
+        let missing = OneTimeProduct.allCases.map(\.rawValue).filter { products[$0] == nil }
+            + QuestionPack.allCases.map(\.rawValue).filter { questions[$0] == nil }
+            + Self.planProducts.filter { plan in !plans.contains { $0.packageType == plan.value } }.map(\.key)
+        if !missing.isEmpty {
+            for product in await Purchases.shared.products(missing) {
+                let id = product.productIdentifier
+                let type = Self.planProducts[id] ?? .custom
+                let package = Package(identifier: id, packageType: type, storeProduct: product,
+                                      offeringIdentifier: Self.storeOffering, webCheckoutUrl: nil)
+                if OneTimeProduct(rawValue: id) != nil, products[id] == nil { products[id] = package }
+                if QuestionPack(rawValue: id) != nil, questions[id] == nil { questions[id] = package }
+                if type != .custom, !plans.contains(where: { $0.packageType == type }) { plans.append(package) }
+            }
         }
+        // A failed load keeps what an earlier one found.
+        if offerings != nil || !products.isEmpty { productPackages = products }
+        if offerings != nil || !questions.isEmpty { questionPackages = questions }
+        if offerings != nil || !plans.isEmpty {
+            packages = plans.sorted { (order.firstIndex(of: $0.packageType) ?? 9) < (order.firstIndex(of: $1.packageType) ?? 9) }
+        }
+        loadFailed = packages.isEmpty
     }
 
     /// A completed store receipt stays pending until the server shows its questions.
@@ -290,7 +383,7 @@ final class PurchaseService {
         guard !AccountState.shared.isPremium else { return .failure("Your Pro plan already includes questions.") }
         do {
             Telemetry.checkout(package.storeProduct, surface: .credits, completed: false, owner: uid)
-            let result = try await Purchases.shared.purchase(package: package)
+            let result = try await buy(package)
             if result.userCancelled { Telemetry.shared.record(.purchaseFailed(.credits, reason: .cancelled), owner: uid); return .cancelled }
             Telemetry.checkout(package.storeProduct, surface: .credits, completed: true, owner: uid)
             let receipt = PendingQuestion(uid: uid, previousBalance: before, questions: pack.questions)
@@ -338,14 +431,16 @@ final class PurchaseService {
         }
         do {
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: false, owner: uid)
-            let result = try await Purchases.shared.purchase(package: package)
+            let result = try await buy(package)
             if result.userCancelled { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             guard uid == AuthService.shared.accountKey else { return .failure("Your account changed. Sign back in to check your purchase.") }
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: true, owner: uid)
             apply(result.customerInfo)
             await AccountState.shared.syncPurchases()
-            if isPro { Telemetry.shared.record(.unlocked(.subscription), owner: uid) }
-            return isPro ? .success : .failure("Your purchase went through, but Pro isn't showing yet. Try Restore in a moment.")
+            // The server's word counts too: it reads the same purchase under any entitlement name.
+            let active = AccountState.shared.isPremium
+            if active { Telemetry.shared.record(.unlocked(.subscription), owner: uid) }
+            return active ? .success : .failure("Your purchase went through, but Pro isn't showing yet. Try Restore in a moment.")
         } catch {
             if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             Telemetry.shared.record(.purchaseFailed(.subscription, reason: .store), owner: uid)
@@ -370,8 +465,14 @@ final class PurchaseService {
             guard uid == AuthService.shared.accountKey else { return .failure("Your account changed. Sign back in to restore purchases.") }
             apply(info)
             await AccountState.shared.syncPurchases()
-            Telemetry.shared.record(.restored(succeeded: isPro || hasNatalChartAccess, entitlements: info.entitlements.active.count), owner: uid)
-            return isPro ? .success : .failure("No Orbitara Pro purchase was found for this Apple Account.")
+            let account = AccountState.shared
+            let pro = account.isPremium
+            let reports = hasNatalChartAccess || account.natalChartUnlocked || account.forecast2027Unlocked
+            Telemetry.shared.record(.restored(succeeded: pro || reports, entitlements: info.entitlements.active.count), owner: uid)
+            if pro { return .success }
+            return .failure(reports
+                ? "Your reports are restored. No Orbitara Pro subscription was found for this Apple Account."
+                : "No Orbitara purchases were found for this Apple Account.")
         } catch {
             Telemetry.shared.record(.restored(succeeded: false, entitlements: 0), owner: uid)
             Telemetry.shared.report(.restore, .store, owner: uid)
@@ -380,8 +481,11 @@ final class PurchaseService {
     }
 
     private func apply(_ info: CustomerInfo) {
-        proEntitled = info.entitlements[Self.proEntitlement]?.isActive == true
-        natalEntitled = info.entitlements["natal_chart"]?.isActive == true
+        let active = info.entitlements.active
+        // A subscription under some other entitlement name is still Pro: it always carries an
+        // expiry, and the lifetime chart never does (Android: BillingManager.handleCustomerInfo).
+        proEntitled = Self.proEntitlements.contains { active[$0] != nil } || active.values.contains { $0.expirationDate != nil }
+        natalEntitled = Self.natalEntitlements.contains { active[$0] != nil }
     }
 }
 

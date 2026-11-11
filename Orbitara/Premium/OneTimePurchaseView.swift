@@ -31,7 +31,7 @@ struct OneTimePurchaseView: View {
                         Text(product == .partnerChange ? "Your change is ready. Return to the editor and tap Save when you’re ready." : product == .compatibilityReport ? "Your report allowance is ready. Return to the preview to open this couple’s report." : "Your report is unlocked. Continue to read it.")
                         Button("Continue") { dismiss(); onDelivered() }
                     } else if store.isPending(product) {
-                        Text("We’re checking a checkout for your account. Check its status before trying another purchase.")
+                        Text("Your last checkout is still being confirmed. Check it before buying again.")
                         Button("Check purchase") { check() }.disabled(working)
                         Button("Contact support") {
                             if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
@@ -83,8 +83,9 @@ struct OneTimePurchaseView: View {
             defer { working = false }
             guard uid == AuthService.shared.accountKey else { return }
             switch result {
-            case .delivered: delivered = true
-            case .pending: message = "Your checkout needs confirmation. Please check again shortly, or contact support."
+            // Paid and delivered: straight back to what was bought, no extra tap.
+            case .delivered: dismiss(); onDelivered()
+            case .pending: message = "Your payment is still being confirmed. Tap Check purchase in a minute."
             case .cancelled: break
             case .failure(let text): message = text
             }
@@ -100,7 +101,7 @@ struct OneTimePurchaseView: View {
             defer { working = false }
             guard uid == AuthService.shared.accountKey else { return }
             delivered = ready
-            if !ready { message = store.isPending(product) ? "Your checkout is still being checked. Please contact support before buying again." : nil }
+            if !ready { message = store.isPending(product) ? "We haven’t received this payment yet. Check again in a minute, or contact support if you were charged." : nil }
         }
     }
 
