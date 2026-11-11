@@ -103,6 +103,8 @@ final class StreakStore {
                 } else {
                     let lost = current
                     current = 1
+                    // The new run earns its own freezes from day 7 (Android: StreakManager).
+                    defaults.removeObject(forKey: Key.lastFreezeGrantAt)
                     if lost >= Self.minRecoverable {
                         defaults.set(lost, forKey: Key.recoverable)
                         defaults.set(todayKey, forKey: Key.recoveryDeadline)
@@ -193,7 +195,10 @@ final class StreakStore {
         let json = response.flatMap { try? JSONSerialization.jsonObject(with: $0.data) as? [String: Any] }
         if let response, (200 ..< 300).contains(response.status), json?["granted"] as? Bool == true,
            json?["day"] as? Int == milestone.day {
-            claimNotice = "Opened: \(milestone.rewardLabel)"
+            // Each reward pays once per account; a repeat claim says so rather than announcing it.
+            claimNotice = json?["alreadyClaimed"] as? Bool == true
+                ? "Already opened on this account. Each reward opens once."
+                : "Opened: \(milestone.rewardLabel)"
             guard !Task.isCancelled else { return false }
             await AccountState.shared.refresh()
             return epoch == generation && owner == AuthService.shared.accountKey && !Task.isCancelled
