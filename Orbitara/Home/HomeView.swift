@@ -45,6 +45,7 @@ struct HomeView: View {
         NavigationStack {
             ZStack {
                 Color.canvas.ignoresSafeArea()
+                ElementWash(plate: topPlate)
                 EngravedSky(plate: topPlate, placement: .headerEnd, intensity: 0.85)
                 LowerSky(plate: SkyRotation.forSlot("today_foot", pool: SkyRotation.companions))
 

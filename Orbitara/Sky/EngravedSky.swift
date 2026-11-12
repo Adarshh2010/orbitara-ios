@@ -185,3 +185,40 @@ struct LowerSky: View {
         .accessibilityHidden(true)
     }
 }
+
+/// A soft colour from the top of the page in the element of the plate's sign, fading out by three
+/// quarters of the way down (Android: HomeBackdrop.elementWash). Companion plates get parchment.
+struct ElementWash: View {
+    var plate: SkyPlate?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var wash: Color {
+        let (day, night): (UInt32, UInt32) = switch plate {
+        case .aries, .leo, .sagittarius: (0xE2B49A, 0x7A3B24)
+        case .taurus, .virgo, .capricorn: (0xC9D2B4, 0x3F4A2C)
+        case .gemini, .libra, .aquarius: (0xBFCCDD, 0x2C3B55)
+        case .cancer, .scorpio, .pisces: (0xB9D0CF, 0x1E4146)
+        default: (0xE6D9C3, 0x3A3024)
+        }
+        let dark = colorScheme == .dark
+        let rgb = dark ? night : day
+        return Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+            .opacity(dark ? 0.30 : 0.32)
+    }
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: wash, location: 0),
+                .init(color: wash.opacity(0.35), location: 0.42),
+                .init(color: .clear, location: 0.75),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
