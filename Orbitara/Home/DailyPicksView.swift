@@ -26,12 +26,12 @@ struct DailyPicksView: View {
     private func row(_ pick: DailyReadingViewData.Pick) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
         return layout {
             Text(pick.label).textStyle(.ritual.size(18, lineHeight: 24)).foregroundStyle(.gold)
                 .frame(width: typeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(pick.value).textStyle(.todayBody).foregroundStyle(.ink)
+                Text(pick.value).textStyle(.editorialTitle).foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if pick.explanation != nil {
                     Image(systemName: "info.circle").font(.caption).foregroundStyle(.inkMuted).accessibilityHidden(true)

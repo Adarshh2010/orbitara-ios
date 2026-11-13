@@ -13,8 +13,6 @@ struct BirthPlaceView: View {
     @State private var resolving = false
     @FocusState private var searching: Bool
 
-    private static let popularIndia = ["Mumbai, India", "Delhi, India", "Bengaluru, India", "Hyderabad, India", "Chennai, India", "Kolkata, India", "Pune, India"]
-    private static let popularWorld = ["New York, USA", "London, UK", "Dubai, UAE", "Singapore", "Tokyo, Japan", "San Francisco, USA", "Toronto, Canada", "Sydney, Australia"]
 
     private var confirmed: Bool { !profile.birthPlace.isEmpty && profile.latitude != nil }
 
@@ -26,8 +24,6 @@ struct BirthPlaceView: View {
                     confirmedPlace
                 } else if query.trimmingCharacters(in: .whitespaces).count >= 2 {
                     suggestions
-                } else {
-                    popular
                 }
             }
             .frame(maxWidth: 420)
@@ -88,27 +84,6 @@ struct BirthPlaceView: View {
                 }
                 .buttonStyle(.plain)
                 Hairline()
-            }
-        }
-    }
-
-    private var popular: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("Popular cities")
-            ForEach([Self.popularIndia, Self.popularWorld], id: \.self) { group in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(group, id: \.self) { city in
-                            Button(city) { choose(named: city) }
-                                .textStyle(.bodySmall.weight(.medium))
-                                .foregroundStyle(.ink)
-                                .padding(.horizontal, 14)
-                                .frame(height: 36)
-                                .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 0.8))
-                                .buttonStyle(.orbitaraPress)
-                        }
-                    }
-                }
             }
         }
     }

@@ -213,7 +213,7 @@ private struct BigThreeChapterView: View {
                 .padding(.top, 16)
             if !chapter.summary.isEmpty {
                 Text(chapter.summary)
-                    .textStyle(.todayBody.size(17, lineHeight: 27))
+                    .textStyle(.todayReading)
                     .foregroundStyle(Color.ink)
                     .padding(.top, 10)
             }
@@ -240,14 +240,14 @@ private struct BigThreeChapterView: View {
                                 .foregroundStyle(Color.gold)
                                 .padding(.top, 16)
                             if !section.body.isEmpty {
-                                Text(section.body).textStyle(.todayBody.size(17, lineHeight: 27)).foregroundStyle(Color.ink).padding(.top, 6)
+                                Text(section.body).textStyle(.todayReading).foregroundStyle(Color.ink).padding(.top, 6)
                             }
                             ForEach(section.bullets, id: \.self) { bullet in
                                 HStack(alignment: .top, spacing: 10) {
                                     Text("—").foregroundStyle(Color.gold)
                                     Text(bullet).foregroundStyle(Color.ink)
                                 }
-                                .textStyle(.todayBody.size(17, lineHeight: 27))
+                                .textStyle(.todayBody)
                                 .padding(.top, 6)
                             }
                         }

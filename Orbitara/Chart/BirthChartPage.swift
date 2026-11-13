@@ -165,11 +165,9 @@ struct BirthChartPage: View {
                 Text("Your sky, the moment you arrived").textStyle(.ritual.size(28, lineHeight: 34)).foregroundStyle(.ink)
                 if let note = s.note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted) }
             }.padding(.vertical, 6)
-            Picker("Zodiac", selection: $system) {
-                ForEach(ChartSystem.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(.selection, trigger: system)
+            // The same word tabs as Today's Sun, Moon and Rising: one idiom for another view of this.
+            WordTabs(items: ChartSystem.allCases.map { WordTabs.Item(id: $0.rawValue, label: $0.rawValue) },
+                     selected: system.rawValue) { if let chosen = ChartSystem(rawValue: $0) { system = chosen } }
             if system == .western {
                 let chart = CastChart(s)
                 NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selectedPlanet,

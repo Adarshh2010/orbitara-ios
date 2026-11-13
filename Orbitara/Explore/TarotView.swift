@@ -509,7 +509,7 @@ private struct TarotCardFront: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
             Text(card.shortMeaning)
-                .font(OrbitaraFont.sans(compact ? 7.5 : 10))
+                .font(OrbitaraFont.custom(.sans, size: compact ? 7.5 : 12))
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(compact ? 1 : 2)

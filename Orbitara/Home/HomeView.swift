@@ -31,6 +31,7 @@ struct HomeView: View {
     private var readingReady: Bool { choice?.requested == "SUN" || chartReady }
     private var sign: String { choice?.sign ?? sunSign }
     private var readingKey: String { "\(AuthService.shared.accountKey):\(dateKey):\(choice?.requested ?? "SUN"):\(readingReady ? sign : "waiting-chart")" }
+    private var firstName: String { profile.name.split(separator: " ").first.map(String.init) ?? "" }
     private struct LoadKey: Equatable { let profile: UserProfile; let reading: String }
     private var displayedReading: DailyReading? {
         profile == ProfileStore.shared.profile && readingOwner == AuthService.shared.accountKey && readingDate == dateKey && readingSign == sign && readingReady ? reading : nil
@@ -115,8 +116,12 @@ struct HomeView: View {
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
 
-                        // Clearance for the floating tab bar.
-                        Spacer(minLength: 140)
+                        // The page closes like a printed one instead of running out into blank canvas.
+                        PageEnd(title: firstName.isEmpty ? "That's your day." : "That's your day, \(firstName).",
+                                line: "A new reading tomorrow")
+                            .padding(.top, 64)
+                        // Clearance for the tab bar.
+                        Spacer(minLength: 72)
                     }
                     .background {
                         GeometryReader { geometry in

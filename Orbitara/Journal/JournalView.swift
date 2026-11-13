@@ -112,6 +112,10 @@ struct JournalView: View {
                     }
                 }
             }
+                PageEnd()
+                    .padding(.top, 40)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background {

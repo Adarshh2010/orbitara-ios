@@ -246,6 +246,13 @@ struct ProfileView: View {
                     Section {
                         Button("Log out") { confirmsLogOut = true }
                             .foregroundStyle(.ink)
+
+                Section {
+                    PageEnd(line: "Orbitara \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                        .padding(.vertical, 12)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                         Button("Delete account", role: .destructive) { showsDelete = true }
                     }
                     .listRowBackground(Color.card)

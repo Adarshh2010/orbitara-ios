@@ -19,7 +19,15 @@ struct ReadingSignPicker: View {
             if typeSize >= .xxLarge {
                 Picker("Read for", selection: selection) { options }.pickerStyle(.menu).frame(minHeight: 44)
             } else {
-                Picker("Read for", selection: selection) { options }.pickerStyle(.segmented).frame(minHeight: 44)
+                // Words over a gold rule, as on Android; the menu above serves the largest text sizes.
+                WordTabs(
+                    items: choice.options.map { option in
+                        WordTabs.Item(id: option.basis, label: option.label, enabled: option.sign != nil,
+                            spoken: option.sign.map { "Read for your \(option.label), \($0)" } ?? "\(option.label) reading unavailable without birth chart details")
+                    },
+                    selected: selection.wrappedValue,
+                    onSelect: { selection.wrappedValue = $0 }
+                )
             }
             if loading {
                 ProgressView("Finding your \(requestedLabel) sign…").textStyle(.todayCaption)

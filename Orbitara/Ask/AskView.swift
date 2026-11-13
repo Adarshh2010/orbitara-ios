@@ -311,7 +311,7 @@ struct AskView: View {
                 PrimaryPill("Add someone") { composing = false; showsPerson = true }
                 Text("Or, just you").textStyle(.ritual.size(19, lineHeight: 24)).foregroundStyle(.inkMuted)
             } else {
-                Text(greeting).textStyle(.heroHeadline.size(34, lineHeight: 40)).foregroundStyle(.ink)
+                Text(greeting).textStyle(.heroHeadline.size(40, lineHeight: 44)).foregroundStyle(.ink)
                 Text("Ask about love, work, money or timing — or what to text back, what to decide, what to do next. Every answer is read from your own chart.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
             }
@@ -445,14 +445,8 @@ struct AskView: View {
     }
 
     private var greeting: String {
-        let prefix = switch Calendar.current.component(.hour, from: .now) {
-        case 5 ... 11: "Good morning"
-        case 12 ... 16: "Good afternoon"
-        case 17 ... 21: "Good evening"
-        default: "Still up"
-        }
         let first = profile.name.split(separator: " ").first.map(String.init) ?? ""
-        return first.isEmpty ? "\(prefix)." : "\(prefix), \(first)."
+        return first.isEmpty ? "Go on. Ask it." : "Go on, \(first). Ask it."
     }
 
     private func shuffle() {
@@ -528,6 +522,7 @@ private struct AskLibrary: View {
 /// Sample conversations for store screenshots, written as Orbitara answers for the sample reader
 /// (Capricorn Sun, Sagittarius Moon, Capricorn rising). Debug builds only.
 enum AskDemo {
+    /// The page's title, in the astrologer's voice. Home already says hello; this one asks.
     struct Demo { let question: String; let answer: String; let category: String }
 
     static let all: [String: Demo] = [

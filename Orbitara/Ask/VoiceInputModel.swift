@@ -10,7 +10,7 @@ enum VoiceFailure: Error, Equatable, Sendable {
         case .permission: "Allow the microphone and speech recognition to ask with your voice."
         case .restricted: "Voice input is restricted on this phone. You can still type your question."
         case .unavailable: "Voice input isn't available in the app on this phone."
-        case .noSpeech: "I didn't catch anything. Tap to try again."
+        case .noSpeech: "I didn't catch anything. Try again."
         case .interrupted: "Something interrupted the microphone. Try again."
         }
     }

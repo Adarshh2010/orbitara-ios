@@ -79,19 +79,76 @@ struct PrimaryPill: View {
     }
 }
 
-/// The press feel shared by every tappable surface: a slight settle and a light tap.
-struct OrbitaraPressStyle: ButtonStyle {
+/// A choice set as words on the page with one gold rule that slides under the chosen one
+/// (Android: TodayWordTabs). Used where the reader switches between views of the same thing.
+struct WordTabs: View {
+    struct Item: Identifiable {
+        let id: String
+        let label: String
+        var enabled = true
+        var spoken: String?
+    }
+
+    let items: [Item]
+    let selected: String
+    let onSelect: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: configuration.isPressed)
-            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, pressed in pressed }
+    var body: some View {
+        let index = CGFloat(items.firstIndex { $0.id == selected } ?? 0)
+        HStack(spacing: 0) {
+            ForEach(items) { item in
+                let chosen = item.id == selected
+                Button { if !chosen { onSelect(item.id) } } label: {
+                    Text(item.label)
+                        .textStyle(.editorialTitle)
+                        .lineLimit(1)
+                        .foregroundStyle(chosen ? Color.ink : Color.inkMuted)
+                        .opacity(item.enabled ? 1 : 0.45)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!item.enabled)
+                .accessibilityLabel(item.spoken ?? item.label)
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+            }
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { geo in
+                let width = geo.size.width / CGFloat(max(items.count, 1))
+                Rectangle().fill(Color.gold)
+                    .frame(width: width, height: 1.6)
+                    .offset(x: width * index, y: geo.size.height - 1.6)
+                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: index)
+            }
+            .allowsHitTesting(false)
+        }
+        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
-extension ButtonStyle where Self == OrbitaraPressStyle {
-    static var orbitaraPress: OrbitaraPressStyle { OrbitaraPressStyle() }
+/// How a tab ends: the Orbitara mark and at most two quiet lines (Android: TodayColophon and
+/// PageEndMark), so no page runs out into empty canvas.
+struct PageEnd: View {
+    var title: String?
+    var line: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image("OrbitaraLogo").renderingMode(.template).resizable().scaledToFit()
+                .frame(width: 24, height: 24).foregroundStyle(Color.inkMuted.opacity(0.7))
+                .accessibilityHidden(true)
+            if let title {
+                Text(title).textStyle(.ritual).foregroundStyle(.ink).multilineTextAlignment(.center)
+                    .padding(.top, 16).accessibilityAddTraits(.isHeader)
+            }
+            if let line {
+                Text(line).textStyle(.todayCaption).foregroundStyle(.inkMuted).multilineTextAlignment(.center)
+                    .padding(.top, title == nil ? 10 : 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
 }

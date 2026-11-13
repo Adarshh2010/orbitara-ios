@@ -148,8 +148,8 @@ struct RevealPainter {
     private var radius: CGFloat { paths.radius }
     private typealias M = RevealMotion
 
-    static let small = OrbitaraFont.sans(10).monospacedDigit()
-    static let tiny = OrbitaraFont.sans(9)
+    static let small = OrbitaraFont.custom(.sans, size: 10).monospacedDigit()
+    static let tiny = OrbitaraFont.custom(.sans, size: 9)
 
     // Shapes of the hairline.
     private func ruleShape(_ left: CGFloat, _ right: CGFloat, _ y: CGFloat) -> [CGPoint] {

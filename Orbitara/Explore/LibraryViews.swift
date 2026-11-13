@@ -36,7 +36,9 @@ struct ReadablesIndex: View {
                 if typeSize >= .xxLarge {
                     Picker("Shelf", selection: $shelf) { shelfOptions }.pickerStyle(.menu)
                 } else {
-                    Picker("Shelf", selection: $shelf) { shelfOptions }.pickerStyle(.segmented).frame(minHeight: 44)
+                    WordTabs(items: shelves.map { WordTabs.Item(id: $0.label, label: $0.label) }, selected: shelf.label) { label in
+                        if let chosen = shelves.first(where: { $0.label == label }) { shelf = chosen }
+                    }
                 }
                 if !subject.isEmpty || kind != nil { Button("Clear filters", action: resetFilters) }
             }

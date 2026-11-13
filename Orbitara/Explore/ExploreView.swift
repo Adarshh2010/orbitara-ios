@@ -80,6 +80,7 @@ struct ExploreView: View {
                     LowerSky(plate: SkyRotation.forSlot("explore_foot", pool: SkyRotation.companions), placement: .footerEnd, intensity: 0.4)
                 }
                 .ignoresSafeArea()
+                    PageEnd().padding(.top, 56)
             }
             .navigationTitle("Explore")
             .toolbar(.hidden, for: .navigationBar)

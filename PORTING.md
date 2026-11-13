@@ -446,3 +446,24 @@ does not create an Auth session. [Library verification](docs/qa/ios-library-2026
 native file/failure/race and intercepted-transport checks, 113 passing shared tests, the rebuilt
 framework and passing generic app/widget SDK build. Manual UI/live-feed/device acceptance
 remains. No emulator or recurring automation was introduced.
+
+## Design discipline pass — 13–14 November 2026
+
+Both apps now follow one set of rules (Android commits 9b56631 to c50c3f7). On iOS these are written but **not yet seen running in the Simulator and not committed**.
+
+- **One type scale** (12, 13, 15, 16, 18, 21, 24, 30, 40, 44): `OrbitaraScale.snap` in `Theme/Typography.swift` applies it inside `OrbitaraFont.serif`, `OrbitaraFont.sans` and `OrbitaraTextStyle.size`. The named styles carry Android's new values. `OrbitaraFont.custom` takes a size as given and is for drawn pieces only (the tarot card faces and the reveal film use it).
+- **Word tabs** (`WordTabs` in `Theme/TodayDesign.swift`, Android `TodayWordTabs`): Sun, Moon and Rising on Today are three serif words over a sliding gold rule. This replaces the native segmented picker; the `.menu` picker still serves the largest text sizes.
+- **Daily picks**: the value is set in the serif (`.editorialTitle`), the same family as its italic label.
+- **Today ends on a colophon** (`PageEnd`): the mark, "That's your day, {first name}." and "A new reading tomorrow". Android also shows the next Moon phase in that line and ends Explore, Journal and Profile on the mark; iOS does not yet.
+- **Ask** opens on "Go on, {first name}. Ask it." at title size; the time-of-day greeting is Today's alone.
+- **Birth place**: the popular-city chips are gone; the search field is the one way in.
+- **Copy**: the unknown-birth-time note is an invitation; no "Tap to" in retry lines.
+
+- **Word tabs elsewhere**: the birth chart's Western / Vedic switch and the Library shelf filter use `WordTabs` too (the Library keeps the `.menu` picker at the largest text sizes).
+- **Every tab ends on the mark**: Explore, Journal and Profile close with `PageEnd` (Profile adds the version).
+- **Reading face**: the Big Three reveal sets its paragraphs in `.todayReading`.
+- **Birth time** asks its question at the same size as the other onboarding steps.
+
+Still Android-only: the tab-jump dissolve, the next Moon phase in Today's closing line, reading paragraphs in the reading face on Numerology and the planet sheet.
+
+To check in the Simulator (not done; the owner tests): the 9–11pt labels that are now 12pt (tab bar, Explore captions, paywall badges, Sound), the three word tabs at large text sizes, `WordTabs` inside List rows on the chart and Library pages, and the clear `PageEnd` rows at the end of the Journal and Profile lists.
