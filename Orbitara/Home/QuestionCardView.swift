@@ -12,6 +12,9 @@ struct QuestionCardView: View {
     @Environment(AppRouter.self) private var router
 
     private var dayOfYear: Int { Calendar.current.ordinality(of: .day, in: .year, for: .now) ?? 1 }
+    @Environment(\.scenePhase) private var scenePhase
+    /// A new order whenever Today appears or the app comes back, so one topic never leads every time.
+    @State private var shuffle = UInt64.random(in: 0 ... .max)
 
     private var age: Int? {
         guard let year = Int(profile.birthYear) else { return nil }
@@ -32,7 +35,8 @@ struct QuestionCardView: View {
     }
 
     var body: some View {
-        let list = questions
+        var generator = SeededGenerator(seed: shuffle)
+        let list = questions.shuffled(using: &generator)
         let featured = list.first
         let more = Array(list.dropFirst().filter { $0.category != featured?.category }
             .reduce(into: [RecommendedQuestions.QuestionCard]()) { kept, card in
@@ -101,3 +105,15 @@ struct QuestionCardView: View {
         }
     }
 }
+        .onAppear { shuffle = .random(in: 0 ... .max) }
+        .onChange(of: scenePhase) { if scenePhase == .active { shuffle = .random(in: 0 ... .max) } }
+    }
+}
+
+/// A small deterministic generator, so the shuffled order holds still between redraws.
+private struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
+    mutating func next() -> UInt64 {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17
+        return state

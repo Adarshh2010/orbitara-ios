@@ -467,3 +467,14 @@ Both apps now follow one set of rules (Android commits 9b56631 to c50c3f7). On i
 Still Android-only: the tab-jump dissolve, the next Moon phase in Today's closing line, reading paragraphs in the reading face on Numerology and the planet sheet.
 
 To check in the Simulator (not done; the owner tests): the 9–11pt labels that are now 12pt (tab bar, Explore captions, paywall badges, Sound), the three word tabs at large text sizes, `WordTabs` inside List rows on the chart and Library pages, and the clear `PageEnd` rows at the end of the Journal and Profile lists.
+
+## Intimacy and the question bank — 14 November 2026
+
+Written, **not compiled** (the owner asked for no builds) and only partly committed: `Explore/IntimacyPage.swift` and the Today question shuffle are committed; the edits in `ExploreView.swift` and `AskView.swift` sit inside other uncommitted work and are not.
+
+- The shared core was rebuilt (`scripts/build-core.sh`) so `AskQuestionBank` carries the 28 intimacy questions, `askTabsFor(adult:)`, `isAdult(age:)` and four more questions per door.
+- **Explore > Intimacy**: free readers get the paywall; Pro readers are pushed to `IntimacyPage` (five questions, a new five each visit, "All questions" for the rest). Each goes to Ask with the `Intimacy` category.
+- **Ask**: an Intimacy tab from `askTabsFor(adult:)`, with five shuffled questions in the empty state.
+- **Adults only**: `UserProfile.isAdult` hides the Explore tile and the Ask tab under 18.
+- **Today**: the featured question is reshuffled each time the page appears and when the app returns.
+- **Report**: the labelled "Report this answer" button is now a small flag icon. It stays because Google Play requires in-app flagging of generated answers.
