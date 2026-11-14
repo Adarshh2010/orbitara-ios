@@ -478,3 +478,7 @@ Written, **not compiled** (the owner asked for no builds) and only partly commit
 - **Adults only**: `UserProfile.isAdult` hides the Explore tile and the Ask tab under 18.
 - **Today**: the featured question is reshuffled each time the page appears and when the app returns.
 - **Report**: the labelled "Report this answer" button is now a small flag icon. It stays because Google Play requires in-app flagging of generated answers.
+
+### Later on 14 November (also uncompiled)
+- Intimacy is open to every adult: free readers can read the page and the Ask tab; tapping a question shows the paywall (Explore sets `paywall = .intimacy`; Ask does the same for a tapped question, and `AskModel` still refuses a typed one with its Pro notice).
+- Under 18 the Explore tile is shown and opens `IntimacyAgeGate`: blurred placeholder lines with "18+" over them. The Ask tab stays hidden under 18.

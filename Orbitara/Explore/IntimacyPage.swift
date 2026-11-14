@@ -13,7 +13,7 @@ extension UserProfile {
     }
 }
 
-/// The Intimacy page (Pro, adults; Android: ui/explore/IntimacyQuestions.kt): the things people
+/// The Intimacy page (adults; anyone 18 or over can read it, asking is part of Pro; Android: ui/explore/IntimacyQuestions.kt): the things people
 /// feel unsure about up close. Five at a time, a different five on every visit, set like the
 /// questions on Today; "All questions" opens the rest in place. Each one goes to Ask under the
 /// Intimacy category.
@@ -49,6 +49,36 @@ struct IntimacyPage: View {
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 40)
             .frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
         }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Intimacy")
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+/// What a reader under 18 sees in place of the Intimacy page (Android: IntimacyAgeGate): the
+/// shape of a page, blurred, with "18+" over it. The lines behind are placeholders, never the
+/// real questions.
+struct IntimacyAgeGate: View {
+    var body: some View {
+        ZStack {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<6, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 6).fill(Color.inkMuted.opacity(0.22))
+                        .frame(height: 18).frame(maxWidth: index.isMultiple(of: 2) ? 280 : 210, alignment: .leading)
+                        .padding(.vertical, 18)
+                    Hairline()
+                }
+            }
+            .blur(radius: 14)
+            .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                Text("18+").textStyle(.heroHeadline.size(44, lineHeight: 48)).foregroundStyle(.ink)
+                Text("Intimacy opens on your 18th birthday.")
+                    .textStyle(.ritual).foregroundStyle(.inkSecondary).multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 8)
+        .frame(maxWidth: 680).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Intimacy")
         .navigationBarTitleDisplayMode(.large)
