@@ -10,6 +10,7 @@ struct ChartBuildingView: View {
     let onNext: () -> Void
 
     @State private var facts: ChartRevealFacts?
+    @State private var focusLine: ReaderFocus.Line?
     @State private var revealed = false
 
     var body: some View {
@@ -17,7 +18,7 @@ struct ChartBuildingView: View {
             Color.canvas.ignoresSafeArea()
             if let facts {
                 if revealed {
-                    BigThreeRevealView(facts: facts, onComplete: onNext)
+                    BigThreeRevealView(facts: facts, onComplete: onNext, focusLine: focusLine)
                         .transition(.opacity)
                 } else {
                     ChartRevealFilm(facts: facts) {
@@ -27,11 +28,16 @@ struct ChartBuildingView: View {
                 }
             }
         }
-        .task(id: profile) { facts = Self.cast(profile) }
+        .task(id: profile) {
+            let cast = Self.cast(profile)
+            facts = cast.facts
+            focusLine = cast.focus
+        }
     }
 
-    /// The chart is cast for local noon when the birth time is unknown, as Android does.
-    private static func cast(_ profile: UserProfile) -> ChartRevealFacts {
+    /// The chart is cast for local noon when the birth time is unknown, as Android does. The same
+    /// chart gives the line for what the reader said is on their mind.
+    private static func cast(_ profile: UserProfile) -> (facts: ChartRevealFacts, focus: ReaderFocus.Line?) {
         var chart: NatalChartData?
         if let year = Int32(profile.birthYear), (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) {
             chart = Sky.shared.castNatal(
@@ -44,6 +50,6 @@ struct ChartBuildingView: View {
                 longitude: profile.longitude ?? 0
             )
         }
-        return ChartRevealFacts.make(profile: profile, chart: chart)
+        return (ChartRevealFacts.make(profile: profile, chart: chart), ReaderFocus.line(profile: profile, chart: chart))
     }
 }

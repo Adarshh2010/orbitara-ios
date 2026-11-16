@@ -115,6 +115,8 @@ struct BigThreeReading {
 struct BigThreeRevealView: View {
     let facts: ChartRevealFacts
     let onComplete: () -> Void
+    /// After the three, one placement for what the reader said is on their mind, before anything is sold.
+    var focusLine: ReaderFocus.Line? = nil
 
     private var reading: BigThreeReading { BigThreeReading(facts: facts) }
 
@@ -161,6 +163,11 @@ struct BigThreeRevealView: View {
                     }
                     .padding(.top, 28)
 
+                    if let focusLine {
+                        Rectangle().fill(Color.separator).frame(height: 0.7).padding(.horizontal, 24).padding(.vertical, 28)
+                        FocusPlacementView(line: focusLine)
+                    }
+
                     Spacer(minLength: 28)
                 }
             }
@@ -171,6 +178,30 @@ struct BigThreeRevealView: View {
                 .padding(.vertical, 12)
         }
         .background(Color.canvas.ignoresSafeArea())
+    }
+}
+
+/// One placement for the reader's chosen topic, in the chapters' own type.
+private struct FocusPlacementView: View {
+    let line: ReaderFocus.Line
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("ON YOUR MIND · \(line.topic.label.uppercased())")
+                .font(OrbitaraFont.sans(11)).tracking(1.6)
+                .foregroundStyle(Color.gold)
+                .accessibilityAddTraits(.isHeader)
+            Text(line.placement).font(OrbitaraFont.serif(34)).foregroundStyle(Color.ink)
+                .padding(.top, 12)
+            Text(line.lead).font(OrbitaraFont.serif(23)).foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 16)
+            Text(line.body).textStyle(.todayReading).foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
     }
 }
 
