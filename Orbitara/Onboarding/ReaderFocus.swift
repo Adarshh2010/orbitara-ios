@@ -48,7 +48,7 @@ enum ReaderFocus {
     /// The first paywall's headline, about what the reader came for rather than about features.
     static func paywallHeadline(_ topic: Topic) -> String {
         switch topic {
-        case .love: "What happens next\nwith them."
+        case .love: "What happens next\nfor you in love."
         case .money: "When the money\nturns your way."
         case .path: "Where your path\nis pointing."
         case .mind: "Why your mind\nwon’t rest."
