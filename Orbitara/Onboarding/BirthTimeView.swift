@@ -145,7 +145,7 @@ struct AstronomicalTimeInstrument: View {
         .onChange(of: targetAngle) { _, target in
             // Unwrapped so the hand always takes the short way round (11 → 12 → 1).
             let delta = ((target - markerAngle).truncatingRemainder(dividingBy: 360) + 540).truncatingRemainder(dividingBy: 360) - 180
-            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.74)) { markerAngle += delta }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 1)) { markerAngle += delta }
         }
     }
 

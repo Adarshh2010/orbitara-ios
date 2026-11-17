@@ -121,7 +121,7 @@ struct WordTabs: View {
                 Rectangle().fill(Color.gold)
                     .frame(width: width, height: 1.6)
                     .offset(x: width * index, y: geo.size.height - 1.6)
-                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: index)
+                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 1), value: index)
             }
             .allowsHitTesting(false)
         }

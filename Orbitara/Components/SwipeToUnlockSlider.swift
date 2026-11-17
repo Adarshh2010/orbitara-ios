@@ -95,7 +95,7 @@ struct SwipeToUnlockSlider: View {
                 if offset >= maxDrag * 0.75 {
                     complete()
                 } else {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { offset = 0 }
+                    withAnimation(.spring(response: 0.45, dampingFraction: 1)) { offset = 0 }
                 }
             }
     }

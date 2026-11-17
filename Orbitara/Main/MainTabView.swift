@@ -105,7 +105,7 @@ struct OrbitaraDock: View {
                     .fill(Color.gold)
                     .frame(width: Self.ribbonWidth, height: 2)
                     .offset(x: slot * index + (slot - Self.ribbonWidth) / 2)
-                    .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 480, damping: 36), value: selection)
+                    .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 480, damping: 44), value: selection)
                 HStack(spacing: 0) {
                     ForEach(tabs, id: \.self) { tab in item(tab) }
                 }

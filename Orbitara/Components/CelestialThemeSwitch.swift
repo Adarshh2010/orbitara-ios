@@ -31,7 +31,7 @@ struct CelestialThemeSwitch: View {
         .contentShape(Capsule())
         .onTapGesture { set(dark: !appearance.isDark) }
         .gesture(drag)
-        .animation(.spring(response: 0.45, dampingFraction: 0.78), value: appearance.isDark)
+        .animation(.spring(response: 0.45, dampingFraction: 1), value: appearance.isDark)
         .sensoryFeedback(.impact(weight: .medium), trigger: appearance.isDark)
         .accessibilityElement()
         .accessibilityLabel(appearance.isDark ? "Night mode" : "Day mode")
