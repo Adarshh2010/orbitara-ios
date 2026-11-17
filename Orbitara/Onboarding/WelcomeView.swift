@@ -17,7 +17,7 @@ struct WelcomeView: View {
     }
 
     private static let story = [
-        Beat(line: "This is the sky right now.", fact: "Every planet on this wheel is where it is tonight, worked out on your phone."),
+        Beat(line: "This is the sky right now.", fact: "Every planet here is where it is tonight, worked out on your phone. Every star is a real one, from the Yale Bright Star Catalogue."),
         Beat(line: "Yours happened once.", fact: "The sky at the minute you were born never repeats. Orbitara draws it from your birth details."),
         Beat(line: "Then we read it for you.", fact: "Your chart, your day and your questions, answered in plain words."),
     ]
