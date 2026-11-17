@@ -1,3 +1,4 @@
+import Combine
 import OrbitaraCore
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct AskView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @State private var intimacyFive: [String] = []
     @State private var model = AskModel(measure: { measurement in
         switch measurement {
         case .started(let owner, let category, let length):
@@ -17,12 +19,30 @@ struct AskView: View {
         }
     })
     @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
-    @State private var suggestions: [String] = []
-    @State private var showsLibrary = false
+    @State private var questionDay = localQuestionDay()
+    /// A new order for the empty page's questions on every visit (as on Android): set when the
+    /// tab is opened, the topic changes or the app returns to the foreground.
+    @State private var questionShuffle = UInt64.random(in: 1...UInt64.max)
+    private enum InputSheet: String, Identifiable { case library, voice, person; var id: String { rawValue } }
+    private struct PresentedInput { let kind: InputSheet; let lease: ProfileSessionLease; let requestID: UUID? }
+    @State private var inputSheet: InputSheet?
+    @State private var presentedInput: PresentedInput?
     @State private var libraryInsertsDraft = false
-    @State private var showsVoice = false
-    @State private var showsPerson = false
+    private var showsLibrary: Bool {
+        get { inputSheet == .library }
+        nonmutating set { if newValue { inputSheet = .library } else if inputSheet == .library { inputSheet = nil } }
+    }
+    private var showsVoice: Bool {
+        get { inputSheet == .voice }
+        nonmutating set { if newValue { inputSheet = .voice } else if inputSheet == .voice { inputSheet = nil } }
+    }
+    private var showsPerson: Bool {
+        get { inputSheet == .person }
+        nonmutating set { if newValue { inputSheet = .person } else if inputSheet == .person { inputSheet = nil } }
+    }
     @State private var saveError: String?
+    @State private var reportTarget: AnswerReportTarget?
+    @State private var recoveryToRemove: ProfileSessionLease?
     @State private var showsLogin = false
     @State private var showsQuestions = false
     @State private var paywall: PaywallView.Reason?
@@ -51,9 +71,13 @@ struct AskView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if let available = model.questionsAvailable {
-                        Text(available == 1 ? "1 question" : "\(available) questions")
-                            .textStyle(.todayCaption)
-                            .foregroundStyle(.inkSecondary)
+                        Button { showsQuestions = true } label: {
+                            Text(available == 1 ? "1 question" : "\(available) questions")
+                                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityHint("View your question balance and packs")
+                        .disabled(model.isBusy)
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -64,30 +88,54 @@ struct AskView: View {
                         Image(systemName: "books.vertical")
                     }
                     .accessibilityLabel("See all questions")
-                    .disabled(model.isLoading)
+                    .disabled(!model.canStartQuestion)
                 }
             }
-            .sheet(isPresented: $showsLibrary) {
-                AskLibrary(category: model.category, isPremium: model.isPremium) { question, category in
-                    model.setCategory(category)
-                    showsLibrary = false
-                    if libraryInsertsDraft { model.draft = question; composing = true }
-                    else { model.submit(profile: profile, question: question) }
+            .sheet(item: $inputSheet, onDismiss: inputDismissed) { sheet in
+                Group {
+                    switch sheet {
+                    case .library:
+                        AskLibrary(category: model.category, isPremium: model.isPremium, day: questionDay,
+                                   questionLanguage: questionLanguage) { question, category in
+                            model.setCategory(category)
+                            showsLibrary = false
+                            if libraryInsertsDraft { model.draft = question; composing = true }
+                            else { model.submit(profile: profile, question: question) }
+                        }
+                    case .voice:
+                        VoiceInputSheet { words in
+                            guard !model.isBusy else { return }
+                            model.draft = words; composing = true
+                        }
+                    case .person:
+                        let requestID = model.personRequestID
+                        PersonEditor(questionToResume: model.questionAwaitingPerson, onSaved: { savedSession in
+                            guard let requestID else { return }
+                            guard savedSession == ProfileStore.shared.lease, router.tab == .ask, scenePhase == .active else {
+                                model.cancelPersonRequest(expectedRequestID: requestID); return
+                            }
+                            model.resumeWithPerson(expectedRequestID: requestID)
+                        })
+                    }
                 }
-            }
-            .sheet(isPresented: $showsVoice) {
-                // The sheet keeps its own account and only hands words back for it.
-                VoiceInputSheet { words in
-                    guard !model.isLoading else { return }
-                    model.draft = words
-                    composing = true
-                }
+                .onAppear { presentedInput = PresentedInput(kind: sheet, lease: ProfileStore.shared.lease, requestID: model.personRequestID) }
             }
             .alert("Couldn’t save reading", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
                 Button("OK", role: .cancel) { saveError = nil }
             } message: { Text(saveError ?? "Please try again.") }
+            .confirmationDialog("Remove this Ask recovery?", isPresented: Binding(
+                get: { recoveryToRemove != nil }, set: { if !$0 { recoveryToRemove = nil } }),
+                titleVisibility: .visible, presenting: recoveryToRemove) { lease in
+                Button("Remove recovery", role: .destructive) { model.removeRecovery(expected: lease) }
+            } message: { _ in
+                Text("This removes the saved request from this iPhone. An outstanding reply may become unavailable here.")
+            }
             .sheet(isPresented: $showsQuestions) { QuestionStoreView() }
-            .sheet(isPresented: $showsPerson) { PersonEditor() }
+            .sheet(item: $reportTarget, onDismiss: {
+                presentPersonIfNeeded()
+                consumePrefill()
+            }) { AnswerReportView(target: $0) }
+            .onChange(of: ProfileStore.shared.lease) { reportTarget = nil }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
             .sheet(isPresented: $showsInvite, onDismiss: {
                 if offeredInviteOwner == AuthService.shared.accountKey, router.tab == .ask,
@@ -105,19 +153,21 @@ struct AskView: View {
                              showsLogin = false
                          })
             }
-            .task(id: AuthService.shared.accountKey) {
+            .task(id: ProfileStore.shared.lease) {
                 let account = AuthService.shared.accountKey
+                let lease = ProfileStore.shared.lease
                 showsVoice = false
                 showsLibrary = false
                 showsPerson = false
                 offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil
+                recoveryToRemove = nil
                 model.reset(for: AuthService.shared.accountKey)
                 // Open on the topic the reader said matters most to them.
                 if model.messages.isEmpty, router.askTopic == nil {
                     let goal = RecommendedQuestions.shared.categoryForGoal(goal: profile.coreFocus)
                     model.setCategory(AskQuestionBank.shared.tabFor(category: goal.askTab))
                 }
-                shuffle()
+                questionDay = Self.localQuestionDay()
                 #if DEBUG
                 if let demo = DebugLaunch.askDemo.flatMap({ AskDemo.all[$0] ?? AskDemo.reels[$0] }) {
                     model.showDemo(question: demo.question, answer: demo.answer, category: demo.category, live: DebugLaunch.live)
@@ -132,21 +182,28 @@ struct AskView: View {
                 }
                 #endif
                 await model.refreshAccount()
-                guard !Task.isCancelled, account == AuthService.shared.accountKey else { return }
+                guard !Task.isCancelled, account == AuthService.shared.accountKey, lease == ProfileStore.shared.lease else { return }
                 consumePrefill()
             }
             .onChange(of: router.askPrefill) { consumePrefill() }
-            .onChange(of: model.category) { shuffle() }
-            .onChange(of: questionLanguage) { shuffle() }
-            .onChange(of: model.isPremium) { shuffle() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in shuffle() }
-            .onChange(of: YourPersonStore.shared.current) { shuffle() }
+            .onChange(of: model.personRequestID) { presentPersonIfNeeded() }
+            .onChange(of: model.canStartQuestion) { if model.canStartQuestion { consumePrefill() } }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+                .merge(with: NotificationCenter.default.publisher(for: .NSCalendarDayChanged))) { _ in
+                questionDay = Self.localQuestionDay()
+            }
             .onChange(of: router.tab) { _, tab in
-                if tab != .ask { offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil; showsVoice = false; showsLibrary = false; showsPerson = false; composing = false }
+                model.deepAnalysis = false
+                if tab != .ask { model.cancelPersonRequest(); offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil; showsVoice = false; showsLibrary = false; showsPerson = false; reportTarget = nil; composing = false }
+                else { questionShuffle = UInt64.random(in: 1...UInt64.max); consumePrefill() }
             }
             .onChange(of: scenePhase) {
                 if scenePhase != .active { offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil }
-                else { shuffle() }
+                if scenePhase == .background { model.cancelPersonRequest(); inputSheet = nil }
+                else if scenePhase == .active {
+                    questionDay = Self.localQuestionDay(); questionShuffle = UInt64.random(in: 1...UInt64.max)
+                    consumePrefill(); presentPersonIfNeeded()
+                }
             }
             .task(id: model.completedReading) {
                 guard let completed = model.completedReading,
@@ -156,9 +213,9 @@ struct AskView: View {
                 guard moment.invite else { return }
                 do { try await Task.sleep(for: .seconds(1.8)) } catch { return }
                 guard !Task.isCancelled, model.completedReading == completed, completed.owner == AuthService.shared.accountKey,
-                      router.tab == .ask, scenePhase == .active, !model.isLoading, !composing,
+                      router.tab == .ask, scenePhase == .active, !model.isBusy, !composing,
                       !showsLibrary, !showsVoice, !showsPerson, !showsLogin, !showsQuestions, !showsInvite, paywall == nil,
-                      saveError == nil, presentationSurface.available, !PurchaseService.shared.checkoutInProgress,
+                      saveError == nil, reportTarget == nil, presentationSurface.available, !PurchaseService.shared.checkoutInProgress,
                       InvitationStore.shared.claimHighPoint() else { return }
                 offeredInviteOwner = completed.owner; showsInvite = true
             }
@@ -183,7 +240,7 @@ struct AskView: View {
             ScrollViewReader { strip in
                 ScrollView(.horizontal) {
                     HStack(spacing: 24) {
-                        ForEach(AskQuestionBank.shared.askTabs, id: \.self) { topic in
+                        ForEach(AskQuestionBank.shared.askTabsFor(adult: profile.isAdult), id: \.self) { topic in
                             Button {
                                 model.setCategory(topic)
                             } label: {
@@ -198,7 +255,8 @@ struct AskView: View {
                                 .foregroundStyle(model.category == topic ? .ink : .inkMuted)
                                 .frame(minHeight: 44)
                             }
-                            .disabled(model.isLoading)
+                            .buttonStyle(.orbitaraRowPress)
+                            .disabled(!model.canStartQuestion)
                             .accessibilityAddTraits(model.category == topic ? .isSelected : [])
                             .sensoryFeedback(.selection, trigger: model.category == topic)
                             .id(topic)
@@ -210,7 +268,7 @@ struct AskView: View {
                 // The chosen topic is always in view, also when it was picked from elsewhere.
                 .onAppear { strip.scrollTo(model.category, anchor: .center) }
                 .onChange(of: model.category) { _, topic in
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { strip.scrollTo(topic, anchor: .center) }
+                    withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { strip.scrollTo(topic, anchor: .center) }
                 }
             }
             if let person = YourPersonStore.shared.current {
@@ -220,7 +278,7 @@ struct AskView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 24)
-                .disabled(model.isLoading)
+                .disabled(model.isBusy)
                 .accessibilityLabel("Your person: \(person.name). Change your person")
             }
             Hairline()
@@ -233,19 +291,23 @@ struct AskView: View {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     if model.messages.isEmpty { emptyState }
                     ForEach(model.messages) { message in messageView(message) }
-                    if model.isLoading {
-                        HStack(spacing: 12) {
-                            AskOrbitLoader()
-                            Text("Reading your chart…").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
+                    if let activity = model.readingActivity {
+                        AskReadingStatus(activity: activity)
+                    }
+                    if model.isResolvingPerson {
+                        ProgressView("Loading your person's details…").textStyle(.todayBody)
+                            .frame(minHeight: 44).accessibilityAddTraits(.updatesFrequently)
                     }
                     if let notice = model.notice {
                         noticeCard(notice)
                     }
-                    if !model.isLoading {
+                    if model.canStartQuestion {
                         ForEach(model.followUps, id: \.self) { question in
-                            questionButton(question) { model.submit(profile: profile, question: question) }
+                            questionButton(question) {
+                        // Intimacy answers are part of Pro: a free reader sees the paywall at once.
+                        if model.category == "Intimacy", !model.isPremium { paywall = .intimacy }
+                        else { model.submit(profile: profile, question: question) }
+                    }
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -255,6 +317,8 @@ struct AskView: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.messages.count) { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.isLoading) { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.isResolvingPerson) { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.personRequestID) { scroll.scrollTo("bottom", anchor: .bottom) }
         }
     }
 
@@ -277,7 +341,7 @@ struct AskView: View {
             switch notice.kind {
             case .retry:
                 SecondaryPill(title: "Try again", action: model.retry)
-                    .disabled(model.isLoading)
+                    .disabled(model.isBusy)
                     .padding(.top, 16)
             case .signIn:
                 SecondaryPill(title: "Log In") { showsLogin = true }
@@ -292,6 +356,24 @@ struct AskView: View {
                 }
             case .configuration:
                 EmptyView()
+            case .person:
+                PrimaryPill("Add their details") { presentPersonIfNeeded() }.padding(.top, 16)
+            case .personLookup:
+                PrimaryPill("Try loading saved details", action: model.retryPersonLookup).padding(.top, 16)
+                SecondaryPill(title: "Keep editing my question") { model.cancelPersonRequest(); composing = true }.padding(.top, 10)
+            case .recovery:
+                SecondaryPill(title: "Try again", action: model.retryRecoveryStorage).padding(.top, 16)
+            }
+            if model.hasPendingRecovery, notice.kind != .retry, notice.kind != .recovery {
+                SecondaryPill(title: "Continue original question", action: model.retry).padding(.top, 10)
+            }
+            if model.needsRecoveryAttention {
+                Button("Remove recovery", role: .destructive) { recoveryToRemove = ProfileStore.shared.lease }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.inkSecondary)
+                    .textStyle(.todayCaption)
+                    .frame(minHeight: 44)
+                    .disabled(model.isBusy)
             }
         }
         .padding(.horizontal, 20)
@@ -304,9 +386,14 @@ struct AskView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 18) {
+            // Five intimacy questions, a new five each time the tab is opened.
+            Color.clear.frame(height: 0).task(id: model.category) {
+                if model.category == "Intimacy" { intimacyFive = AskQuestionBank.shared.intimacyShuffled(count: 5) }
+                questionShuffle = UInt64.random(in: 1...UInt64.max)
+            }
             if model.category == "Love", YourPersonStore.shared.current == nil {
                 Text("Someone specific?").textStyle(.heroHeadline.size(32, lineHeight: 38)).foregroundStyle(.ink)
-                Text("Add their name and birthday once. Every love question then reads the two of you together: where you click, where you clash, and when it gets easier.")
+                Text("Add their name and birthday for questions about the two of you. Questions about your own love life can use your chart alone.")
                     .textStyle(.todayBody.size(15, lineHeight: 22)).foregroundStyle(.inkSecondary)
                 PrimaryPill("Add someone") { composing = false; showsPerson = true }
                 Text("Or, just you").textStyle(.ritual.size(19, lineHeight: 24)).foregroundStyle(.inkMuted)
@@ -331,7 +418,7 @@ struct AskView: View {
             if model.isPremium {
                 Toggle("Deep reading", isOn: $model.deepAnalysis)
                     .textStyle(.todayCaption).tint(.gold)
-                    .disabled(model.isLoading)
+                    .disabled(!model.canStartQuestion)
                     .padding(.horizontal, 6)
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -343,8 +430,9 @@ struct AskView: View {
                     Image(systemName: "safari").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Question ideas")
-                .disabled(model.isLoading)
+                .disabled(!model.canStartQuestion)
                 TextField("Ask about love, work, timing…", text: $model.draft, axis: .vertical)
+                    .disabled(model.isResolvingPerson || model.personRequestID != nil)
                     .lineLimit(1 ... 5)
                     .textStyle(.todayBody)
                     .focused($composing)
@@ -365,7 +453,7 @@ struct AskView: View {
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(empty ? "Ask with your voice" : "Send question")
-                .disabled(model.isLoading)
+                .disabled(!model.canStartQuestion)
                 .sensoryFeedback(.impact(weight: .light), trigger: model.messages.count)
             }
             .padding(.horizontal, 4)
@@ -394,10 +482,40 @@ struct AskView: View {
                     .disabled(saved)
                     Spacer()
                     ShareCardButton(input: ShareCardInput(kind: .reading, name: profile.name,
-                        sign: SunSign.name(month: profile.birthMonth, day: profile.birthDay), title: model.category, body: message.text,
+                        sign: SunSign.name(profile: profile), title: model.category, body: message.text,
                         provenance: message.answer?.basis?.evidence?.prefix(3).map { "\($0.title): \($0.detail)" } ?? []), title: "Share reading", iconOnly: true)
                 }
                 .font(.subheadline).tint(.gold)
+                if message.answer != nil {
+                    Button {
+                        guard router.tab == .ask, scenePhase == .active, reportTarget == nil,
+                              inputSheet == nil, presentedInput == nil,
+                              let target = model.reportTarget(for: message.id) else { return }
+                        composing = false; reportTarget = target
+                    } label: {
+                        // A quiet mark, not a labelled button; the stores expect a way to flag an answer.
+                        Label("Report this answer", systemImage: "flag").labelStyle(.iconOnly)
+                            .font(.footnote).frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Color.inkMuted.opacity(0.7))
+                }
+                if model.deepQuestion(for: message.id) != nil {
+                    Button {
+                        guard router.tab == .ask, scenePhase == .active, model.canStartQuestion else { return }
+                        Telemetry.shared.record(.feature(.askDeepReading))
+                        if model.isPremium { model.submitDeeper(profile: profile, messageID: message.id) }
+                        else { paywall = .deepReading }
+                    } label: {
+                        Text("Read this deeper")
+                            .font(OrbitaraFont.sans(15, .medium))
+                            .foregroundStyle(.gold)
+                            .frame(minHeight: 48, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.orbitaraRowPress)
+                    .disabled(!model.canStartQuestion || router.tab != .ask || scenePhase != .active)
+                    .accessibilityHint(model.isPremium ? "Ask the same question as a Deep Reading" : "See what Deep Reading adds with Orbitara Pro")
+                }
             }
             if let basis = message.answer?.basis {
                 DisclosureGroup("What this reading draws on") {
@@ -440,36 +558,46 @@ struct AskView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.isLoading)
+        .disabled(!model.canStartQuestion)
         .accessibilityLabel("Ask: \(text)")
     }
 
+    /// The page's title, in the astrologer's voice. Home already says hello; this one asks.
     private var greeting: String {
         let first = profile.name.split(separator: " ").first.map(String.init) ?? ""
         return first.isEmpty ? "Go on. Ask it." : "Go on, \(first). Ask it."
     }
 
-    private func shuffle() {
+    private static func localQuestionDay() -> Int32 {
+        Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1)
+    }
+
+    private var suggestions: [String] {
         let bank = AskQuestionBank.shared
-        let day = Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1)
         let person = YourPersonStore.shared.current?.firstName
+        // Readable by every adult; asking one is part of Pro (AskModel shows the notice).
+        if model.category == "Intimacy" { return profile.isAdult ? intimacyFive : [] }
+        // The topic's whole pool in a new order each visit; it used to turn over once a day, so
+        // the same three sat there every time Ask was opened.
+        var order = AskShuffle(seed: questionShuffle)
         if let topic = bank.topicForTab(tab: model.category), !topic.isPro || model.isPremium {
-            suggestions = FeaturedQuestions.shared.discovery(topic: topic, personName: person,
-                language: questionLanguage, day: day, count: 3)
-        } else {
-            // A routed category outside the four tabs gets Android's round-robin free editions.
-            let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.map {
-                FeaturedQuestions.shared.discovery(topic: $0, personName: person,
-                    language: questionLanguage, day: day, count: 3)
-            }
-            var seen = Set<String>()
-            suggestions = Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
-                .filter { seen.insert($0).inserted }.prefix(3))
+            return Array(FeaturedQuestions.shared.discovery(topic: topic, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order).prefix(3))
         }
+        // A routed category outside the four tabs gets Android's round-robin free editions.
+        let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.shuffled(using: &order).map {
+            Array(FeaturedQuestions.shared.discovery(topic: $0, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order).prefix(3))
+        }
+        var seen = Set<String>()
+        return Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
+            .filter { seen.insert($0).inserted }.prefix(3))
     }
 
     private func consumePrefill() {
-        guard !model.isLoading, let question = router.askPrefill else { return }
+        guard !model.isBusy, inputSheet == nil, presentedInput == nil, reportTarget == nil, router.tab == .ask, scenePhase == .active,
+              let question = router.askPrefill else { return }
+        guard model.canStartQuestion else { router.askSendNow = false; return }
         showsVoice = false
         if let topic = router.askTopic { model.setCategory(AskQuestionBank.shared.tabFor(category: topic)) }
         let send = router.askSendNow
@@ -479,33 +607,109 @@ struct AskView: View {
         router.askTopic = nil
         if send { model.submit(profile: profile) }
     }
+
+    private func presentPersonIfNeeded() {
+        guard model.questionAwaitingPerson != nil, reportTarget == nil, router.tab == .ask, scenePhase == .active else { return }
+        composing = false
+        guard inputSheet == nil, presentedInput == nil else {
+            if inputSheet != .person { inputSheet = nil }
+            return
+        }
+        inputSheet = .person
+    }
+
+    private func inputDismissed() {
+        let previous = presentedInput
+        presentedInput = nil
+        if previous?.kind == .person, previous?.lease == ProfileStore.shared.lease,
+           let requestID = previous?.requestID, requestID == model.personRequestID { model.cancelPersonRequest(expectedRequestID: requestID) }
+        presentPersonIfNeeded()
+        consumePrefill()
+    }
 }
 
 private struct AskLibrary: View {
-    @State var category: String
+    @State private var session = ProfileStore.shared.lease
+    let category: String
     let isPremium: Bool
+    let day: Int32
+    let questionLanguage: String
     let onPick: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
 
-    private var day: Int32 { Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1) }
+    private struct QuestionSection: Identifiable {
+        let topic: AskQuestionBank.Topic
+        let questions: [String]
+        var id: String { topic.askCategory }
+    }
+
+    private var sections: [QuestionSection] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = trimmed.split(whereSeparator: \.isWhitespace).filter { $0.count >= 2 }
+        if !trimmed.isEmpty && words.isEmpty { return [] }
+        var topics = AskQuestionBank.shared.topics
+        if let current = topics.firstIndex(where: { $0.askCategory == category }) {
+            let topic = topics.remove(at: current)
+            topics.insert(topic, at: 0)
+        }
+        var limit = words.isEmpty ? Int.max : 40
+        var sections: [QuestionSection] = []
+        for topic in topics where !topic.isPro || isPremium {
+            if limit == 0 { break }
+            let questions = FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
+                language: questionLanguage, day: day, count: Int32.max)
+                .lazy.filter { question in
+                    words.allSatisfy { question.range(of: String($0), options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+                }.prefix(limit)
+            let results = Array(questions)
+            guard !results.isEmpty else { continue }
+            limit -= results.count
+            sections.append(QuestionSection(topic: topic, questions: results))
+        }
+        return sections
+    }
 
     var body: some View {
         NavigationStack {
+            let sections = sections
             List {
-                ForEach(AskQuestionBank.shared.topics, id: \.askCategory) { topic in
-                    if !topic.isPro || isPremium {
-                        Section(topic.label) {
-                            ForEach(FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
-                                language: questionLanguage, day: day, count: Int32.max)
-                                .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }, id: \.self) { question in
-                                    Button(question) { onPick(question, topic.askCategory) }.foregroundStyle(.ink)
-                                }
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What do you want to know?")
+                            .textStyle(.heroHeadline.size(30, lineHeight: 36))
+                            .foregroundStyle(.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Start with a question, or search for what’s on your mind.")
+                            .textStyle(.todayBody)
+                            .foregroundStyle(.inkSecondary)
+                    }
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { AskLibrarySky().clipped() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                if sections.isEmpty {
+                    ContentUnavailableView("No matching questions", systemImage: "magnifyingglass",
+                        description: Text("Try a shorter search or ask in your own words."))
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(sections) { section in
+                    Section(section.topic.label) {
+                        ForEach(section.questions, id: \.self) { question in
+                            Button {
+                                guard ProfileStore.shared.isCurrent(session) else { dismiss(); return }
+                                onPick(question, section.topic.askCategory)
+                            } label: {
+                                Text(question).textStyle(.todayBody).foregroundStyle(.ink)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
                         }
                     }
+                    .listRowBackground(Color.card)
                 }
-                .listRowBackground(Color.card)
             }
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
@@ -514,6 +718,8 @@ private struct AskLibrary: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .tint(.gold)
+            .opacity(ProfileStore.shared.isCurrent(session) ? 1 : 0)
+            .onChange(of: ProfileStore.shared.lease) { dismiss() }
         }
     }
 }
@@ -522,7 +728,6 @@ private struct AskLibrary: View {
 /// Sample conversations for store screenshots, written as Orbitara answers for the sample reader
 /// (Capricorn Sun, Sagittarius Moon, Capricorn rising). Debug builds only.
 enum AskDemo {
-    /// The page's title, in the astrologer's voice. Home already says hello; this one asks.
     struct Demo { let question: String; let answer: String; let category: String }
 
     static let all: [String: Demo] = [
@@ -571,3 +776,13 @@ enum AskDemo {
     ]
 }
 #endif
+
+/// A seeded order, so one visit keeps the same questions while the page redraws.
+private struct AskShuffle: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
+    mutating func next() -> UInt64 {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17
+        return state
+    }
+}
