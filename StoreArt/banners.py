@@ -47,26 +47,30 @@ def search_results() -> str:
     return (orbit(1920, 1280, 1050, 330)
             + '<div class="brand" style="left:120px; right:auto; top:150px; justify-content:flex-start">'
               '<img src="assets/logo.png"><span>ORBITARA</span></div>'
-            + t("Astrology", "left:120px; top:270px; font-size:190px;")
-            + t("that works.", "left:120px; top:450px; font-size:190px;", "t it")
-            + f'<div class="laurels" style="left:60px; right:auto; top:700px; transform:scale(.72); transform-origin:left top;">'
+            # The store prints "Astrology That Works" beside this image, so it says something new.
+            + t("Western &amp; Vedic.", "left:120px; top:300px; font-size:124px;")
+            + t("Everything", "left:120px; top:430px; font-size:150px;", "t it")
+            + t("you need.", "left:120px; top:570px; font-size:150px;", "t it")
+            + f'<div class="laurels" style="left:93px; right:auto; top:780px; transform:scale(.72); transform-origin:left top;">'
               f'<div class="laurel">{laurel_svg()}<div class="big">5</div><div class="cap">free<br>questions</div></div>'
               f'<div class="laurel">{laurel_svg()}<div class="big">3</div><div class="cap">day free<br>trial</div></div></div>'
             + small("compat", 1060, 250, .56, 4)
             + small("ask_ex", 1380, 120, .6, 5))
 
 
-ASSETS = {"header": ((3840, 1646), header), "search_results": ((1920, 1280), search_results)}
+# Search results is laid out at 1920 x 1280 and rendered at 2x, the store's 3840 x 2560 size, so type and
+# the phone screens stay sharp.
+ASSETS = {"header": ((3840, 1646), 1, header), "search_results": ((1920, 1280), 2, search_results)}
 
 
 def main():
     out = ROOT / "out/banners"
     out.mkdir(parents=True, exist_ok=True)
-    for name, ((w, h), build) in ASSETS.items():
+    for name, ((w, h), scale, build) in ASSETS.items():
         css = CSS.replace("width: 1290px; height: 2796px;", f"width: {w}px; height: {h}px;") + PAPER
         src = ROOT / f".{name}.html"
         src.write_text(f'<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body>{build()}</body></html>')
-        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
+        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--force-device-scale-factor={scale}",
                         f"--window-size={w},{h}", "--virtual-time-budget=4000", "--allow-file-access-from-files",
                         f"--screenshot={out / f'{name}.png'}", src.as_uri()], check=True, capture_output=True)
         src.unlink()
