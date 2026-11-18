@@ -83,7 +83,7 @@ struct PalmView: View {
         .confirmationDialog("Send this photo for a palm reading?", isPresented: $confirmsSend, titleVisibility: .visible) {
             Button("Send photo · use 1 question") { model.begin(profile: profile) }
         } message: {
-            Text("This sends the previewed photo, your name and the profile focus/details used for the reading to Orbitara’s reading service. It uses one available question.")
+            Text("This sends the previewed photo, your name and the profile focus/details used for the reading to Orbitara’s reading service, where a third-party service writes the reading. It is used only for this reading. It uses one available question.")
         }
         .confirmationDialog("Start a new palm reading?", isPresented: $confirmsReset, titleVisibility: .visible) {
             Button("Start over", role: .destructive) {

@@ -22,6 +22,9 @@ struct AuthForm<Fields: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var focusedBanner: Banner?
+    /// Sign-up needs the Terms and Privacy tick (they name the third-party reading service, App Review 5.1.2(i)).
+    @State private var agreed = false
+    private var canContinue: Bool { !isLoading && (!isSignup || agreed) }
     private enum Banner: Hashable { case error, notice }
 
     var body: some View {
@@ -82,8 +85,30 @@ struct AuthForm<Fields: View>: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: error)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: notice)
 
-                ContinueButton(title: isLoading ? "Please wait…" : primaryTitle, enabled: !isLoading, action: onPrimary)
-                    .padding(.top, 22)
+                if isSignup {
+                    HStack(alignment: .center, spacing: 6) {
+                        Button { agreed.toggle() } label: {
+                            Image(systemName: agreed ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 20, weight: .regular))
+                                .foregroundStyle(agreed ? Color.gold : Color.inkSecondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("I agree to the Terms and Privacy Policy")
+                        .accessibilityAddTraits(agreed ? .isSelected : [])
+                        .padding(.leading, -12)
+                        Text("I agree to the [Terms](https://myorbitara.app/terms.html) and [Privacy Policy](https://myorbitara.app/privacy.html)")
+                            .textStyle(.todayCaption)
+                            .foregroundStyle(.inkSecondary)
+                            .tint(.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .disabled(isLoading)
+                    .sensoryFeedback(.selection, trigger: agreed)
+                    .padding(.top, 14)
+                }
+
+                ContinueButton(title: isLoading ? "Please wait…" : primaryTitle, enabled: canContinue, action: onPrimary)
+                    .padding(.top, isSignup ? 8 : 22)
 
                 HStack(spacing: 14) {
                     Hairline()
@@ -102,8 +127,9 @@ struct AuthForm<Fields: View>: View {
                         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                         .frame(height: 54)
                         .clipShape(Capsule())
-                        .disabled(isLoading)
-                    GoogleButton(enabled: !isLoading, action: onGoogle)
+                        .disabled(!canContinue)
+                        .opacity(canContinue || isLoading ? 1 : 0.45)
+                    GoogleButton(enabled: canContinue, action: onGoogle)
                 }
             }
             .padding(.horizontal, 24)
