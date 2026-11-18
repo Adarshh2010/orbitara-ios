@@ -10,6 +10,7 @@ Usage: python3 StoreArt/panorama.py   (screens are read from StoreArt/shots/<nam
 Output: StoreArt/out/panorama/NN_<name>.png at 1290 x 2796 (App Store 6.9").
 """
 import pathlib
+import random
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -17,7 +18,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 W, H = 1290, 2796
 SHOT_W, SHOT_H = 1206, 2622
 
-FRAMES = ["intro", "ask", "bigthree", "compat", "today", "western", "vedic", "astronomy", "wellness", "more"]
+FRAMES = ["intro", "ask", "closeness", "bigthree", "compat", "today", "western", "vedic", "wellness", "more"]
 
 CSS = """
 @font-face { font-family: 'OrbSerif'; src: url(assets/cormorantgaramond_regular.ttf); font-weight: 300 700; }
@@ -71,6 +72,12 @@ h1 b { font-weight: 300; color: #9A7B38; }
 .colophon p:first-of-type { margin-top: 22px; }
 .colophon p:last-of-type { margin-bottom: 26px; }
 .working { position: absolute; left: 80px; top: 640px; z-index: 1; font-family: 'OrbSerif'; font-weight: 300; font-size: 150px; line-height: 1.12; color: #9A7B38; opacity: .08; white-space: nowrap; }
+.velvet { position: absolute; inset: 0; z-index: 2; background: radial-gradient(90% 60% at 40% 30%, #241d2b 0%, #120f17 55%, #08070b 100%); }
+.glow { position: absolute; z-index: 3; mix-blend-mode: screen; opacity: .28; filter: sepia(1) saturate(1.6) brightness(.85); }
+.whispers { position: absolute; left: 90px; right: 60px; top: 560px; z-index: 5; font-family: 'OrbSerif'; font-style: italic; font-weight: 300;
+  font-size: 60px; line-height: 1.2; color: #F3EBDD; }
+.whispers p { margin-bottom: 26px; }
+.whispers span { color: #DDBF83; margin-right: 22px; font-style: normal; }
 .wheel { position: absolute; z-index: 2; }
 .plate { position: absolute; z-index: 1; opacity: .09; mix-blend-mode: multiply; }
 """
@@ -193,14 +200,30 @@ def strip() -> str:
         + t("your chart<br>anything.", "left:640px; top:250px; font-size:118px; line-height:1.02;")
         + phone("ask_ex", 300, 790, 930)
         + lift("ask_ex", (.03, .238, .94, .158), 50, 1360, 1000)))
-    # 3. Big Three: the phone hangs from the top, the line sits underneath like a caption plate.
+    # 3. Closeness: the one dark page in the set, the questions people only whisper. Kept emotional,
+    # never sexual, so the listing stays right for a 13+ / Teen rating on both stores.
+    rng = random.Random(7)
+    stars = "".join(f'<circle cx="{rng.uniform(0, 1290):.0f}" cy="{rng.uniform(0, 2796):.0f}" r="{rng.choice((1, 1, 1.4, 2.2))}" '
+                    f'opacity="{rng.uniform(.25, .8):.2f}"/>' for _ in range(170))
+    whispers = ["Am I attractive to them?", "Does my hug feel safe?", "Why does closeness make me nervous?",
+                "Do they think about me the way I think about them?", "Why do people pull away when I get close?"]
+    lines = "".join(f'<p style="opacity:{1 - k * .13:.2f}"><span>—</span>{q}</p>' for k, q in enumerate(whispers))
     f.append(frame(2,
+        '<div class="velvet"></div>'
+        + f'<svg style="position:absolute; left:0; top:0; z-index:2" width="1290" height="2796"><g fill="#F3EBDD">{stars}</g></svg>'
+        + '<img class="glow" src="assets/engraving_cygnus.webp" style="left:380px; top:1020px; width:1100px;">'
+        + t("The questions", "left:90px; top:150px; font-size:146px; color:#F3EBDD;")
+        + t("you never ask out loud.", "left:90px; top:300px; font-size:118px; color:#DDBF83;", "t it")
+        + f'<div class="whispers">{lines}</div>'
+        + phone("ask_attractive", 330, 1260, 900)))
+    # 3. Big Three: the phone hangs from the top, the line sits underneath like a caption plate.
+    f.append(frame(3,
         art("draco", "left:-300px; top:1150px; width:1100px; opacity:.4;")
         + phone("bigthree_reveal", 190, 70, 910)
         + t("Why you are", "left:0; right:0; top:2230px; text-align:center; font-size:150px;")
         + t("the way you are.", "left:0; right:0; top:2390px; text-align:center; font-size:150px;", "t it")))
     # 4. Compatibility: two plates facing each other, an ampersand between them.
-    f.append(frame(3,
+    f.append(frame(4,
         t("Are you", "left:0; right:0; top:150px; text-align:center; font-size:120px;")
         + t("meant to last?", "left:0; right:0; top:280px; text-align:center; font-size:178px;", "t it")
         + art("leo", "left:-330px; top:1500px; width:900px; opacity:.4;")
@@ -208,28 +231,20 @@ def strip() -> str:
         + phone("compat", 190, 720, 910)
         + lift("compat", (.045, .662, .91, .108), 230, 2030, 1010)))
     # 5. Today: set left, the phone pushed right, a giant faint word behind.
-    f.append(frame(4,
+    f.append(frame(5,
         art("aries", "left:-330px; top:1350px; width:900px; opacity:.45;")
         + t("Your day,", "left:90px; top:200px; font-size:150px;")
         + t("read for you.", "left:90px; top:360px; font-size:150px;", "t it")
         + phone("home_dark", 330, 720, 930)))
     # 6-7. One sentence across the seam: Western on one side, Vedic on the other, the ampersand between.
-    f.append(frame(5,
+    f.append(frame(6,
         t("Western", "left:70px; top:120px; font-size:300px;", "t it")
         + t("the tropical wheel", "left:90px; top:450px; font-size:78px; opacity:.75;")
         + phone("chart", 300, 760, 890)))
-    f.append(frame(6,
+    f.append(frame(7,
         t("Vedic", "right:80px; top:120px; font-size:300px; text-align:right;", "t it")
         + t("the sidereal kundali", "right:90px; top:450px; font-size:78px; opacity:.75; text-align:right;")
         + phone("kundali_light", 100, 760, 890)))
-    # 8. Astronomy: the working itself as texture behind the line.
-    working = "".join(f"<p>{line}</p>" for line in (
-        "JD 2451192.549", "T = −0.0097 centuries", "GMST 280.4606°", "LST 203.4455°", "ASC 283°55′", "MC 214°07′"))
-    f.append(frame(7,
-        f'<div class="working">{working}</div>'
-        + t("Real astronomy.", "left:0; right:0; top:170px; text-align:center; font-size:142px;")
-        + t("To the minute.", "left:0; right:0; top:320px; text-align:center; font-size:142px;", "t it")
-        + phone("film_turn", 165, 760, 960)))
     # 9. Wellness: rings of sound behind the phone, the frequency as the display figure.
     f.append(frame(8,
         rings(645, 1700)
