@@ -38,8 +38,9 @@ horoscope app. User-facing text never says "AI".
 >
 > Where to look: Today (daily reading), Sky (live sky), Chart (natal wheel and kundali),
 > Ask (questions about your chart), Explore (tarot, palm, numerology, sound).
-> Apple features: Home and Lock Screen widgets, a Live Activity for the Moon, Siri Shortcuts,
-> Sign in with Apple, VoiceOver and Dynamic Type.
+> Apple features: Home Screen, Lock Screen and StandBy widgets (Today, Moon tonight, and a Planet
+> widget the reader configures), Control Center buttons (iOS 18), a Live Activity for the Moon,
+> Siri and Spotlight shortcuts, Sign in with Apple, VoiceOver and Dynamic Type.
 >
 > Purchases: Orbitara Pro (weekly, monthly, yearly with a 3-day trial) and question packs, all
 > through In-App Purchase. Restore is on the paywall (bottom row, beside Terms and Privacy). Account deletion:

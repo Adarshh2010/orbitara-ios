@@ -11,7 +11,13 @@ struct OrbitaraWidgets: WidgetBundle {
     var body: some Widget {
         TodayWidget()
         MoonWidget()
+        PlanetWidget()
         SkyLiveWidget()
+        if #available(iOS 18.0, *) {
+            AskControl()
+            MoonControl()
+            TodayControl()
+        }
     }
 }
 
