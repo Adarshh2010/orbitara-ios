@@ -10,7 +10,6 @@ Usage: python3 StoreArt/panorama.py   (screens are read from StoreArt/shots/<nam
 Output: StoreArt/out/panorama/NN_<name>.png at 1290 x 2796 (App Store 6.9").
 """
 import pathlib
-import random
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -72,12 +71,10 @@ h1 b { font-weight: 300; color: #9A7B38; }
 .colophon p:first-of-type { margin-top: 22px; }
 .colophon p:last-of-type { margin-bottom: 26px; }
 .working { position: absolute; left: 80px; top: 640px; z-index: 1; font-family: 'OrbSerif'; font-weight: 300; font-size: 150px; line-height: 1.12; color: #9A7B38; opacity: .08; white-space: nowrap; }
-.velvet { position: absolute; inset: 0; z-index: 2; background: radial-gradient(90% 60% at 40% 30%, #241d2b 0%, #120f17 55%, #08070b 100%); }
-.glow { position: absolute; z-index: 3; mix-blend-mode: screen; opacity: .28; filter: sepia(1) saturate(1.6) brightness(.85); }
-.whispers { position: absolute; left: 90px; right: 60px; top: 560px; z-index: 5; font-family: 'OrbSerif'; font-style: italic; font-weight: 300;
-  font-size: 60px; line-height: 1.2; color: #F3EBDD; }
-.whispers p { margin-bottom: 26px; }
-.whispers span { color: #DDBF83; margin-right: 22px; font-style: normal; }
+.qcard { position: absolute; z-index: 6; background: #FFFDF8; border: 1.5px solid rgba(154,123,56,.3); border-radius: 36px; padding: 34px 46px 38px;
+  box-shadow: 0 36px 80px rgba(60,42,20,.22), 0 8px 20px rgba(60,42,20,.1); max-width: 900px; }
+.qcard .label { font-family: 'OrbSans'; font-weight: 600; font-size: 22px; letter-spacing: .3em; text-transform: uppercase; color: #9A7B38; }
+.qcard p { font-family: 'OrbSerif'; font-style: italic; font-weight: 300; font-size: 56px; line-height: 1.12; color: #1C1917; margin-top: 12px; }
 .wheel { position: absolute; z-index: 2; }
 .plate { position: absolute; z-index: 1; opacity: .09; mix-blend-mode: multiply; }
 """
@@ -200,22 +197,18 @@ def strip() -> str:
         + t("your chart<br>anything.", "left:640px; top:250px; font-size:118px; line-height:1.02;")
         + phone("ask_ex", 300, 790, 930)
         + lift("ask_ex", (.03, .238, .94, .158), 50, 1360, 1000)))
-    # 3. Closeness: the one dark page in the set, the questions people only whisper. Kept emotional,
-    # never sexual, so the listing stays right for a 13+ / Teen rating on both stores.
-    rng = random.Random(7)
-    stars = "".join(f'<circle cx="{rng.uniform(0, 1290):.0f}" cy="{rng.uniform(0, 2796):.0f}" r="{rng.choice((1, 1, 1.4, 2.2))}" '
-                    f'opacity="{rng.uniform(.25, .8):.2f}"/>' for _ in range(170))
-    whispers = ["Am I attractive to them?", "Does my hug feel safe?", "Why does closeness make me nervous?",
-                "Do they think about me the way I think about them?", "Why do people pull away when I get close?"]
-    lines = "".join(f'<p style="opacity:{1 - k * .13:.2f}"><span>—</span>{q}</p>' for k, q in enumerate(whispers))
+    # 3. Closeness: the questions people only whisper, as the app's own "You asked" cards around the answer.
+    # Kept emotional, never sexual, so the listing stays right for a 13+ / Teen rating on both stores.
+    def card(q: str, style: str) -> str:
+        return f'<div class="qcard" style="{style}"><div class="label">You asked</div><p>{q}</p></div>'
     f.append(frame(2,
-        '<div class="velvet"></div>'
-        + f'<svg style="position:absolute; left:0; top:0; z-index:2" width="1290" height="2796"><g fill="#F3EBDD">{stars}</g></svg>'
-        + '<img class="glow" src="assets/engraving_cygnus.webp" style="left:380px; top:1020px; width:1100px;">'
-        + t("The questions", "left:90px; top:150px; font-size:146px; color:#F3EBDD;")
-        + t("you never ask out loud.", "left:90px; top:300px; font-size:118px; color:#DDBF83;", "t it")
-        + f'<div class="whispers">{lines}</div>'
-        + phone("ask_attractive", 330, 1260, 900)))
+        art("cygnus", "right:-380px; top:1100px; width:1100px; opacity:.32;")
+        + t("Am I attractive", "left:0; right:0; top:170px; text-align:center; font-size:146px;")
+        + t("to them?", "left:0; right:0; top:330px; text-align:center; font-size:170px;", "t it")
+        + phone("ask_attractive", 180, 760, 930)
+        + card("Does my hug feel safe?", "left:40px; top:1610px; transform:rotate(-2deg);")
+        + card("Why does closeness make me nervous?", "right:36px; top:1960px; transform:rotate(1.6deg);")
+        + card("Do they think about me the way I think about them?", "left:52px; top:2300px; width:820px; transform:rotate(-1.2deg);")))
     # 3. Big Three: the phone hangs from the top, the line sits underneath like a caption plate.
     f.append(frame(3,
         art("draco", "left:-300px; top:1150px; width:1100px; opacity:.4;")
