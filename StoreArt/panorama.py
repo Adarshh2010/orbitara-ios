@@ -63,14 +63,14 @@ h1 b { font-weight: 300; color: #9A7B38; }
 @font-face { font-family: 'OrbSerif'; src: url(assets/cormorantgaramond_italic.ttf); font-style: italic; font-weight: 300 700; }
 .t { position: absolute; z-index: 5; font-family: 'OrbSerif'; font-weight: 300; line-height: .95; letter-spacing: -.015em; color: #1C1917; white-space: nowrap; }
 .t.it { font-style: italic; color: #9A7B38; }
-.art { position: absolute; z-index: 2; mix-blend-mode: multiply; filter: brightness(0) invert(.16) sepia(.6); }
+.art { position: absolute; z-index: 2; mix-blend-mode: multiply; filter: brightness(0) invert(.22) sepia(.9) saturate(1.4) hue-rotate(-8deg); }
 .colophon { position: absolute; left: 150px; right: 150px; top: 1990px; z-index: 5; text-align: center; padding: 40px 0;
   border-top: 1.5px solid rgba(28,25,23,.2); border-bottom: 1.5px solid rgba(28,25,23,.2); }
 .colophon .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 24px; letter-spacing: .32em; text-transform: uppercase; color: #6E5A2C; }
 .colophon p { font-family: 'OrbSerif'; font-style: italic; font-weight: 300; font-size: 60px; line-height: 1.22; color: #1C1917; }
 .colophon p:first-of-type { margin-top: 22px; }
 .colophon p:last-of-type { margin-bottom: 26px; }
-.working { position: absolute; left: 80px; top: 640px; z-index: 1; font-family: 'OrbSerif'; font-weight: 300; font-size: 150px; line-height: 1.12; color: #9A7B38; opacity: .13; white-space: nowrap; }
+.working { position: absolute; left: 80px; top: 640px; z-index: 1; font-family: 'OrbSerif'; font-weight: 300; font-size: 150px; line-height: 1.12; color: #9A7B38; opacity: .08; white-space: nowrap; }
 .wheel { position: absolute; z-index: 2; }
 .plate { position: absolute; z-index: 1; opacity: .09; mix-blend-mode: multiply; }
 """
@@ -196,9 +196,9 @@ def strip() -> str:
     # 3. Big Three: the phone hangs from the top, the line sits underneath like a caption plate.
     f.append(frame(2,
         art("draco", "left:-300px; top:1150px; width:1100px; opacity:.4;")
-        + phone("bigthree_reveal", 165, -90, 960)
-        + t("Why you are", "left:0; right:0; top:2140px; text-align:center; font-size:150px;")
-        + t("the way you are.", "left:0; right:0; top:2300px; text-align:center; font-size:150px;", "t it")))
+        + phone("bigthree_reveal", 190, 70, 910)
+        + t("Why you are", "left:0; right:0; top:2230px; text-align:center; font-size:150px;")
+        + t("the way you are.", "left:0; right:0; top:2390px; text-align:center; font-size:150px;", "t it")))
     # 4. Compatibility: two plates facing each other, an ampersand between them.
     f.append(frame(3,
         t("Are you", "left:0; right:0; top:150px; text-align:center; font-size:120px;")
