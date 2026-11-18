@@ -54,7 +54,7 @@ def search_results() -> str:
             + f'<div class="laurels" style="left:93px; right:auto; top:780px; transform:scale(.72); transform-origin:left top;">'
               f'<div class="laurel">{laurel_svg()}<div class="big">5</div><div class="cap">free<br>questions</div></div>'
               f'<div class="laurel">{laurel_svg()}<div class="big">3</div><div class="cap">day free<br>trial</div></div></div>'
-            + small("home_light", 1060, 250, .56, 4)
+            + small("home_today", 1060, 300, .56, 4)
             + small("ask_ex", 1380, 120, .6, 5))
 
 
