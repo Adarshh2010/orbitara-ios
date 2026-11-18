@@ -165,16 +165,12 @@ private struct DockPressStyle: ButtonStyle {
     }
 }
 
-/// Tab labels in DM Sans, unselected items in the muted ink, as on Android; navigation bar
-/// titles in the serif.
+/// Navigation bar titles in the serif. The tab bar is the app's own OrbitaraDock, so no
+/// UITabBar or UITabBarItem appearance is set: each appearance setter installs runtime swizzles
+/// at launch, and on a memory-starved machine those three unused ones held the first frame
+/// back for many seconds (a dark screen).
 enum TabBarStyle {
     static func apply() {
-        let font = OrbitaraFont.uiFont(.sans, .medium, size: 10)
-        let item = UITabBarItem.appearance()
-        item.setTitleTextAttributes([.font: font], for: .normal)
-        item.setTitleTextAttributes([.font: font], for: .selected)
-        UITabBar.appearance().unselectedItemTintColor = UIColor(named: "InkMuted")
-
         // Native navigation bars (large titles that shrink on scroll, swipe back), set in
         // Orbitara's serif and ink. Backgrounds stay the system's own.
         let ink = UIColor(named: "Ink") ?? .label
