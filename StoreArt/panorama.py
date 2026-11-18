@@ -20,13 +20,13 @@ SHOT_W, SHOT_H = 1206, 2622
 FRAMES = ["intro", "ask", "bigthree", "compat", "today", "western", "vedic", "astronomy", "voice", "more"]
 
 CSS = """
-@font-face { font-family: Serif; src: url(assets/cormorantgaramond_regular.ttf); }
-@font-face { font-family: Sans; src: url(assets/dmsans_regular.ttf); }
-@font-face { font-family: Caps; src: url(assets/cinzel_regular.ttf); }
+@font-face { font-family: 'OrbSerif'; src: url(assets/cormorantgaramond_regular.ttf); font-weight: 300 700; }
+@font-face { font-family: 'OrbSans'; src: url(assets/dmsans_regular.ttf); }
+@font-face { font-family: 'OrbCaps'; src: url(assets/cinzel_regular.ttf); }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { width: 1290px; height: 2796px; overflow: hidden; background: #F8F5EE; }
 /* The app's own day palette: paper, ink and a little gold, with its area colours as soft washes. */
-#strip { position: absolute; left: 0; top: 0; width: 12900px; height: 2796px; font-family: Sans; color: #1C1917;
+#strip { position: absolute; left: 0; top: 0; width: 12900px; height: 2796px; font-family: 'OrbSans'; color: #1C1917;
   -webkit-font-smoothing: antialiased; background:
     radial-gradient(1500px 1300px at 900px 2300px, rgba(228,211,179,.85), transparent 70%),
     radial-gradient(1400px 1200px at 3300px 1300px, rgba(227,165,160,.30), transparent 70%),
@@ -36,9 +36,9 @@ html, body { width: 1290px; height: 2796px; overflow: hidden; background: #F8F5E
     linear-gradient(180deg, #FBF8F2 0%, #F8F5EE 55%, #F1ECE1 100%); }
 canvas#stars, svg#orbit { position: absolute; left: 0; top: 0; }
 .frame { position: absolute; top: 0; width: 1290px; height: 2796px; }
-h1 { position: absolute; left: 60px; right: 60px; top: 230px; text-align: center; font-family: Serif; font-weight: 400;
-  font-size: 140px; line-height: 1.0; letter-spacing: -.01em; color: #1C1917; z-index: 5; }
-h1 b { font-weight: 400; color: #9A7B38; }
+h1 { position: absolute; left: 60px; right: 60px; top: 230px; text-align: center; font-family: 'OrbSerif'; font-weight: 300;
+  font-size: 150px; line-height: .98; letter-spacing: -.015em; color: #1C1917; z-index: 5; }
+h1 b { font-weight: 300; color: #9A7B38; }
 .phone { position: absolute; z-index: 4; }
 .bezel { position: relative; border-radius: 150px; padding: 24px;
   background: linear-gradient(145deg, #55524a, #18181a 36%, #34332f 68%, #0e0e10);
@@ -49,18 +49,19 @@ h1 b { font-weight: 400; color: #9A7B38; }
 .lift { position: absolute; z-index: 6; border-radius: 44px; background-repeat: no-repeat;
   box-shadow: 0 40px 90px rgba(60,42,20,.24), 0 0 0 1.5px rgba(154,123,56,.28); }
 .brand { position: absolute; left: 0; right: 0; top: 200px; display: flex; justify-content: center; align-items: center; gap: 22px;
-  font-family: Caps; font-size: 34px; letter-spacing: .55em; color: #1C1917; z-index: 5; }
+  font-family: 'OrbCaps'; font-size: 34px; letter-spacing: .55em; color: #1C1917; z-index: 5; }
 .brand img { height: 58px; filter: brightness(0); opacity: .9; }
-.hero { top: 360px; font-size: 168px; }
-.laurels { position: absolute; left: 0; right: 0; top: 1010px; display: flex; justify-content: center; gap: 70px; z-index: 5; }
-.laurel { position: relative; width: 470px; height: 400px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.hero { top: 360px; font-size: 184px; }
+.laurels { position: absolute; left: 0; right: 0; top: 990px; display: flex; justify-content: center; gap: 30px; z-index: 5; }
+.laurel { position: relative; width: 540px; height: 460px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .laurel svg { position: absolute; inset: 0; }
-.laurel .big { font-family: Serif; font-size: 172px; line-height: .9; color: #1C1917; }
-.laurel .cap { font-family: Sans; font-weight: 600; font-size: 23px; letter-spacing: .22em; text-transform: uppercase; color: #6E5A2C; margin-top: 8px; margin-bottom: 40px; text-align: center; line-height: 1.35; }
-.plaque { position: absolute; left: 150px; right: 150px; top: 1500px; z-index: 5; text-align: center; font-family: Sans; font-weight: 600;
+.laurel .big { font-family: 'OrbSerif'; font-size: 172px; line-height: .9; color: #1C1917; }
+.laurel .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 23px; letter-spacing: .22em; text-transform: uppercase; color: #6E5A2C; margin-top: 8px; margin-bottom: 40px; text-align: center; line-height: 1.35; }
+.plaque { position: absolute; left: 150px; right: 150px; top: 1560px; z-index: 5; text-align: center; font-family: 'OrbSans'; font-weight: 600;
   font-size: 29px; letter-spacing: .3em; text-transform: uppercase; color: #1C1917; opacity: .8; padding: 34px 0;
   border-top: 1.5px solid rgba(28,25,23,.18); border-bottom: 1.5px solid rgba(28,25,23,.18); }
 .wheel { position: absolute; z-index: 2; }
+.plate { position: absolute; z-index: 1; opacity: .09; mix-blend-mode: multiply; }
 """
 
 
@@ -133,6 +134,12 @@ def wheel(cx: int, cy: int, r: int) -> str:
             f'<g fill="none" stroke="#9A7B38" stroke-width="2.4" opacity=".55">{"".join(parts)}</g></svg>')
 
 
+def plates() -> str:
+    seams = [("scorpio", 2), ("leo", 3), ("hounds", 4), ("cassiopeia", 6), ("orion", 8), ("pegasus", 9)]
+    return "".join(f'<img class="plate" src="assets/engraving_{name}_ink.webp" style="left:{seam * W - 700}px; top:{900 + (k % 2) * 700}px; width:1400px;">'
+                   for k, (name, seam) in enumerate(seams))
+
+
 def frame(i: int, inner: str) -> str:
     return f'<div class="frame" style="left:{i * W}px">{inner}</div>'
 
@@ -148,10 +155,10 @@ def strip() -> str:
     f.append(wheel(W, 2420, 700))
     # 2. Ask, with the question lifted out of the conversation.
     f.append(frame(1, '<h1>Ask your chart<br><b>anything.</b></h1>' + phone("ask_ex", 165, 760)
-                      + lift("ask_ex", (.12, .258, .83, .098), 70, 1250, 900)))
+                      + lift("ask_ex", (.03, .238, .94, .158), 60, 1330, 1000)))
     f.append(frame(2, '<h1>Why you are<br>the way <b>you are.</b></h1>' + phone("bigthree_reveal", 165, 760)))
     f.append(frame(3, '<h1>See if you’re<br><b>meant to last.</b></h1>' + phone("compat", 165, 760)
-                      + lift("compat", (.035, .722, .93, .128), 250, 2120, 1000)))
+                      + lift("compat", (.045, .662, .91, .108), 230, 2030, 1010)))
     f.append(frame(4, '<h1>Your day,<br><b>read for you.</b></h1>' + phone("home_dark", 165, 760)))
     # 6-7. One pair across the seam: the Western wheel and the Vedic kundali side by side.
     f.append(frame(5, '<h1>Read the<br><b>Western</b> way.</h1>' + phone("chart", 300, 780, 900)))
@@ -159,7 +166,7 @@ def strip() -> str:
     f.append(frame(7, '<h1>Real astronomy.<br><b>To the minute.</b></h1>' + phone("film_turn", 165, 760)))
     f.append(frame(8, '<h1>Just ask<br><b>out loud.</b></h1>' + phone("voice", 165, 760)))
     f.append(frame(9, '<h1>Tarot. Palm.<br><b>Numerology.</b></h1>'
-                      + phone("numerology_light", -170, 1010, 760) + phone("explore", 700, 1010, 760)
+                      + phone("numerology_light", 10, 1060, 700) + phone("explore", 580, 1060, 700)
                       + '<div style="position:absolute; inset:0; z-index:5">' + phone("tarot_daily", 225, 780, 840) + '</div>'))
     return "".join(f)
 
@@ -191,7 +198,7 @@ def orbit() -> str:
 
 def main():
     html = (f'<!doctype html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>'
-            f'<div id="strip"><canvas id="stars"></canvas>{orbit()}{strip()}</div>{SKY}</body></html>')
+            f'<div id="strip"><canvas id="stars"></canvas>{orbit()}{plates()}{strip()}</div>{SKY}</body></html>')
     src = ROOT / ".panorama.html"
     src.write_text(html)
     out = ROOT / "out/panorama"
