@@ -17,7 +17,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 W, H = 1290, 2796
 SHOT_W, SHOT_H = 1206, 2622
 
-FRAMES = ["intro", "ask", "bigthree", "compat", "today", "western", "vedic", "astronomy", "voice", "more"]
+FRAMES = ["intro", "ask", "bigthree", "compat", "today", "western", "vedic", "astronomy", "wellness", "more"]
 
 CSS = """
 @font-face { font-family: 'OrbSerif'; src: url(assets/cormorantgaramond_regular.ttf); font-weight: 300 700; }
@@ -55,11 +55,22 @@ h1 b { font-weight: 300; color: #9A7B38; }
 .laurels { position: absolute; left: 0; right: 0; top: 990px; display: flex; justify-content: center; gap: 30px; z-index: 5; }
 .laurel { position: relative; width: 540px; height: 460px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .laurel svg { position: absolute; inset: 0; }
-.laurel .big { font-family: 'OrbSerif'; font-size: 172px; line-height: .9; color: #1C1917; }
-.laurel .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 23px; letter-spacing: .22em; text-transform: uppercase; color: #6E5A2C; margin-top: 8px; margin-bottom: 40px; text-align: center; line-height: 1.35; }
+.laurel .big { font-family: 'OrbSerif'; font-weight: 300; font-size: 190px; line-height: .9; color: #1C1917; }
+.laurel .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 23px; letter-spacing: .22em; text-transform: uppercase; color: #6E5A2C; margin-top: 44px; margin-bottom: 80px; text-align: center; line-height: 1.35; }
 .plaque { position: absolute; left: 150px; right: 150px; top: 1560px; z-index: 5; text-align: center; font-family: 'OrbSans'; font-weight: 600;
   font-size: 29px; letter-spacing: .3em; text-transform: uppercase; color: #1C1917; opacity: .8; padding: 34px 0;
   border-top: 1.5px solid rgba(28,25,23,.18); border-bottom: 1.5px solid rgba(28,25,23,.18); }
+@font-face { font-family: 'OrbSerif'; src: url(assets/cormorantgaramond_italic.ttf); font-style: italic; font-weight: 300 700; }
+.t { position: absolute; z-index: 5; font-family: 'OrbSerif'; font-weight: 300; line-height: .95; letter-spacing: -.015em; color: #1C1917; white-space: nowrap; }
+.t.it { font-style: italic; color: #9A7B38; }
+.art { position: absolute; z-index: 2; mix-blend-mode: multiply; filter: brightness(0) invert(.16) sepia(.6); }
+.colophon { position: absolute; left: 150px; right: 150px; top: 1990px; z-index: 5; text-align: center; padding: 40px 0;
+  border-top: 1.5px solid rgba(28,25,23,.2); border-bottom: 1.5px solid rgba(28,25,23,.2); }
+.colophon .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 24px; letter-spacing: .32em; text-transform: uppercase; color: #6E5A2C; }
+.colophon p { font-family: 'OrbSerif'; font-style: italic; font-weight: 300; font-size: 60px; line-height: 1.22; color: #1C1917; }
+.colophon p:first-of-type { margin-top: 22px; }
+.colophon p:last-of-type { margin-bottom: 26px; }
+.working { position: absolute; left: 80px; top: 640px; z-index: 1; font-family: 'OrbSerif'; font-weight: 300; font-size: 150px; line-height: 1.12; color: #9A7B38; opacity: .13; white-space: nowrap; }
 .wheel { position: absolute; z-index: 2; }
 .plate { position: absolute; z-index: 1; opacity: .09; mix-blend-mode: multiply; }
 """
@@ -135,39 +146,104 @@ def wheel(cx: int, cy: int, r: int) -> str:
 
 
 def plates() -> str:
-    seams = [("scorpio", 2), ("leo", 3), ("hounds", 4), ("cassiopeia", 6), ("orion", 8), ("pegasus", 9)]
-    return "".join(f'<img class="plate" src="assets/engraving_{name}_ink.webp" style="left:{seam * W - 700}px; top:{900 + (k % 2) * 700}px; width:1400px;">'
-                   for k, (name, seam) in enumerate(seams))
+    """Faint Hevelius plates on the seams that no frame uses for its own art."""
+    seams = [("hounds", 5, 1500), ("orion", 8, 900)]
+    return "".join(f'<img class="plate" src="assets/engraving_{name}_ink.webp" style="left:{seam * W - 700}px; top:{top}px; width:1400px;">'
+                   for name, seam, top in seams)
 
 
 def frame(i: int, inner: str) -> str:
     return f'<div class="frame" style="left:{i * W}px">{inner}</div>'
 
 
+def t(text: str, style: str, cls: str = "t") -> str:
+    """One piece of set type, placed by hand."""
+    return f'<div class="{cls}" style="{style}">{text}</div>'
+
+
+def art(name: str, style: str) -> str:
+    """A Hevelius engraving used as collage, not wallpaper."""
+    return f'<img class="art" src="assets/engraving_{name}.webp" style="{style}">'
+
+
+def rings(cx: int, cy: int) -> str:
+    """Sound rings for the wellness frame: thin, widening, fading."""
+    circles = "".join(f'<circle cx="{cx}" cy="{cy}" r="{r}" opacity="{.5 - k * .045:.3f}"/>' for k, r in enumerate(range(260, 1400, 110)))
+    return f'<svg style="position:absolute; left:0; top:0; z-index:1" width="1290" height="2796"><g fill="none" stroke="#9A7B38" stroke-width="2">{circles}</g></svg>'
+
+
 def strip() -> str:
     f = []
-    # 1. Brand: the offer, on laurels; the wheel sits on the seam and carries the eye into frame two.
-    f.append(frame(0, '<div class="brand"><img src="assets/logo.png"><span>ORBITARA</span></div>'
-                      '<h1 class="hero">Astrology<br>that <b>works.</b></h1>'
-                      f'<div class="laurels"><div class="laurel">{laurel_svg()}<div class="big">5</div><div class="cap">free<br>questions</div></div>'
-                      f'<div class="laurel">{laurel_svg()}<div class="big">3</div><div class="cap">day free<br>trial</div></div></div>'
-                      '<div class="plaque">Western + Vedic · Real astronomy</div>'))
-    f.append(wheel(W, 2420, 700))
-    # 2. Ask, with the question lifted out of the conversation.
-    f.append(frame(1, '<h1>Ask your chart<br><b>anything.</b></h1>' + phone("ask_ex", 165, 760)
-                      + lift("ask_ex", (.03, .238, .94, .158), 60, 1330, 1000)))
-    f.append(frame(2, '<h1>Why you are<br>the way <b>you are.</b></h1>' + phone("bigthree_reveal", 165, 760)))
-    f.append(frame(3, '<h1>See if you’re<br><b>meant to last.</b></h1>' + phone("compat", 165, 760)
-                      + lift("compat", (.045, .662, .91, .108), 230, 2030, 1010)))
-    f.append(frame(4, '<h1>Your day,<br><b>read for you.</b></h1>' + phone("home_dark", 165, 760)))
-    # 6-7. One pair across the seam: the Western wheel and the Vedic kundali side by side.
-    f.append(frame(5, '<h1>Read the<br><b>Western</b> way.</h1>' + phone("chart", 300, 780, 900)))
-    f.append(frame(6, '<h1>And the<br><b>Vedic</b> way.</h1>' + phone("kundali_light", 90, 780, 900)))
-    f.append(frame(7, '<h1>Real astronomy.<br><b>To the minute.</b></h1>' + phone("film_turn", 165, 760)))
-    f.append(frame(8, '<h1>Just ask<br><b>out loud.</b></h1>' + phone("voice", 165, 760)))
-    f.append(frame(9, '<h1>Tarot. Palm.<br><b>Numerology.</b></h1>'
-                      + phone("numerology_light", 10, 1060, 700) + phone("explore", 580, 1060, 700)
-                      + '<div style="position:absolute; inset:0; z-index:5">' + phone("tarot_daily", 225, 780, 840) + '</div>'))
+    # 1. Frontispiece: Hevelius's plate, the title, the offer, and what the sky is worked out from.
+    f.append(frame(0,
+        art("pegasus", "left:-60px; top:250px; width:1410px; opacity:.5; -webkit-mask-image:linear-gradient(#000 40%, transparent 80%);")
+        + '<div class="brand" style="top:150px">'
+          '<img src="assets/logo.png"><span>ORBITARA</span></div>'
+        + t("Astrology", "left:0; right:0; top:930px; text-align:center; font-size:210px;")
+        + t("that works.", "left:0; right:0; top:1120px; text-align:center; font-size:210px;", "t it")
+        + f'<div class="laurels" style="top:1420px">'
+          f'<div class="laurel">{laurel_svg()}<div class="big">5</div><div class="cap">free<br>questions</div></div>'
+          f'<div class="laurel">{laurel_svg()}<div class="big">3</div><div class="cap">day free<br>trial</div></div></div>'
+        + '<div class="colophon"><div class="cap">Calculated with</div>'
+          '<p>NASA / JPL planetary ephemeris</p><p>The Yale Bright Star Catalogue</p>'
+          '<p>Hevelius’s star atlas, 1690</p><div class="cap">Western &amp; Vedic</div></div>'))
+    # 2. Ask: one huge italic verb, the rest of the line tucked beside it; the question lifted out.
+    f.append(frame(1,
+        t("Ask", "left:60px; top:70px; font-size:440px;", "t it")
+        + t("your chart<br>anything.", "left:640px; top:250px; font-size:118px; line-height:1.02;")
+        + phone("ask_ex", 300, 790, 930)
+        + lift("ask_ex", (.03, .238, .94, .158), 50, 1360, 1000)))
+    # 3. Big Three: the phone hangs from the top, the line sits underneath like a caption plate.
+    f.append(frame(2,
+        art("draco", "left:-300px; top:1150px; width:1100px; opacity:.4;")
+        + phone("bigthree_reveal", 165, -90, 960)
+        + t("Why you are", "left:0; right:0; top:2140px; text-align:center; font-size:150px;")
+        + t("the way you are.", "left:0; right:0; top:2300px; text-align:center; font-size:150px;", "t it")))
+    # 4. Compatibility: two plates facing each other, an ampersand between them.
+    f.append(frame(3,
+        t("Are you", "left:0; right:0; top:150px; text-align:center; font-size:120px;")
+        + t("meant to last?", "left:0; right:0; top:280px; text-align:center; font-size:178px;", "t it")
+        + art("leo", "left:-330px; top:1500px; width:900px; opacity:.4;")
+        + art("scorpio", "right:-330px; top:1250px; width:900px; opacity:.4; transform:scaleX(-1);")
+        + phone("compat", 190, 720, 910)
+        + lift("compat", (.045, .662, .91, .108), 230, 2030, 1010)))
+    # 5. Today: set left, the phone pushed right, a giant faint word behind.
+    f.append(frame(4,
+        art("aries", "left:-330px; top:1350px; width:900px; opacity:.45;")
+        + t("Your day,", "left:90px; top:200px; font-size:150px;")
+        + t("read for you.", "left:90px; top:360px; font-size:150px;", "t it")
+        + phone("home_dark", 330, 720, 930)))
+    # 6-7. One sentence across the seam: Western on one side, Vedic on the other, the ampersand between.
+    f.append(frame(5,
+        t("Western", "left:70px; top:120px; font-size:300px;", "t it")
+        + t("the tropical wheel", "left:90px; top:450px; font-size:78px; opacity:.75;")
+        + phone("chart", 300, 760, 890)))
+    f.append(frame(6,
+        t("Vedic", "right:80px; top:120px; font-size:300px; text-align:right;", "t it")
+        + t("the sidereal kundali", "right:90px; top:450px; font-size:78px; opacity:.75; text-align:right;")
+        + phone("kundali_light", 100, 760, 890)))
+    # 8. Astronomy: the working itself as texture behind the line.
+    working = "".join(f"<p>{line}</p>" for line in (
+        "JD 2451192.549", "T = −0.0097 centuries", "GMST 280.4606°", "LST 203.4455°", "ASC 283°55′", "MC 214°07′"))
+    f.append(frame(7,
+        f'<div class="working">{working}</div>'
+        + t("Real astronomy.", "left:0; right:0; top:170px; text-align:center; font-size:142px;")
+        + t("To the minute.", "left:0; right:0; top:320px; text-align:center; font-size:142px;", "t it")
+        + phone("film_turn", 165, 760, 960)))
+    # 9. Wellness: rings of sound behind the phone, the frequency as the display figure.
+    f.append(frame(8,
+        rings(645, 1700)
+        + t("432 Hz", "left:0; right:0; top:520px; text-align:center; font-size:230px; opacity:.2;", "t it")
+        + t("Tones for sleep,", "left:0; right:0; top:240px; text-align:center; font-size:130px;")
+        + t("focus and calm.", "left:0; right:0; top:380px; text-align:center; font-size:130px;", "t it")
+        + phone("sound", 165, 760, 960)))
+    # 10. Everything else, set as a list down the left with the phones fanned right.
+    f.append(frame(9,
+        t("Tarot.", "left:80px; top:150px; font-size:150px;")
+        + t("Palm.", "left:80px; top:300px; font-size:150px;")
+        + t("Numerology.", "left:80px; top:450px; font-size:150px;", "t it")
+        + phone("numerology_light", 20, 1080, 700) + phone("explore", 570, 1080, 700)
+        + '<div style="position:absolute; inset:0; z-index:5">' + phone("tarot_daily", 225, 800, 840) + '</div>'))
     return "".join(f)
 
 
