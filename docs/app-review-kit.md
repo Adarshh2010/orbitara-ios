@@ -45,6 +45,10 @@ horoscope app. User-facing text never says "AI".
 > through In-App Purchase. Restore is on the paywall (bottom row, beside Terms and Privacy). Account deletion:
 > Profile > Delete account.
 >
+> Why an account: readings are written on our server against the person's saved chart, their
+> question allowance and Pro status are kept on the account, and the chart, journal and readings
+> sync across devices. Sign in with Apple is offered on the same screen.
+>
 > Privacy: written readings come from a third-party reading service. People agree to this with a
 > tick box at sign-up that links the Terms and Privacy Policy, and the palm-reading send dialog
 > says it again. Readings are for reflection and entertainment; the Terms say so.

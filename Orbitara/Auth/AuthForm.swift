@@ -131,6 +131,17 @@ struct AuthForm<Fields: View>: View {
                         .opacity(canContinue || isLoading ? 1 : 0.45)
                     GoogleButton(enabled: canContinue, action: onGoogle)
                 }
+                if !isSignup {
+                    // Apple and Google can open a new account from here too, so the agreement is named.
+                    Text("By continuing you agree to the [Terms](https://myorbitara.app/terms.html) and [Privacy Policy](https://myorbitara.app/privacy.html).")
+                        .textStyle(.todayCaption)
+                        .foregroundStyle(.inkMuted)
+                        .tint(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 16)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 28)
