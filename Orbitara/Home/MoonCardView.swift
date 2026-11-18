@@ -48,7 +48,9 @@ struct MoonCardView: View {
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, 6)
                 if !sky.moonSignWestern.isEmpty {
-                    Text("Moon in \(sky.moonSignWestern)")
+                    // "Moon in Capricorn until 4:12 PM tomorrow": the sign with the minute it ends.
+                    let stay = MoonStay.current().flatMap { $0.sign == sky.moonSignWestern ? " " + MoonStay.untilPhrase($0.leaves) : nil } ?? ""
+                    Text("Moon in \(sky.moonSignWestern)\(stay)")
                         .textStyle(.todayCaption.size(14))
                         .foregroundStyle(.inkSecondary)
                 }

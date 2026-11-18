@@ -12,10 +12,6 @@ struct AskAnswer: Equatable {
         let evidence: [Evidence]?
         let limitation: String?
     }
-    private struct Metadata: Decodable {
-        let followUps: [String]?
-        let basis: Basis?
-    }
 
     let text: String
     let followUps: [String]
@@ -30,9 +26,12 @@ struct AskAnswer: Equatable {
             let payload = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "```json", with: "")
                 .replacingOccurrences(of: "```", with: "")
-            if let metadata = try? JSONDecoder().decode(Metadata.self, from: Data(payload.utf8)) {
-                followUps = metadata.followUps ?? []
-                basis = metadata.basis
+            // Read separately, each forgiving (as on Android): the follow-ups are the way into the
+            // next question, and they were lost whenever the reading notes came back in another
+            // shape (a plain string for an evidence item, or a sentence for the whole basis).
+            if let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] {
+                followUps = (object["followUps"] as? [Any])?.compactMap { $0 as? String } ?? []
+                basis = Self.basis(object["basis"])
             }
         } else if let start = visible.range(of: "\n[", options: .backwards) {
             // Older servers put a bare follow-up array on the last line.
@@ -51,5 +50,20 @@ struct AskAnswer: Equatable {
             return question
         }
         return AskAnswer(text: visible, followUps: Array(followUps.prefix(4)), basis: basis)
+    }
+
+    private static func basis(_ value: Any?) -> Basis? {
+        guard let json = value as? [String: Any] else { return nil }
+        let trimmed = { (key: String, object: [String: Any]) -> String? in
+            guard let text = (object[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return text
+        }
+        let evidence = (json["evidence"] as? [Any] ?? []).compactMap { item -> Basis.Evidence? in
+            guard let item = item as? [String: Any], let title = trimmed("title", item), let detail = trimmed("detail", item) else { return nil }
+            return Basis.Evidence(title: title, detail: detail)
+        }
+        guard let label = trimmed("label", json), !evidence.isEmpty else { return nil }
+        return Basis(label: label, personalised: json["personalised"] as? Bool, evidence: Array(evidence.prefix(4)),
+                     limitation: trimmed("limitation", json))
     }
 }

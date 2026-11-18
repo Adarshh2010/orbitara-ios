@@ -34,7 +34,16 @@ enum AskContext {
             lines.append("A verified natal chart is unavailable because exact birth time, coordinates or time zone are missing. Do not invent houses, rising sign, Moon placement or dasha periods.")
         }
         if let person = YourPersonStore.shared.current {
-            lines.append("Your person: \(person.name), born \(person.year)-\(person.month)-\(person.day). Sun sign: \(person.sign). Their birth time and place are unknown; do not invent their Moon, rising sign or houses.")
+            // With their birth time and place, their chart is cast for that minute: a rising sign
+            // and an exact Moon (as on Android). Their houses are never listed.
+            if let moment = person.moment, let chart = moment.chart(name: person.name, day: person.day, month: person.month, year: person.year) {
+                let sign = { (name: String) in chart.planets.first { $0.name == name }?.sign ?? "unknown" }
+                lines.append("Your person (cast for the minute and place they were born): \(person.name), born \(person.year)-\(person.month)-\(person.day) at \(moment.time) in \(moment.place).")
+                lines.append("Their Western (tropical) placements: Sun \(chart.sun), Moon \(chart.moon ?? "unknown"), Venus \(sign("Venus")), Mars \(sign("Mars")), Rising \(chart.rising ?? "unknown").")
+                lines.append("Their birth time and place are known: you may use their rising sign and exact Moon. Their houses are not listed, so never name a house overlay.")
+            } else {
+                lines.append("Your person: \(person.name), born \(person.year)-\(person.month)-\(person.day). Sun sign: \(person.sign). Their birth time and place are unknown; do not invent their Moon, rising sign or houses.")
+            }
         }
         let engine = PlanetaryTransitEngine.shared
         let jd = engine.julianDay(epochMs: Int64(Date().timeIntervalSince1970 * 1000))

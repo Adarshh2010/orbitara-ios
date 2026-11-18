@@ -177,10 +177,10 @@ struct EventsPage: View {
         List {
             ForEach(events, id: \.id) { event in
                 NavigationLink(value: ExploreRoute.event(event.id)) {
-                    HStack(spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
                         DateBlock(date: SkyDates.date(event.date))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(event.title).textStyle(.todayBody.size(16).weight(.medium)).foregroundStyle(.ink)
+                            Text(event.title).textStyle(.editorialTitle.size(21, lineHeight: 26)).foregroundStyle(.ink)
                             if !event.subtitle.isEmpty {
                                 Text(event.subtitle).textStyle(.todayCaption.size(13)).foregroundStyle(.inkSecondary).lineLimit(2)
                             }
@@ -205,22 +205,20 @@ struct EventsPage: View {
     }
 }
 
-/// A month over a day, like a desk calendar.
+/// The day over its month in plain type, set on the paper with no box (as on Android).
 private struct DateBlock: View {
     let date: Date
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
-                .textStyle(.todayCaption.size(9).weight(.medium).tracking(1.2))
-                .foregroundStyle(.inkMuted)
             Text(date.formatted(.dateTime.day()))
-                .textStyle(.heroHeadline.size(20, lineHeight: 22))
+                .textStyle(.heroHeadline.size(24, lineHeight: 26))
                 .foregroundStyle(.ink)
+            Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
+                .textStyle(.eyebrow)
+                .foregroundStyle(.inkMuted)
         }
         .frame(width: 44)
-        .padding(.vertical, 5)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 0.8))
         .accessibilityHidden(true)
     }
 }
@@ -257,23 +255,24 @@ struct EventPage: View {
                 }
                 .padding(.vertical, 8)
             }
+            // Paragraphs in the reading face, like every other reading (as on Android).
             Section("What's happening") {
-                Text(event.description_).textStyle(.todayBody).foregroundStyle(.ink)
+                Text(event.description_).textStyle(.todayReading).foregroundStyle(.ink)
             }
             Section("In astrology") {
-                Text(event.impact).textStyle(.todayBody).foregroundStyle(.ink)
+                Text(event.impact).textStyle(.todayReading).foregroundStyle(.ink)
             }
             Section("Live Activity") { SkyLiveControl(target: event.id) }
             if let guide = RetrogradeGuide.shared.forEvent(event: event) {
                 Section("What \(guide.planet) looks after") {
-                    Text(guide.rules).textStyle(.todayBody).foregroundStyle(.ink)
+                    Text(guide.rules).textStyle(.todayReading).foregroundStyle(.ink)
                 }
                 if let profile = ProfileStore.shared.profile {
                     let chart = chartModel.current(for: profile).map(CastChart.init)
                     let sun = chart?.sun ?? ((1...12).contains(profile.birthMonth) && (1...31).contains(profile.birthDay)
                         ? SunSign.name(month: profile.birthMonth, day: profile.birthDay) : nil)
                     if let personal = RetrogradeGuide.shared.forYou(guide: guide, event: event, sun: sun, rising: chart?.rising) {
-                        Section("For you") { Text(personal).textStyle(.todayBody).foregroundStyle(.ink) }
+                        Section("For you") { Text(personal).textStyle(.todayReading).foregroundStyle(.ink) }
                     }
                 }
                 Section("Good for") {
@@ -285,7 +284,7 @@ struct EventPage: View {
                 Section("In real life") {
                     ForEach(guide.inLife, id: \.self) { Text($0).textStyle(.todayBody).foregroundStyle(.ink) }
                 }
-                Section("The rhythm") { Text(guide.rhythm).textStyle(.todayBody).foregroundStyle(.ink) }
+                Section("The rhythm") { Text(guide.rhythm).textStyle(.todayReading).foregroundStyle(.ink) }
             }
             Section {
                 Button("Ask how it affects you") {

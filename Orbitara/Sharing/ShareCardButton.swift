@@ -4,6 +4,8 @@ struct ShareCardButton: View {
     let input: ShareCardInput
     let title: String
     var iconOnly = false
+    /// A plain word, as in Ask's answer footer (Android ActionWord).
+    var asWord = false
     var explanation: String?
     @Environment(AppRouter.self) private var router
     @State private var owner = AuthService.shared.accountKey
@@ -23,9 +25,11 @@ struct ShareCardButton: View {
                         Image(systemName: "square.and.arrow.up").foregroundStyle(.gold)
                     }.frame(minHeight: 48)
                 }
+            } else if asWord {
+                Text(title).font(OrbitaraFont.sans(15, .medium)).foregroundStyle(.inkSecondary).frame(minHeight: 48)
             } else if iconOnly { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
             else { Label(title, systemImage: "square.and.arrow.up").frame(minHeight: 44) }
-        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityHint(explanation ?? "Preview and edit an image before sharing")
+        }.buttonStyle(.plain).accessibilityLabel(asWord ? "Share as a card" : title).accessibilityHint(explanation ?? "Preview and edit an image before sharing")
         .onAppear { hostTab = router.tab }
         .sheet(isPresented: $presented) {
             if owner == AuthService.shared.accountKey { NavigationStack { ShareImageStudio(input: input) } }

@@ -196,10 +196,10 @@ struct PalmView: View {
                 }
             }
         }
-        Picker("Reading area", selection: $selectedArea) {
-            Text("All lines").tag(Optional<PalmArea>.none)
-            ForEach(PalmArea.allCases) { area in Text(area.title).tag(Optional(area)) }
-        }.pickerStyle(.menu)
+        // Words over a gold rule, like the app's other rails (as on Android), not a menu.
+        WordTabs(items: [WordTabs.Item(id: "all", label: "All", spoken: "All lines")]
+                    + PalmArea.allCases.map { WordTabs.Item(id: $0.rawValue, label: $0.title.replacingOccurrences(of: " line", with: ""), spoken: $0.title) },
+                 selected: selectedArea?.rawValue ?? "all") { selectedArea = PalmArea(rawValue: $0) }
         ForEach(PalmArea.allCases.filter { selectedArea == nil || selectedArea == $0 }) { area in
             VStack(alignment: .leading, spacing: 12) {
                 Text(area.title).textStyle(.heroHeadline).accessibilityAddTraits(.isHeader)

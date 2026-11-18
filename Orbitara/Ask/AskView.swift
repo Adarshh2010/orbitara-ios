@@ -8,6 +8,7 @@ struct AskView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var intimacyFive: [String] = []
+    @State private var intimacyAll = false
     @State private var model = AskModel(measure: { measurement in
         switch measurement {
         case .started(let owner, let category, let length):
@@ -301,15 +302,7 @@ struct AskView: View {
                     if let notice = model.notice {
                         noticeCard(notice)
                     }
-                    if model.canStartQuestion {
-                        ForEach(model.followUps, id: \.self) { question in
-                            questionButton(question) {
-                        // Intimacy answers are part of Pro: a free reader sees the paywall at once.
-                        if model.category == "Intimacy", !model.isPremium { paywall = .intimacy }
-                        else { model.submit(profile: profile, question: question) }
-                    }
-                        }
-                    }
+                    if model.canStartQuestion { askMeNext }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(24)
@@ -319,6 +312,47 @@ struct AskView: View {
             .onChange(of: model.isLoading) { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.isResolvingPerson) { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.personRequestID) { scroll.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    /// Android's AskFollowUpDeck: "Ask me next", led by the same question read again as a Deep
+    /// Reading (only under the newest answer that was not already deep), then the follow-ups.
+    @ViewBuilder private var askMeNext: some View {
+        let deeper = model.messages.last.flatMap { last in model.deepQuestion(for: last.id).map { _ in last.id } }
+        if deeper != nil || !model.followUps.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Eyebrow("Ask me next").padding(.bottom, 6)
+                if let deeper {
+                    Button {
+                        guard router.tab == .ask, scenePhase == .active, model.canStartQuestion else { return }
+                        Telemetry.shared.record(.feature(.askDeepReading))
+                        if model.isPremium { model.submitDeeper(profile: profile, messageID: deeper) }
+                        else { paywall = .deepReading }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("Read this deeper")
+                                .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 18, lineHeight: 24, tracking: 0))
+                                .foregroundStyle(.gold)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "arrow.up.right").font(.system(size: 15)).foregroundStyle(.gold)
+                        }
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.orbitaraRowPress)
+                    .disabled(!model.canStartQuestion || router.tab != .ask || scenePhase != .active)
+                    .accessibilityHint(model.isPremium ? "Ask the same question as a Deep Reading" : "See what Deep Reading adds with Orbitara Pro")
+                    if !model.followUps.isEmpty { Hairline() }
+                }
+                ForEach(model.followUps, id: \.self) { question in
+                    questionButton(question) {
+                        // Intimacy answers are part of Pro: a free reader sees the paywall at once.
+                        if model.category == "Intimacy", !model.isPremium { paywall = .intimacy }
+                        else { model.submit(profile: profile, question: question) }
+                    }
+                    if question != model.followUps.last { Hairline() }
+                }
+            }
         }
     }
 
@@ -388,6 +422,7 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 18) {
             // Five intimacy questions, a new five each time the tab is opened.
             Color.clear.frame(height: 0).task(id: model.category) {
+                intimacyAll = false
                 if model.category == "Intimacy" { intimacyFive = AskQuestionBank.shared.intimacyShuffled(count: 5) }
                 questionShuffle = UInt64.random(in: 1...UInt64.max)
             }
@@ -402,11 +437,30 @@ struct AskView: View {
                 Text("Ask about love, work, money or timing — or what to text back, what to decide, what to do next. Every answer is read from your own chart.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
             }
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Hairline()
                 ForEach(suggestions, id: \.self) { question in
-                    questionButton(question) { model.submit(profile: profile, question: question) }
+                    questionButton(question) {
+                        if model.category == "Intimacy", !model.isPremium { paywall = .intimacy }
+                        else { model.submit(profile: profile, question: question) }
+                    }
                     Hairline()
+                }
+                // The whole bank, one tap away: the library on this topic, or on Intimacy (which
+                // the library does not hold) every question in place.
+                if model.category != "Intimacy" || (profile.isAdult && !intimacyAll) {
+                    Button {
+                        if model.category == "Intimacy" { intimacyAll = true }
+                        else { libraryInsertsDraft = false; showsLibrary = true }
+                    } label: {
+                        Text("See all questions")
+                            .font(OrbitaraFont.sans(15, .medium))
+                            .foregroundStyle(.gold)
+                            .frame(minHeight: 48, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.orbitaraRowPress)
+                    .disabled(!model.canStartQuestion)
                 }
             }
         }
@@ -431,7 +485,7 @@ struct AskView: View {
                 }
                 .accessibilityLabel("Question ideas")
                 .disabled(!model.canStartQuestion)
-                TextField("Ask about love, work, timing…", text: $model.draft, axis: .vertical)
+                TextField("Ask your astrologer…", text: $model.draft, axis: .vertical)
                     .disabled(model.isResolvingPerson || model.personRequestID != nil)
                     .lineLimit(1 ... 5)
                     .textStyle(.todayBody)
@@ -468,24 +522,55 @@ struct AskView: View {
         .background(.bar)
     }
 
-    private func messageView(_ message: AskMessage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Eyebrow(message.isUser ? "You" : "Orbitara")
-            Text(.init(message.text)).textStyle(.todayBody).textSelection(.enabled)
-            if !message.isUser {
-                let saved = JournalStore.shared.entries.contains { $0.id == "ask:\(message.id.uuidString.lowercased())" }
-                HStack {
-                    Button { saveReading(message) } label: {
-                        Label(saved ? "Saved to Journal" : "Save to Journal", systemImage: saved ? "checkmark" : "bookmark")
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(saved)
-                    Spacer()
-                    ShareCardButton(input: ShareCardInput(kind: .reading, name: profile.name,
-                        sign: SunSign.name(profile: profile), title: model.category, body: message.text,
-                        provenance: message.answer?.basis?.evidence?.prefix(3).map { "\($0.title): \($0.detail)" } ?? []), title: "Share reading", iconOnly: true)
+    /// Set like a consultation, not a chat (Android AskUserLine / answer): the question written
+    /// at the top of the reading in the serif, then the astrologer's answer in the reading face
+    /// with a quiet footer of words.
+    @ViewBuilder private func messageView(_ message: AskMessage) -> some View {
+        if message.isUser {
+            VStack(alignment: .leading, spacing: 8) {
+                Eyebrow("You asked")
+                Text("“\(message.text.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 21, lineHeight: 28, tracking: 0, italic: true))
+                    .foregroundStyle(.ink)
+                Rectangle().fill(Color.gold.opacity(0.6)).frame(width: 32, height: 1).padding(.top, 6)
+            }
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("You asked: \(message.text)")
+        } else {
+            answerView(message)
+        }
+    }
+
+    private func answerView(_ message: AskMessage) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "circle.circle").font(.system(size: 14)).foregroundStyle(.gold).accessibilityHidden(true)
+                Text("Your astrologer").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+            }
+            // Selectable like a page, so a reader can still copy a line without a Copy button.
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(Array(paragraphs(message.text).enumerated()), id: \.offset) { _, paragraph in
+                    Text(.init(paragraph)).textStyle(.todayReading).foregroundStyle(.ink)
                 }
-                .font(.subheadline).tint(.gold)
+            }
+            .textSelection(.enabled)
+            let saved = JournalStore.shared.entries.contains { $0.id == "ask:\(message.id.uuidString.lowercased())" }
+            // Words, not pills, on the reading's own left edge.
+            HStack(spacing: 22) {
+                Button { saveReading(message) } label: {
+                    Text(saved ? "Saved" : "Save").font(OrbitaraFont.sans(15, .medium))
+                        .foregroundStyle(saved ? Color.inkMuted : Color.inkSecondary).frame(minHeight: 48)
+                }
+                .buttonStyle(.plain)
+                .disabled(saved)
+                .accessibilityLabel(saved ? "Saved to your journal" : "Save to your journal")
+                ShareCardButton(input: ShareCardInput(kind: .reading, name: profile.name,
+                    sign: SunSign.name(profile: profile), title: model.category, body: message.text,
+                    provenance: message.answer?.basis?.evidence?.prefix(3).map { "\($0.title): \($0.detail)" } ?? []),
+                    title: "Share", asWord: true)
+                Spacer(minLength: 0)
                 if message.answer != nil {
                     Button {
                         guard router.tab == .ask, scenePhase == .active, reportTarget == nil,
@@ -499,23 +584,6 @@ struct AskView: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(Color.inkMuted.opacity(0.7))
                 }
-                if model.deepQuestion(for: message.id) != nil {
-                    Button {
-                        guard router.tab == .ask, scenePhase == .active, model.canStartQuestion else { return }
-                        Telemetry.shared.record(.feature(.askDeepReading))
-                        if model.isPremium { model.submitDeeper(profile: profile, messageID: message.id) }
-                        else { paywall = .deepReading }
-                    } label: {
-                        Text("Read this deeper")
-                            .font(OrbitaraFont.sans(15, .medium))
-                            .foregroundStyle(.gold)
-                            .frame(minHeight: 48, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.orbitaraRowPress)
-                    .disabled(!model.canStartQuestion || router.tab != .ask || scenePhase != .active)
-                    .accessibilityHint(model.isPremium ? "Ask the same question as a Deep Reading" : "See what Deep Reading adds with Orbitara Pro")
-                }
             }
             if let basis = message.answer?.basis {
                 DisclosureGroup("What this reading draws on") {
@@ -528,15 +596,16 @@ struct AskView: View {
                     }
                     .textStyle(.todayCaption).padding(.top, 8)
                 }
+                .textStyle(.todayCaption)
                 .tint(.gold)
             }
         }
         .foregroundStyle(.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(message.isUser ? Color.cardInset : Color.card, in: RoundedRectangle(cornerRadius: 20))
-        .padding(.leading, message.isUser ? 28 : 0)
-        .padding(.trailing, message.isUser ? 0 : 12)
+    }
+
+    private func paragraphs(_ text: String) -> [String] {
+        text.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     private func saveReading(_ message: AskMessage) {
@@ -576,7 +645,12 @@ struct AskView: View {
         let bank = AskQuestionBank.shared
         let person = YourPersonStore.shared.current?.firstName
         // Readable by every adult; asking one is part of Pro (AskModel shows the notice).
-        if model.category == "Intimacy" { return profile.isAdult ? intimacyFive : [] }
+        if model.category == "Intimacy" {
+            guard profile.isAdult else { return [] }
+            guard intimacyAll else { return intimacyFive }
+            var seen = Set<String>()
+            return (intimacyFive + bank.intimacyShuffled(count: Int32.max)).filter { seen.insert($0).inserted }
+        }
         // The topic's whole pool in a new order each visit; it used to turn over once a day, so
         // the same three sat there every time Ask was opened.
         var order = AskShuffle(seed: questionShuffle)
