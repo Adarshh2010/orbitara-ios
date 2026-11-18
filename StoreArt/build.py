@@ -168,7 +168,7 @@ def frames():
     # 5. Your day.
     f["05_your_day"] = page(
         engraving("aries", "width:120vw; left:-12vw; top:-2vh;", "day")
-        + top("Every morning", "Your whole day,<br><em>in one tap.</em>", "Mood, what to lean into, what to let go of, your colour and number.")
+        + top("Every day", "Your whole day,<br><em>in one tap.</em>", "Mood, what to lean into, what to let go of, your colour and number.")
         + device("home_light", "width:68vw; left:16vw; top:31vh;"),
         "day", 55)
     # 6-8. Hooks.
@@ -199,13 +199,14 @@ def frames():
 # The Big Three as the app resolves it for the sample reader (14 Jan 1999, 6:40 AM, Mumbai).
 CHIPS = {"rising": "Capricorn 13°55′", "moon": "Sagittarius 11°55′", "sun": "Capricorn 23°24′"}
 
-# The App Store takes ten at most. The first question frame carries the free-questions line, so it
-# sits third, where it shows before a scroll.
-APPSTORE = ["01_western_vedic", "02_shows_its_work", "06_ex", "03_mathematics", "04_voice", "05_your_day",
-            "07_attractive", "08_ten_years", "09_compatibility", "10_everything"]
+# The App Store takes ten at most, and only the first three show before a scroll. Lead with the
+# question people pay to have answered (it carries the free-questions line), then the Big Three and
+# the two of you; the craft frames follow for readers who keep scrolling.
+APPSTORE = ["06_ex", "02_shows_its_work", "09_compatibility", "05_your_day", "01_western_vedic",
+            "07_attractive", "08_ten_years", "03_mathematics", "04_voice", "10_everything"]
 # Play holds eight: voice lives in the YouTube film.
-PLAY = ["01_western_vedic", "02_shows_its_work", "06_ex", "03_mathematics", "07_attractive", "05_your_day",
-        "09_compatibility", "10_everything"]
+PLAY = ["06_ex", "02_shows_its_work", "09_compatibility", "05_your_day", "01_western_vedic",
+        "07_attractive", "03_mathematics", "10_everything"]
 
 
 def render(name: str, html_text: str, size: tuple[int, int], out: pathlib.Path):
