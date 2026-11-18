@@ -79,6 +79,16 @@ h1 em { font-style: italic; color: #D9BC80; }
 .promo { display: inline-block; margin-top: 2.6vh; padding: 1.5vw 3.4vw; border-radius: 99px; background: #EFE6D3; color: #17120d;
   font-family: Sans; font-weight: 600; font-size: 3.3vw; letter-spacing: .005em; }
 .day .promo { background: #241c14; color: #fbf6ec; }
+.ledger { position: absolute; z-index: 7; left: 6vw; right: 6vw; bottom: 4.6vh; display: grid; grid-template-columns: 1fr 1px 1fr;
+  border-radius: 3.2vw; padding: 3.4vw 0; backdrop-filter: blur(14px); background: rgba(16,14,18,.8); border: 1px solid rgba(200,169,110,.45); box-shadow: 0 3vh 7vh rgba(0,0,0,.55); }
+.ledger > div { text-align: center; padding: 0 3vw; }
+.ledger .divide { background: linear-gradient(transparent, rgba(200,169,110,.55), transparent); padding: 0; }
+.ledger .label { font-family: Sans; font-weight: 600; font-size: 1.8vw; letter-spacing: .3em; text-transform: uppercase; color: #C8A96E; }
+.ledger .value { font-family: Serif; font-size: 7.4vw; line-height: 1.05; margin-top: .8vh; }
+.ledger .value em { font-style: italic; color: #D9BC80; }
+.ledger .note { font-family: Sans; font-size: 2.1vw; opacity: .62; margin-top: .6vh; }
+.workings { position: absolute; z-index: 5; left: 7.5vw; right: 7.5vw; top: 33.5vh; font-family: Reading; font-size: 2.6vw; letter-spacing: .02em;
+  color: #D9BC80; opacity: .85; display: flex; justify-content: space-between; border-top: 1px solid rgba(200,169,110,.3); border-bottom: 1px solid rgba(200,169,110,.3); padding: 1.1vh 0; }
 .wave { display: flex; align-items: center; gap: .9vw; height: 9vh; }
 .wave span { width: .9vw; border-radius: 1vw; background: linear-gradient(#E8CF95, #9f7f43); }
 """
@@ -132,6 +142,21 @@ def hook(question: str, answer: str, receipt: str, shot: str, mode: str, plate: 
 
 def frames():
     f = {}
+    # 0. The opening frame: what Orbitara is, and what it costs to start.
+    f["00_intro"] = page(
+        engraving("orion", "width:120vw; left:-12vw; top:-3vh;", "night")
+        + top("Western · Vedic", "Astrology,<br><em>worked out.</em>",
+              "Real astronomy from the minute and place you were born, read the Western way and the Vedic way.")
+        # The sample reader's own figures (14 Jan 1999, 6:40 AM, Mumbai), as the app computes them.
+        + f'<div class="workings"><span>JD 2451192.549</span><span>Asc Cap {CHIPS["rising"].split()[1]}</span>'
+          f'<span>Moon Sag {CHIPS["moon"].split()[1]}</span><span>Sun Cap {CHIPS["sun"].split()[1]}</span></div>'
+        + device("chart", "width:54vw; left:-5vw; top:40vh; transform:rotate(-6deg);")
+        + device("kundali_light", "width:54vw; right:-5vw; top:46vh; transform:rotate(5deg); z-index:5;")
+        + '<div class="ledger"><div><div class="label">Ask your chart</div><div class="value">5 <em>free</em></div>'
+          '<div class="note">questions, no card needed</div></div><i class="divide"></i>'
+          '<div><div class="label">Try Pro</div><div class="value">3 days <em>free</em></div>'
+          '<div class="note">On the yearly plan</div></div></div>',
+        "night", 7)
     # 1. Western and Vedic.
     f["01_western_vedic"] = page(
         engraving("cassiopeia", "width:120vw; left:-10vw; top:-4vh;", "night")
@@ -202,10 +227,10 @@ CHIPS = {"rising": "Capricorn 13°55′", "moon": "Sagittarius 11°55′", "sun"
 # The App Store takes ten at most, and only the first three show before a scroll. Lead with the
 # question people pay to have answered (it carries the free-questions line), then the Big Three and
 # the two of you; the craft frames follow for readers who keep scrolling.
-APPSTORE = ["06_ex", "02_shows_its_work", "09_compatibility", "05_your_day", "01_western_vedic",
+APPSTORE = ["00_intro", "06_ex", "02_shows_its_work", "09_compatibility", "05_your_day",
             "07_attractive", "08_ten_years", "03_mathematics", "04_voice", "10_everything"]
 # Play holds eight: voice lives in the YouTube film.
-PLAY = ["06_ex", "02_shows_its_work", "09_compatibility", "05_your_day", "01_western_vedic",
+PLAY = ["00_intro", "06_ex", "02_shows_its_work", "09_compatibility", "05_your_day",
         "07_attractive", "03_mathematics", "10_everything"]
 
 
