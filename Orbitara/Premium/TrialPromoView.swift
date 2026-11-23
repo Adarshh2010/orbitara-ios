@@ -14,16 +14,6 @@ struct TrialTerms: Equatable {
     /// "Nov 26": the day the yearly plan begins.
     let billingDate: String
 
-    struct Step: Equatable { let day: String; let title: String; let detail: String }
-
-    /// How the trial works, the way Calm and Headspace lay it out: today, the reminder, the first charge.
-    var timeline: [Step] {
-        [Step(day: "Today", title: "Everything opens", detail: "Full access to all of Pro, for \(dueToday)."),
-         Step(day: "Day \(days - 1)", title: "A reminder from us", detail: "A note the day before your trial ends."),
-         Step(day: "Day \(days)", title: "Your Pro year begins",
-              detail: "\(price.components(separatedBy: "/").first ?? price) for the year, from \(billingDate).")]
-    }
-
     /// Apple's renewal terms, in the paywall's positive voice.
     var disclosure: String {
         "Free for \(days) days, then \(price) from \(billingDate). Renews automatically. Cancel anytime in Settings."
@@ -88,7 +78,7 @@ struct OnboardingOfferView: View {
     }
 }
 
-/// "Start your 3-day free trial": $0 today and how the three days go, then one button. The Pro
+/// "Start your 3-day free trial": $0 today and what Pro opens, then one button. The Pro
 /// paywall's look, its renewal terms with Terms, Privacy and Restore, and "Stay on free".
 struct TrialPromoView: View {
     let terms: TrialTerms
@@ -154,16 +144,6 @@ struct TrialPromoView: View {
                         }
                     }
                     .padding(.top, 6)
-                    Text("How the trial works")
-                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
-                        .foregroundStyle(.ink)
-                        .padding(.top, 30)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(terms.timeline.enumerated()), id: \.offset) { index, step in
-                            stepRow(step, first: index == 0, last: index == terms.timeline.count - 1)
-                        }
-                    }
-                    .padding(.top, 16)
                     .padding(.bottom, 24)
                 }
                 .frame(maxWidth: 520, alignment: .leading)
@@ -223,34 +203,6 @@ struct TrialPromoView: View {
         .padding(.leading, 24)
         .padding(.trailing, 12)
         .padding(.top, 8)
-    }
-
-    /// One stop on the timeline: a gold point on a hairline, the day, what happens.
-    private func stepRow(_ step: TrialTerms.Step, first: Bool, last: Bool) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 0) {
-                Rectangle().fill(first ? Color.clear : Color.hairline).frame(width: 1, height: 6)
-                Circle().fill(first ? Color.gold : Color.canvas).frame(width: 11, height: 11)
-                    .overlay(Circle().strokeBorder(Color.gold, lineWidth: 1.5))
-                if !last { Rectangle().fill(Color.hairline).frame(width: 1).frame(maxHeight: .infinity) }
-            }
-            .frame(width: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(step.day.uppercased())
-                    .font(OrbitaraFont.sans(12, .bold)).tracking(1)
-                    .foregroundStyle(.gold)
-                Text(step.title)
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 20, lineHeight: 25, tracking: 0))
-                    .foregroundStyle(.ink)
-                Text(step.detail)
-                    .textStyle(.todayBody.size(15, lineHeight: 21))
-                    .foregroundStyle(.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.bottom, last ? 0 : 18)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
     }
 
     private var footer: some View {
