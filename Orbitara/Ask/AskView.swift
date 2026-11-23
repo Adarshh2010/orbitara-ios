@@ -614,6 +614,15 @@ struct AskView: View {
         do {
             try JournalStore.shared.save(JournalEntry(id: "ask:\(message.id.uuidString.lowercased())",
                 content: message.text, mood: .reflective, astrologicalContext: question))
+            // Kept an answer: it helped. The shared rules decide whether to ask; StoreKit whether to show.
+            let owner = AuthService.shared.accountKey
+            Task {
+                try? await Task.sleep(for: .seconds(1.8))
+                guard router.tab == .ask, scenePhase == .active, owner == AuthService.shared.accountKey,
+                      !PurchaseService.shared.checkoutInProgress,
+                      EngagementStore.shared.claimReview(owner: owner, trigger: "ask_answer_saved") else { return }
+                QuietReviewRequest.request()
+            }
         } catch {
             saveError = "Your reading couldn’t be saved on this phone. Please try again."
         }

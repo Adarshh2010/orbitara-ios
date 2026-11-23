@@ -52,6 +52,8 @@ struct PaywallView: View {
     private var scrollsCheckout: Bool { dynamicTypeSize >= .xxLarge }
 
     private func close() {
+        // A paywall closed without buying is not the moment to ask for a rating.
+        if !readyToContinue { EngagementStore.shared.noteSetback() }
         if let onClose { onClose() } else { dismiss() }
     }
 

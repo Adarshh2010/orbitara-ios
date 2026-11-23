@@ -1,6 +1,6 @@
 import Foundation
 
-private struct ReviewCase: Decodable { let state: ReviewBudget; let now: Int64; let trigger: String; let decision: ReviewDecision }
+private struct ReviewCase: Decodable { let state: ReviewBudget; let now: Int64; let trigger: String; let version: String; let setbackAt: Int64; let decision: ReviewDecision }
 private struct ReadingCase: Decodable { let state: CompletedReadings; let day: String; let requestID: String; let moment: ReadingMoment? }
 @MainActor private final class FixtureRules: EngagementRules {
     let reviews: [ReviewCase]
@@ -11,9 +11,9 @@ private struct ReadingCase: Decodable { let state: CompletedReadings; let day: S
         reviews = try JSONDecoder().decode([ReviewCase].self, from: Data(contentsOf: directory.appendingPathComponent("review.json")))
         readings = try JSONDecoder().decode([ReadingCase].self, from: Data(contentsOf: directory.appendingPathComponent("readings.json")))
     }
-    func review(_ state: ReviewBudget, now: Int64, trigger: String) -> ReviewDecision? {
+    func review(_ state: ReviewBudget, now: Int64, trigger: String, version: String, setbackAt: Int64) -> ReviewDecision? {
         reviewCalls += 1
-        return reviews.first { $0.state == state && $0.now == now && $0.trigger == trigger }?.decision
+        return reviews.first { $0.state == state && $0.now == now && $0.trigger == trigger && $0.version == version && $0.setbackAt == setbackAt }?.decision
     }
     func completed(_ state: CompletedReadings, day: String, requestID: String) -> ReadingMoment? {
         readingCalls += 1
@@ -28,7 +28,8 @@ private struct ReadingCase: Decodable { let state: CompletedReadings; let day: S
         let isolated = UserDefaults(suiteName: isolatedSuite)!
         defer { isolated.removePersistentDomain(forName: isolatedSuite) }
         var uid = "reader-A", real = true, now: Int64 = 1_790_000_000_000, day = "2026-10-25"
-        func make() -> EngagementStore { EngagementStore(defaults: isolated, rules: rules, account: { uid }, signedIn: { real }, now: { now }, day: { day }) }
+        var version = ""
+        func make() -> EngagementStore { EngagementStore(defaults: isolated, rules: rules, account: { uid }, signedIn: { real }, now: { now }, day: { day }, version: { version }) }
         func persist<T: Encodable>(_ value: T, key: String) { isolated.set(try! JSONEncoder().encode(value), forKey: key) }
         func read<T: Decodable>(_ key: String, _ type: T.Type) -> T? { isolated.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) } }
 
@@ -36,7 +37,9 @@ private struct ReadingCase: Decodable { let state: CompletedReadings; let day: S
         precondition(read("orbitara.review.budget", ReviewBudget.self) == ReviewBudget(firstSeen: now), "First launch establishes the conservative age floor")
         for fixture in rules.reviews {
             persist(fixture.state, key: "orbitara.review.budget"); now = fixture.now
+            version = fixture.version
             let store = make()
+            store.setbackAt = fixture.setbackAt
             precondition(store.claimReview(owner: uid, trigger: fixture.trigger) == fixture.decision.request)
             precondition(read("orbitara.review.budget", ReviewBudget.self) == fixture.decision.state, "Budget is durable before a platform request")
         }

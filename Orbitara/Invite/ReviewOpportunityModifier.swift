@@ -54,3 +54,13 @@ struct QuietPresentationProbe: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
+
+/// For a moment that is not tied to a view's lifetime (a kept Ask answer): asks StoreKit in the
+/// active scene once the shared rules have already said yes.
+@MainActor enum QuietReviewRequest {
+    static func request() {
+        guard let scene = UIApplication.shared.connectedScenes
+            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
+        AppStore.requestReview(in: scene)
+    }
+}

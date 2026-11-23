@@ -12,6 +12,7 @@ struct ChartBuildingView: View {
     @State private var facts: ChartRevealFacts?
     @State private var focusLine: ReaderFocus.Line?
     @State private var revealed = false
+    @State private var reviewOpportunity: ReviewOpportunity?
 
     var body: some View {
         ZStack {
@@ -28,6 +29,14 @@ struct ChartBuildingView: View {
                 }
             }
         }
+        // The reader's Big Three has landed: onboarding's satisfying moment, so the place to ask
+        // for a rating (the shared rules keep it to once a version, never as the app first opens).
+        .task(id: revealed) {
+            guard revealed else { return }
+            do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+            reviewOpportunity = ReviewOpportunity(owner: AuthService.shared.accountKey, trigger: "chart_reveal")
+        }
+        .quietReviewOpportunity($reviewOpportunity) { revealed }
         .task(id: profile) {
             let cast = Self.cast(profile)
             facts = cast.facts

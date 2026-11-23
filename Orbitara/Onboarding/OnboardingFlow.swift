@@ -30,6 +30,9 @@ struct OnboardingFlow: View {
         }
         // Any progress from a previous, abandoned run. A resumed draft never lands past the chart:
         // that is the right place to pick the story back up.
+        // Starts the review budget's clock on the first open, so the chart reveal minutes later
+        // can ask and the first open itself never does.
+        _ = EngagementStore.shared
         let saved = OnboardingDraft.load()
         _step = State(initialValue: min(saved?.step ?? (ProfileStore.shared.recoveryPhase == .needsProfile ? .birthday : .welcome), .skyAssembly))
         _draft = State(initialValue: saved?.profile ?? UserProfile())
@@ -64,7 +67,9 @@ struct OnboardingFlow: View {
                 case .notifications:
                     NotificationsAskView(onDone: finish)
                 case .offer:
-                    PaywallView(reason: .general, onClose: next)
+                    // The 3-day free trial first, for accounts Apple still offers it to; "See all
+                    // plans" (and everyone else) gets the full Pro paywall.
+                    OnboardingOfferView(profile: draft, onClose: next)
                 }
             }
             .id(step)

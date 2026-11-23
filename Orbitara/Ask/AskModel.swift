@@ -33,7 +33,10 @@ final class AskModel {
     var draft = ""
     private(set) var histories: [String: [AskMessage]] = [:]
     private(set) var isLoading = false
-    private(set) var notice: AskNotice?
+    private(set) var notice: AskNotice? {
+        // A reply that failed is a setback: no review prompt for a while.
+        didSet { if notice?.kind == .retry { EngagementStore.shared.noteSetback() } }
+    }
     private(set) var completedReading: AskReadingCompletion?
     var isPremium: Bool { AccountState.shared.isPremium }
     var questionsAvailable: Int? { AccountState.shared.questionsAvailable }
