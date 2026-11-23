@@ -800,7 +800,8 @@ private struct AskLibrary: View {
 
 #if DEBUG
 /// Sample conversations for store screenshots, written as Orbitara answers for the sample reader
-/// (Capricorn Sun, Sagittarius Moon, Capricorn rising). Debug builds only.
+/// (Capricorn Sun, Sagittarius Moon, Capricorn rising), in the reply shape the backend asks for:
+/// the answer, one or two chart reasons, one practical note, one warm question. Debug builds only.
 enum AskDemo {
     struct Demo { let question: String; let answer: String; let category: String }
 
@@ -810,11 +811,13 @@ enum AskDemo {
             answer: """
             Yes. And more than they let on.
 
-            Your Venus sits in Aquarius in your 2nd house: you love in a way people don't forget, honest and a little unreachable. Your Moon in Sagittarius, in the hidden 12th, means the feeling you left behind runs deeper than either of you said out loud. That is the part they replay.
+            Your Venus in Aquarius, in your 2nd house, loves in a way people don't forget: honest, a little out of reach. Your Moon in Sagittarius sits in the hidden 12th, so what you left behind runs deeper than either of you said.
 
-            Right now Saturn is crossing your 4th house, the house of what stays with us. It brings old bonds back to mind, theirs included. They have started a message more than once. Pride, not indifference, is keeping them quiet.
+            Saturn is crossing your 4th house, the house of what stays with us, and old bonds come back to mind there, theirs included. What keeps them quiet is pride.
 
-            The real question is whether you want the door open. If you do, keep it short and warm. If you would rather close it, this season lets you do that with grace.
+            Decide what you want before you answer anything they send.
+
+            Do you want that door open again?
             [[ORBITARA_META]]
             {"followUps":["Will we get back together?","Should I message them first?","When will I meet someone new?"],"basis":{"label":"Read from your chart and today's sky","evidence":[{"title":"Venus in Aquarius, 2nd house","detail":"How you love and are remembered"},{"title":"Saturn crossing your 4th house","detail":"Old bonds coming back to mind"}]}}
             """,
@@ -824,11 +827,11 @@ enum AskDemo {
             answer: """
             Yes, and it isn't only your looks.
 
-            With Capricorn rising, people notice your composure first. You look like someone who has their life together, and that calm is magnetic. Your Sagittarius Moon is the surprise underneath: once someone gets close, you're warmer, funnier and braver than they expected.
+            With Capricorn rising, people notice your composure first, and that calm reads as magnetic. Your Sagittarius Moon is the surprise underneath: up close you're warmer and funnier than anyone expected.
 
-            Venus in Aquarius makes you most attractive when you're unmistakably yourself: the opinion no one else would say, the thing you love a little too much. That is what people remember.
+            Venus in Aquarius makes you most attractive when you're unmistakably yourself, the opinion no one else would say out loud. This month the Sun lights your 10th house, so you're unusually visible. Say yes to the plan you'd normally skip.
 
-            This month the Sun lights your 10th house, so you are unusually visible. Wear what you feel best in and say yes to the plan you would normally skip.
+            Who have you caught looking lately?
             [[ORBITARA_META]]
             {"followUps":["What do people notice first about me?","Who am I most compatible with?","How can I be more confident?"],"basis":{"label":"Read from your chart and today's sky","evidence":[{"title":"Capricorn rising","detail":"The first impression you give"},{"title":"Venus in Aquarius","detail":"What makes you magnetic"}]}}
             """,
@@ -838,11 +841,11 @@ enum AskDemo {
             answer: """
             Someone people come to for answers.
 
-            Capricorn Sun and Capricorn rising is a chart built for the long game. The turning point comes in 2028, when Saturn returns to 26° Aries, where it stood when you were born. That is when the work you are quietly doing now becomes your name.
+            Capricorn Sun and Capricorn rising is a chart built for the long game. The turning point is 2028, when Saturn returns to 26° Aries, where it stood when you were born. That's when the work you're quietly doing now becomes your name.
 
-            Your Sagittarius Moon means it won't be a desk-bound life. Expect travel, teaching or a second home somewhere that feels like freedom.
+            Your Sagittarius Moon keeps it from being a desk-bound life: expect travel, teaching or a second home somewhere that feels like freedom. Guard your rest until then.
 
-            One thing to protect between now and then: rest. Your chart wins by staying in the race, not by sprinting.
+            What are you building right now?
             [[ORBITARA_META]]
             {"followUps":["What career suits me best?","When will I be financially stable?","Will I move abroad?"],"basis":{"label":"Read from your chart","evidence":[{"title":"Capricorn Sun and rising","detail":"A chart built for the long game"},{"title":"Saturn return, 2028","detail":"Saturn back at 26° Aries"}]}}
             """,
