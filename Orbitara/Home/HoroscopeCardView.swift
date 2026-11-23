@@ -6,10 +6,12 @@ import SwiftUI
 /// readings expand by paragraph. An explicit disclosure opens the practice, mood and scores.
 struct HoroscopeCardView: View {
     let signName: String
+    let isSun: Bool
     let reading: DailyReading?
+    let picks: DailyReading?
     let day: String
     let profile: UserProfile
-    private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool }
+    private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool; let todo: String? }
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -23,12 +25,18 @@ struct HoroscopeCardView: View {
     @State private var owner = AuthService.shared.accountKey
     @State private var explanation: DailyReadingViewData.Explanation?
 
+    private var firstName: String {
+        profile.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(signName), today")
-                .textStyle(.ritual.size(17, lineHeight: 22))
-                .foregroundStyle(.inkSecondary)
-                .padding(.bottom, 16)
+            if !isSun {
+                Text("\(signName), today")
+                    .textStyle(.ritual.size(17, lineHeight: 22))
+                    .foregroundStyle(.inkSecondary)
+                    .padding(.bottom, 16)
+            }
             if let reading {
                 content(reading)
             } else {
@@ -39,10 +47,12 @@ struct HoroscopeCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sensoryFeedback(.impact(weight: .light), trigger: expanded)
-        .task(id: PracticeKey(profile: profile, day: day, uid: AuthService.shared.accountKey, expanded: expanded)) {
+        .task(id: PracticeKey(profile: profile, day: day, uid: AuthService.shared.accountKey, expanded: expanded, todo: picks?.todo)) {
             reloadCompletion()
-            guard expanded else { return }
-            practiceLine = DailyPracticeStore.shared.line(owner: owner, day: day, birthYear: profile.birthYear, focus: profile.coreFocus, inIndia: DailyPracticeStore.inIndia)
+            guard expanded, let picks else { practiceLine = nil; return }
+            practiceLine = picks.todo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? DailyPracticeStore.shared.line(owner: owner, day: day, birthYear: profile.birthYear, focus: profile.coreFocus, inIndia: DailyPracticeStore.inIndia)
+                : nil
         }
         .onChange(of: JournalStore.shared.entries) { reloadCompletion() }
         .onChange(of: router.tab) { reviewOpportunity = nil; if router.tab == .home { reloadCompletion() } }
@@ -52,18 +62,24 @@ struct HoroscopeCardView: View {
 
     @ViewBuilder
     private func content(_ r: DailyReading) -> some View {
-        let presentation = DailyReadingPresentationBridge.present(r, day: day)
-        if !r.focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let presentation = DailyReadingPresentationBridge.present(r, picks: picks, day: day)
+        if r.isGeneralGuidance {
+            Eyebrow(r.why.isEmpty ? "Daily reflection" : "On-device reading").padding(.bottom, 12)
+        } else if !r.focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Eyebrow(r.focus).padding(.bottom, 12)
         }
+        // 40, not 44: at 44 a line like "Say the thing you keep" broke after "you" and left the
+        // right side empty; the headline now runs to the margin.
         Text(TodayText.headline(r))
-            .textStyle(.heroHeadline.size(44, lineHeight: 49).tracking(-0.6))
+            .textStyle(.heroHeadline.size(40, lineHeight: 45).tracking(-0.5))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(.ink)
+            .accessibilityAddTraits(.isHeader)
         let paragraphs = TodayText.paragraphs(r.text)
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
-                if i == 0 || expanded || presentation?.shortReading == true {
-                    Text(para)
+                if i == 0 || expanded || r.isGeneralGuidance || presentation?.shortReading == true {
+                    Text(i == 0 && isSun && r.isPublished ? r.sunOpening(firstName: firstName) + " " + para : para)
                         .textStyle(.todayReading)
                         .foregroundStyle(i == 0 ? Color.ink : Color.inkSecondary)
                 }
@@ -77,10 +93,8 @@ struct HoroscopeCardView: View {
                 Text(r.why).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
             }
             .padding(.top, 16)
-            Button("How to read this") {
-                explanation = .init(title: "How to read this", body: "Transits are the planets’ current positions. This daily reading interprets today’s sky from \(signName). Everyone reading for \(signName) sees the same daily reading. Ask can use the personal chart details available for your question.")
-            }
-            .textStyle(.todayCaption).tint(.gold).frame(minHeight: 44)
+            // No "How to read this" link: the ⓘ beside the sign already explains how the reading
+            // is made, so the receipt line stands alone (as on Android).
         }
 
         if let presentation, !presentation.picks.isEmpty {
@@ -89,40 +103,44 @@ struct HoroscopeCardView: View {
 
         if expanded {
             details(r)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -OrbitaraMotion.revealRise)))
         }
 
-        Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9)) { expanded.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Text(expanded ? "Show less" : "More for today")
-                    .textStyle(.todayCaption.size(14).weight(.medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
-                    .rotationEffect(.degrees(expanded ? 180 : 0))
-                    .accessibilityHidden(true)
+        if r.isPublished || picks != nil {
+            Button {
+                withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(expanded ? "Show less" : "More for today")
+                        .textStyle(.todayCaption.size(14).weight(.medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(.gold)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(.gold)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .buttonStyle(.orbitaraRowPress)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .padding(.top, 6)
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-        .padding(.top, 6)
     }
 
     @ViewBuilder
     private func details(_ r: DailyReading) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Hairline().padding(.top, 22)
-            if !r.todo.isEmpty || practiceLine != nil {
+            let todo = picks?.todo.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !todo.isEmpty || practiceLine != nil {
                 Eyebrow("One thing to do").padding(.top, 20)
-                if !r.todo.isEmpty { practiceItem(r.todo, kind: .reading, done: $doneTodo).padding(.top, 8) }
-                if let practiceLine { practiceItem(practiceLine, kind: .practice, done: $donePractice).padding(.top, 12) }
+                if !todo.isEmpty { practiceItem(todo, kind: .reading, done: $doneTodo).padding(.top, 8) }
+                else if let practiceLine { practiceItem(practiceLine, kind: .practice, done: $donePractice).padding(.top, 8) }
                 if let practiceError { Text(practiceError).textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 6) }
             }
-            let stats = [("Mood", r.mood), ("Number", r.luckyNumber > 0 ? "\(r.luckyNumber)" : "")].filter { !$0.1.isEmpty }
+            let number = picks?.luckyNumber ?? 0
+            let stats = [("Mood", picks?.mood ?? ""), ("Number", number > 0 ? "\(number)" : "")].filter { !$0.1.isEmpty }
             if !stats.isEmpty {
                 Hairline().padding(.top, 22)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 20) {

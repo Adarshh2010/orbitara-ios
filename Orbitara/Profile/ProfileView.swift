@@ -14,28 +14,33 @@ struct ProfileView: View {
     @Environment(Appearance.self) private var appearance
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ReadingPreferences.key) private var askLanguage = ReadingPreferences.language
     @State private var chartModel = ChartPageModel.live()
     private var chart: CastChart? { chartModel.current(for: profile).map(CastChart.init) }
     @State private var showsLogin = false
     @State private var confirmsLogOut = false
     @State private var logoutError: String?
     @State private var showsDelete = false
-    @State private var notificationsOn: Bool?
+    @State private var notificationSummary = ""
     @State private var showsPaywall = false
     @State private var showsQuestions = false
     @State private var managesSubscription = false
-    @State private var showsInvite = false
+    @State private var membershipOperation: UUID?
+    @State private var membershipMessage: String?
+    @State private var path: [Route] = []
     @State private var showsPortraits = false
-    #if DEBUG
-    /// Captures only (`-orbitaraProfilePage edit`, `streak`, `notifications`…): open that page.
-    @State private var debugPage: String?
-    #endif
+    @State private var chartReader: ChartReaderRoute?
+    private enum Route: String, Hashable {
+        case edit, birthChart, invite, studio, natal, year2027, compatibilityReports, person
+        case savedReports, usage, streak, live, language, notifications, admin, questions
+    }
 
     private var auth: AuthService { .shared }
     private var account: AccountPresentation { .shared }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Text("Profile")
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 38, lineHeight: 44, tracking: -0.3))
@@ -45,20 +50,26 @@ struct ProfileView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 0, trailing: 4))
                 Section {
                     header
-                    NavigationLink("Edit profile") { EditProfileView(profile: profile) }
+                    NavigationLink("Edit profile", value: Route.edit)
                     if !bigThree.isEmpty {
-                        ProfileBigThree(placements: bigThree) { router.ask($0) }
+                        ProfileBigThree(placements: bigThree) { router.askDraft($0) }
                             .padding(.vertical, 4)
                     }
                 }
                 .listRowBackground(Color.card)
 
+                Section {
+                    ProfileMembershipCard(isPro: account.isPremium) {
+                        if account.isPremium { performMembershipAction(.manage) } else { showsPaywall = true }
+                    }
+                    .disabled(membershipOperation != nil)
+                }
+                .listRowBackground(Color.card)
+
                 if let chart {
                     Section {
-                        NavigationLink {
-                            BirthChartPage(profile: profile) { router.send($0, topic: nil) }
-                        } label: {
-                            NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant)
+                        NavigationLink(value: Route.birthChart) {
+                            NatalWheel(bodies: chart.bodies, aspects: chart.aspects, ascendant: chart.ascendant)
                                 .aspectRatio(1, contentMode: .fit)
                                 .padding(.vertical, 8)
                                 .accessibilityLabel("Your birth chart. Opens the full chart.")
@@ -68,28 +79,34 @@ struct ProfileView: View {
                                 .textStyle(.todayCaption)
                                 .foregroundStyle(.inkSecondary)
                         }
+                        if let story = chartModel.current(for: profile)?.story {
+                            ChartReadingActions(minutes: story.minutes, ownsChart: account.natalChartUnlocked,
+                                onRead: { chartReader = .story }, onFullChart: { chartReader = .studio(.poster) })
+                        }
                     } header: {
                         Text("Your birth chart")
                     }
                     .listRowBackground(Color.card)
                 }
 
-                Section {
-                    ProfileMembershipCard(isPro: account.isPremium) {
-                        if account.isPremium { managesSubscription = true } else { showsPaywall = true }
-                    }
-                }.listRowBackground(Color.card)
-
                 Section("Account") {
                     if auth.isSignedIn {
-                        LabeledContent {
-                            Text(account.questionsAvailable.map { $0 == 1 ? "1 left" : "\($0) left" } ?? "—")
-                        } label: {
-                            Label("Questions", systemImage: "bubble.left")
+                        Button { showsQuestions = true } label: {
+                            LabeledContent {
+                                Text(account.questionsAvailable.map { $0 == 1 ? "1 left" : "\($0) left" } ?? "—")
+                            } label: {
+                                Label("Questions", systemImage: "bubble.left")
+                            }
                         }
-                        if !account.isPremium {
-                            Button { showsQuestions = true } label: { Label("Buy more questions", systemImage: "plus.bubble") }
+                        .accessibilityHint("View your balance, daily allowance and question packs")
+                        Button { performMembershipAction(.restore) } label: {
+                            LabeledContent {
+                                if membershipOperation != nil { ProgressView().accessibilityLabel("Checking purchases") }
+                            } label: {
+                                Label("Restore purchases", systemImage: "arrow.clockwise")
+                            }
                         }
+                        .disabled(membershipOperation != nil || PurchaseService.shared.checkoutInProgress)
                         if let email = auth.email, !email.isEmpty {
                             LabeledContent {
                                 Text(email).lineLimit(1).truncationMode(.middle)
@@ -109,27 +126,28 @@ struct ProfileView: View {
                 .listRowBackground(Color.card)
 
                 Section {
-                    NavigationLink { InviteView(profile: profile) } label: { Label("Invite a friend", systemImage: "person.badge.plus") }
+                    NavigationLink(value: Route.invite) { Label("Invite a friend", systemImage: "person.badge.plus") }
                 }.listRowBackground(Color.card)
 
                 Section("Library") {
-                    NavigationLink { ChartStudioView(profile: profile, mode: .poster) } label: {
+                    if auth.isSignedIn {
+                        NavigationLink(value: Route.savedReports) {
+                            Label("Saved reports", systemImage: "books.vertical")
+                        }
+                    }
+                    NavigationLink(value: Route.studio) {
                         Label("Chart print studio", systemImage: "printer")
                     }
-                    NavigationLink { PersonalReportView(profile: profile, kind: .natal) } label: {
+                    NavigationLink(value: Route.natal) {
                         Label("Your Birth Chart reading", systemImage: "sun.max")
                     }
-                    NavigationLink { PersonalReportView(profile: profile, kind: .year2027) } label: {
+                    NavigationLink(value: Route.year2027) {
                         Label("Your 2027", systemImage: "calendar")
                     }
-                    NavigationLink {
-                        CompatibilityReportEntry(profile: profile)
-                    } label: {
+                    NavigationLink(value: Route.compatibilityReports) {
                         Label("Compatibility reports", systemImage: "doc.text")
                     }
-                    NavigationLink {
-                        CompatibilityView(profile: profile) { router.send($0, topic: "Love") }
-                    } label: {
+                    NavigationLink(value: Route.person) {
                         LabeledContent {
                             Text(YourPersonStore.shared.current?.firstName ?? "Add")
                         } label: {
@@ -150,13 +168,11 @@ struct ProfileView: View {
                 .listRowBackground(Color.card)
 
                 Section {
-                    NavigationLink { TelemetrySettingsView() } label: { Label("Usage and diagnostics", systemImage: "chart.bar") }
+                    NavigationLink(value: Route.usage) { Label("Usage and diagnostics", systemImage: "chart.bar") }
                 }.listRowBackground(Color.card)
 
                 Section("Days in tune") {
-                    NavigationLink {
-                        StreakView()
-                    } label: {
+                    NavigationLink(value: Route.streak) {
                         LabeledContent {
                             Text(StreakPresentation.current == 1 ? "1 day" : "\(StreakPresentation.current) days")
                         } label: {
@@ -185,15 +201,15 @@ struct ProfileView: View {
                 .listRowBackground(Color.card)
 
                 Section("Preferences") {
-                    NavigationLink { SkyLiveManagementView() } label: { Label("Live Activities", systemImage: "livephoto") }
-                    NavigationLink {
-                        AskLanguageView()
-                    } label: {
-                        Label("Ask language", systemImage: "character.bubble")
+                    NavigationLink(value: Route.live) { Label("Live Activities", systemImage: "livephoto") }
+                    NavigationLink(value: Route.language) {
+                        LabeledContent {
+                            Text(askLanguage)
+                        } label: {
+                            Label("Ask language", systemImage: "character.bubble")
+                        }
                     }
-                    NavigationLink {
-                        NotificationSettingsView(profile: profile)
-                    } label: {
+                    NavigationLink(value: Route.notifications) {
                         LabeledContent {
                             Text(notificationSummary)
                         } label: {
@@ -231,7 +247,7 @@ struct ProfileView: View {
 
                 if AdminAccess.allowed {
                     Section("Developer") {
-                        NavigationLink { AdminToolsView(profile: profile) } label: {
+                        NavigationLink(value: Route.admin) {
                             Label("Developer tools", systemImage: "wrench.and.screwdriver")
                         }
                         if AdminPreviewStore.shared.isActive {
@@ -246,6 +262,10 @@ struct ProfileView: View {
                     Section {
                         Button("Log out") { confirmsLogOut = true }
                             .foregroundStyle(.ink)
+                        Button("Delete account", role: .destructive) { showsDelete = true }
+                    }
+                    .listRowBackground(Color.card)
+                }
 
                 Section {
                     PageEnd(line: "Orbitara \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
@@ -253,10 +273,6 @@ struct ProfileView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                        Button("Delete account", role: .destructive) { showsDelete = true }
-                    }
-                    .listRowBackground(Color.card)
-                }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
@@ -271,28 +287,19 @@ struct ProfileView: View {
             }
             .navigationTitle("Profile")
             .toolbar(.hidden, for: .navigationBar)
-            #if DEBUG
-            .navigationDestination(item: $debugPage) { page in
-                switch page {
-                case "edit": EditProfileView(profile: profile)
-                case "streak": StreakView()
-                case "language": AskLanguageView()
-                case "notifications": NotificationSettingsView(profile: profile)
-                case "usage": TelemetrySettingsView()
-                case "live": SkyLiveManagementView()
-                case "invite": InviteView(profile: profile)
-                case "studio": ChartStudioView(profile: profile, mode: .poster)
-                case "questions": QuestionStoreView()
-                default: EmptyView()
-                }
+            .navigationDestination(for: Route.self) { route in
+                destination(route).appliesNavigationInset()
             }
+            #if DEBUG
             .task {
-                guard let page = UserDefaults.standard.string(forKey: "orbitaraProfilePage") else { return }
+                guard let page = UserDefaults.standard.string(forKey: "orbitaraProfilePage"),
+                      ["edit", "streak", "language", "notifications", "usage", "live", "invite", "studio", "questions"].contains(page),
+                      let route = Route(rawValue: page) else { return }
                 try? await Task.sleep(for: .seconds(1))
-                debugPage = page
+                guard !Task.isCancelled else { return }
+                path = [route]
             }
             #endif
-            .navigationDestination(isPresented: $showsInvite) { InviteView(profile: profile) }
             .task { consumeInvite() }
             .onChange(of: router.inviteRequested) { consumeInvite() }
             .task(id: ChartProfileKey(profile: profile)) { await chartModel.load(profile) }
@@ -300,7 +307,7 @@ struct ProfileView: View {
                 AccountPresentation.shared.reset(for: auth.accountKey)
                 await AccountPresentation.shared.refresh()
             }
-            .task { await readNotificationSetting() }
+            .task(id: notificationSummaryKey) { await readNotificationSetting() }
             .confirmationDialog("Log out of Orbitara on this iPhone?", isPresented: $confirmsLogOut, titleVisibility: .visible) {
                 Button("Log out", role: .destructive) {
                     if case .failure(let message) = auth.signOut() { logoutError = message }
@@ -315,10 +322,29 @@ struct ProfileView: View {
             } message: {
                 Text(logoutError ?? "Please try again.")
             }
+            .alert("Store and purchases", isPresented: Binding(
+                get: { membershipMessage != nil }, set: { if !$0 { membershipMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { membershipMessage = nil }
+            } message: { Text(membershipMessage ?? "") }
             .sheet(isPresented: $showsDelete) { DeleteAccountSheet() }
             .sheet(isPresented: $showsPortraits) { PortraitPickerView() }
             .sheet(isPresented: $showsQuestions) { QuestionStoreView() }
             .sheet(isPresented: $showsPaywall) { PaywallView() }
+            .sheet(item: $chartReader) { route in
+                if let snapshot = chartModel.current(for: profile) {
+                    ChartReaderSheet(root: route, snapshot: snapshot, profile: profile, onAsk: { question in
+                        guard chartModel.current(for: profile) != nil else { return }
+                        chartReader = nil
+                        router.askDraft(question)
+                    })
+                }
+            }
+            .onChange(of: profile) { chartReader = nil }
+            .onChange(of: ProfileStore.shared.lease) { chartReader = nil; path = []; dismissMembershipPresentation() }
+            .onChange(of: router.tab) {
+                if router.tab != .profile { chartReader = nil; dismissMembershipPresentation() }
+            }
             .manageSubscriptionsSheet(isPresented: $managesSubscription)
             .fullScreenCover(isPresented: $showsLogin) {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
@@ -329,12 +355,74 @@ struct ProfileView: View {
             .appliesNavigationInset()
         }
         .measuresNavigationInset()
+        .fullPageNavigation(!path.isEmpty)
+    }
+
+    private enum MembershipAction { case manage, restore }
+
+    private func performMembershipAction(_ action: MembershipAction) {
+        guard membershipOperation == nil, router.tab == .profile, auth.isSignedIn else { return }
+        let lease = ProfileStore.shared.lease
+        let operation = UUID()
+        membershipOperation = operation
+        membershipMessage = nil
+        Task {
+            @MainActor func isCurrent() -> Bool {
+                membershipOperation == operation && router.tab == .profile && ProfileStore.shared.isCurrent(lease)
+            }
+            defer { if membershipOperation == operation { membershipOperation = nil } }
+            switch action {
+            case .manage:
+                let url = await PurchaseService.shared.managementURL(expected: lease)
+                guard isCurrent() else { return }
+                if let url, let host = url.host?.lowercased(), host != "apple.com", !host.hasSuffix(".apple.com") {
+                    openURL(url) { accepted in
+                        if !accepted, router.tab == .profile, ProfileStore.shared.isCurrent(lease) {
+                            membershipMessage = "Couldn't open subscription settings. Please try again."
+                        }
+                    }
+                } else {
+                    managesSubscription = true
+                }
+            case .restore:
+                let outcome = await PurchaseService.shared.restore(expected: lease)
+                guard isCurrent() else { return }
+                membershipMessage = outcome.message
+            }
+        }
+    }
+
+    private func dismissMembershipPresentation() {
+        membershipOperation = nil
+        membershipMessage = nil
+        managesSubscription = false
+    }
+
+    @ViewBuilder private func destination(_ route: Route) -> some View {
+        switch route {
+        case .edit: EditProfileView(profile: profile)
+        case .birthChart: BirthChartPage(profile: profile, onAsk: router.askDraft)
+        case .invite: InviteView(profile: profile)
+        case .studio: ChartStudioView(profile: profile, mode: .poster)
+        case .savedReports: ReportLibraryView()
+        case .natal: PersonalReportView(profile: profile, kind: .natal)
+        case .year2027: PersonalReportView(profile: profile, kind: .year2027)
+        case .compatibilityReports: CompatibilityEntry(profile: profile)
+        case .person: CompatibilityView(profile: profile) { router.askDraft($0, topic: "Love") }
+        case .usage: TelemetrySettingsView()
+        case .streak: StreakView()
+        case .live: SkyLiveManagementView()
+        case .language: AskLanguageView()
+        case .notifications: NotificationSettingsView(profile: profile)
+        case .admin: AdminToolsView(profile: profile)
+        case .questions: QuestionStoreView()
+        }
     }
 
     // MARK: Header
 
     private func consumeInvite() {
-        if router.inviteRequested { router.inviteRequested = false; showsInvite = true }
+        if router.inviteRequested { router.inviteRequested = false; path = [.invite] }
     }
 
     private var header: some View {
@@ -370,7 +458,7 @@ struct ProfileView: View {
             return [("Sun", chart.sun), chart.moon == "—" ? nil : ("Moon", chart.moon), chart.rising.map { ("Rising", $0) }].compactMap { $0 }
         }
         guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return [] }
-        return [("Sun", SunSign.name(month: profile.birthMonth, day: profile.birthDay))]
+        return [("Sun", SunSign.name(profile: profile))]
     }
 
     /// A locked detail of the chart, or "Add" when it is missing.
@@ -388,11 +476,14 @@ struct ProfileView: View {
         }
     }
 
-    private var notificationSummary: String {
-        guard let on = notificationsOn else { return "" }
-        guard on else { return "Off" }
-        let count = DailyReminders.slots.filter(DailyReminders.isOn).count
-        return count == 0 ? "Off" : count == DailyReminders.slots.count ? "On" : "\(count) on"
+    private struct NotificationSummaryKey: Equatable {
+        let session: ProfileSessionLease
+        let showingProfile: Bool
+    }
+
+    private var notificationSummaryKey: NotificationSummaryKey {
+        NotificationSummaryKey(session: ProfileStore.shared.lease,
+            showingProfile: router.tab == .profile && path.isEmpty && scenePhase == .active)
     }
 
     private var birthDateText: String? {
@@ -416,8 +507,13 @@ struct ProfileView: View {
     }
 
     private func readNotificationSetting() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        notificationsOn = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        let current = notificationSummaryKey
+        guard current.showingProfile else { return }
+        let authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard !Task.isCancelled, current == notificationSummaryKey else { return }
+        let allowed = authorization == .authorized || authorization == .provisional
+        let fixed = DailyReminders.slots.filter(DailyReminders.isOn).count
+        notificationSummary = DailyLoopRuntime.record?.settings.summary(authorized: allowed, fixedReminders: fixed) ?? ""
     }
 }
 

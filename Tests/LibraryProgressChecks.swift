@@ -35,6 +35,14 @@ import CryptoKit
         precondition(!store.value.saved.contains("editorial_example"))
         known.insert("editorial_example")
         precondition(store.value.saved.contains("editorial_example"), "A removed/re-published read must not destroy its local bookmark")
+        precondition(store.open("editorial_example", day: 20758, owner: uid))
+        precondition(store.value.resumeID == "editorial_example")
+        precondition(store.toggleCompleted("editorial_example", owner: uid))
+        let continued = make(); continued.activate()
+        precondition(continued.value.resumeID == "planet_moon", "Finishing a read should reveal the previous unfinished read")
+        let legacy = try JSONDecoder().decode(LibraryProgressSnapshot.self, from: Data(
+            #"{"saved":[],"completed":["editorial_example"],"opened":{"editorial_example":20758,"planet_moon":20757},"lastOpened":"editorial_example"}"#.utf8))
+        precondition(legacy.resumeID == "planet_moon")
 
         uid = "fixture-B"
         precondition(store.value == .init(), "Account changes hide old state synchronously")

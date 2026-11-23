@@ -13,7 +13,7 @@ struct DailyPicksView: View {
             ForEach(picks) { pick in
                 if let explanation = pick.explanation {
                     Button { onExplain(explanation) } label: { row(pick) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.orbitaraRowPress)
                         .accessibilityHint("Explains the weekday tradition behind this pick")
                 } else {
                     row(pick).accessibilityElement(children: .combine)

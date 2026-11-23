@@ -30,7 +30,8 @@ struct HomeOfferHost: View {
                 var blocked: [OfferKind] = []
                 if !known { blocked += [.pro, .packs, .birthChart, .compatibility] }
                 if !RemoteConfigStore.shared.isEnabled("compatibility") { blocked.append(.compatibility) }
-                let holdings = OfferHoldings(notificationsOn: [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus),
+                let holdings = OfferHoldings(notificationsOn: DailyLoopRuntime.record?.settings.mode != .reminders ||
+                    [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus),
                     isPro: AccountPresentation.shared.isPremium, hasBirthChart: AccountPresentation.shared.natalChartUnlocked,
                     hasCompatibilityReport: (AccountPresentation.shared.compatibilityReportsGranted ?? 0) > 0, blocked: blocked)
                 guard let due = InvitationStore.shared.beginVisit(holdings: holdings) else { return }
@@ -52,7 +53,7 @@ struct HomeOfferHost: View {
                 case .birthChart:
                     NavigationStack { PersonalReportView(profile: profile, kind: .natal).toolbar { done } }
                 case .compatibility:
-                    NavigationStack { CompatibilityReportEntry(profile: profile).toolbar { done } }
+                    NavigationStack { CompatibilityEntry(profile: profile, mode: .match).toolbar { done } }
                 case .invite:
                     NavigationStack { InviteView(profile: profile, hostTab: .home).toolbar { done } }
                 case .notifications: EmptyView()
@@ -99,6 +100,7 @@ struct HomeOfferHost: View {
     }
 
     private func enableNotifications() async {
+        guard DailyLoopRuntime.record?.settings.mode == .reminders else { return }
         let uid = AuthService.shared.accountKey
         let center = UNUserNotificationCenter.current()
         let state = await center.notificationSettings().authorizationStatus
@@ -109,7 +111,7 @@ struct HomeOfferHost: View {
         }
         var granted = state == .authorized || state == .provisional || state == .ephemeral
         if state == .notDetermined { granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false }
-        guard granted, uid == AuthService.shared.accountKey else { return }
+        guard granted, uid == AuthService.shared.accountKey, DailyLoopRuntime.record?.settings.mode == .reminders else { return }
         if let morning = DailyReminders.slots.first { DailyReminders.set(morning, on: true) }
         await DailyReminders.reschedule(profile: ProfileStore.shared.profile)
     }
@@ -123,7 +125,7 @@ private struct HomeOfferSheet: View {
     private var look: (String, String, String, SkyPlate) {
         switch kind {
         case .notifications: ("Notifications", "Your reading, every morning", "Turn on notifications", .cancer)
-        case .pro: ("Orbitara Pro", "Ask 15 questions every day", "See Pro", .orion)
+        case .pro: ("Orbitara Pro", ProBenefits.questionAllowance, "See Pro", .orion)
         case .packs: ("Question packs", "Ask more today, no waiting", "See question packs", .cassiopeia)
         case .birthChart: ("Your birth chart", "Your chart, written for you", "See your chart report", SkyPlate.forSign(sign) ?? .pegasus)
         case .compatibility: ("Compatibility", "How well do you two fit?", "Check a match", .gemini)

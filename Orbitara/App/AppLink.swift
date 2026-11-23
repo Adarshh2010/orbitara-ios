@@ -5,12 +5,21 @@ nonisolated enum AppLink: Equatable, Sendable {
     case home, moon, ask(String?), journal, explore, profile, orba, sound
     case tarot, palm, compatibility, year2027, birthChart, numerology
     case invite(String?)
-    case skyEvent(String)
+    case sky, skyEvents, skyEvent(String), read(String), bigThree(String), chartStudio
 
     static func parse(_ url: URL) -> AppLink? {
         guard url.scheme?.lowercased() == "orbitara", url.user == nil, url.password == nil,
-              url.port == nil, url.path.isEmpty || url.path == "/" else { return nil }
-        switch url.host?.lowercased() {
+              url.port == nil, url.fragment == nil, let host = url.host?.lowercased() else { return nil }
+        if !url.path.isEmpty, url.path != "/" {
+            switch (host, url.path) {
+            case ("natal", "/pdf"): return .chartStudio
+            case ("compatibility", "/report"): return .compatibility
+            default: return nil
+            }
+        }
+        let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func first(_ key: String) -> String? { fields.first { $0.name == key }?.value }
+        switch host {
         case "today", "home", "horoscope": return .home
         case "moon": return .moon
         case "journal": return .journal
@@ -22,26 +31,38 @@ nonisolated enum AppLink: Equatable, Sendable {
         case "palm", "palmistry": return .palm
         case "match", "compatibility": return .compatibility
         case "forecast2027", "year2027", "year-2027": return .year2027
-        case "natal": return .birthChart
+        case "natal":
+            guard let point = first("bigthree")?.lowercased(), ["sun", "moon", "rising"].contains(point) else { return .birthChart }
+            return .bigThree(point)
         case "numerology": return .numerology
-        case "sky-event":
-            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            guard fields.count == 1, fields[0].name == "id", let id = fields[0].value, !id.isEmpty, id.count <= 80,
-                  id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }) else { return nil }
-            return .skyEvent(id)
+        case "sky", "celestial":
+            guard let id = fields.first(where: { $0.name == "event" }) else { return host == "sky" ? .sky : .skyEvents }
+            guard let value = id.value, validID(value) else { return nil }
+            return .skyEvent(value)
+        case "sky-event", "read":
+            guard fields.count == 1, fields[0].name == "id", let id = fields[0].value, validID(id) else { return nil }
+            return host == "read" ? .read(id) : .skyEvent(id)
         case "invite":
-            let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ref" }?.value
+            let raw = first("ref")
             if let raw, raw.count > 12 { return nil }
             return .invite(raw)
         case "ask":
-            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             for key in ["question", "q", "prefill"] {
-                if let value = fields.first(where: { $0.name == key })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
-                    return .ask(String(value.prefix(key == "question" ? 6000 : 300)))
+                if let value = first(key)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                    let limit = key == "question" ? 6000 : 300
+                    var units = 0
+                    return .ask(String(value.prefix { character in
+                        units += String(character).utf16.count
+                        return units <= limit
+                    }))
                 }
             }
             return .ask(nil)
         default: return nil
         }
+    }
+
+    private static func validID(_ id: String) -> Bool {
+        (1...80).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }
     }
 }

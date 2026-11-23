@@ -25,12 +25,13 @@ import Foundation
     var calls = 0
     var canShare = true
     var canShow = true
-    func visit(_ state: OfferCounter, holdings: OfferHoldings, now: Int64) -> OfferPlan? { calls += 1; return plans.removeFirst() }
-    func shown(_ state: OfferCounter, kind: OfferKind, gap: Int) -> OfferCounter? {
+    func visit(_ state: OfferCounter, holdings: OfferHoldings, now: Int64, day: String) -> OfferPlan? { calls += 1; return plans.removeFirst() }
+    func shown(_ state: OfferCounter, kind: OfferKind, gap: Int, now: Int64, day: String) -> OfferCounter? {
         guard canShow else { return nil }
-        return .init(visits: state.visits, nextAt: state.visits + gap, last: kind, invitedAt: state.invitedAt)
+        var result = state; result.nextAt = state.visits + gap; result.last = kind
+        result.shownOn = day; result.otherAt = now; return result
     }
-    func invited(_ state: OfferCounter, now: Int64) -> OfferCounter? { .init(visits: state.visits, nextAt: state.nextAt, last: state.last, invitedAt: now) }
+    func invited(_ state: OfferCounter, now: Int64) -> OfferCounter? { var result = state; result.invitedAt = now; result.invited = true; return result }
     func claimShare(_ state: SharePromptCounter, now: Int64) -> SharePromptCounter? {
         canShare ? .init(lastShown: now, shows: state.shows + 1, dismissals: state.dismissals, shared: state.shared) : nil
     }
@@ -42,6 +43,15 @@ import Foundation
         let suite = "orbitara.invite.check.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = try JSONDecoder().decode(OfferCounter.self, from: Data("{\"visits\":12,\"nextAt\":15,\"last\":\"PRO\",\"invitedAt\":123}".utf8))
+        expect(legacy.visits == 12 && legacy.nextAt == 15 && legacy.last == .pro && legacy.invited)
+        expect(legacy.shownOn == nil && legacy.otherAt == 0, "Old cadence data must migrate without resetting previous visits/invites")
+        let fixturePath = CommandLine.arguments[1]
+        let sharedCounters = try JSONDecoder().decode([OfferCounter].self, from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
+        expect(sharedCounters.count == 3)
+        expect(sharedCounters[0].shownOn == "2026-11-06" && sharedCounters[0].nextAt == 2 && sharedCounters[0].otherAt == 0)
+        expect(sharedCounters[1].last == .pro && sharedCounters[1].nextAt == 15 && sharedCounters[1].otherAt == 1_790_000_000_000)
+        expect(sharedCounters[2].invited && sharedCounters[2].invitedAt == 1_790_000_000_000)
         let h = ReferralHarness()
         func make() -> ReferralStore {
             ReferralStore(defaults: defaults, account: { h.uid }, signedIn: { h.real },
@@ -178,7 +188,8 @@ import Foundation
         expect(offers.counter.invitedAt == 99_999_999_999 && !offers.shareCounter.shared, "Accepting the offer rests invites without claiming a share was sent")
         offers.shareComposerOpened()
         let reopened = InvitationStore(defaults: defaults, rules: rules, now: { 99_999_999_999 })
-        expect(reopened.shareCounter.shared && reopened.counter.invitedAt == 99_999_999_999)
+        expect(reopened.shareCounter.shared && reopened.counter.invitedAt == 99_999_999_999 && reopened.counter.invited)
+        expect(reopened.counter.shownOn != nil && reopened.counter.otherAt == 99_999_999_999)
         defaults.removeObject(forKey: "orbitara.share.prompt")
         let moments = InvitationStore(defaults: defaults, rules: rules, now: { 99_999_999_999 })
         let visitsBeforeMoment = moments.counter.visits
@@ -188,8 +199,8 @@ import Foundation
 
         let text = InvitePayload.text(audience: .friend, code: "FRND3333", listing: "https://apps.apple.com/app/orbitara/id123456789")
         expect(text.contains("FRND3333") && text.contains("orbitara://invite?ref=FRND3333") && text.contains("Get Orbitara:"))
-        let androidLine = text.components(separatedBy: "\n").first { $0.hasPrefix("Android: ") }!
-        let androidURL = URL(string: String(androidLine.dropFirst("Android: ".count)))!
+        let androidLine = text.components(separatedBy: "\n").first { $0.hasPrefix("Other phones: ") }!
+        let androidURL = URL(string: String(androidLine.dropFirst("Other phones: ".count)))!
         let androidQuery = URLComponents(url: androidURL, resolvingAgainstBaseURL: false)!.queryItems!
         expect(androidQuery.first { $0.name == "id" }?.value == "com.orbitara.astrology")
         let referrer = androidQuery.first { $0.name == "referrer" }!.value!

@@ -7,15 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0B1A00000000000000000025 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000035 /* FirebaseAnalyticsCore */; };
-		0B1A00000000000000000026 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000036 /* FirebaseCrashlytics */; };
-		0B1A00000000000000000028 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000038 /* FirebaseMessaging */; };
-		0B1A00000000000000000029 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000039 /* FirebaseAppCheck */; };
 		0B1A00000000000000000013 /* OrbitaraCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000012 /* OrbitaraCore.xcframework */; };
 		0B1A00000000000000000021 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000031 /* FirebaseAuth */; };
 		0B1A00000000000000000022 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000032 /* GoogleSignIn */; };
 		0B1A00000000000000000023 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000033 /* FirebaseFirestore */; };
 		0B1A00000000000000000024 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000034 /* RevenueCat */; };
+		0B1A00000000000000000025 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000035 /* FirebaseAnalyticsCore */; };
+		0B1A00000000000000000026 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000036 /* FirebaseCrashlytics */; };
+		0B1A00000000000000000028 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000038 /* FirebaseMessaging */; };
+		0B1A00000000000000000029 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1A00000000000000000039 /* FirebaseAppCheck */; };
 		0B1A00000000000000000057 /* OrbitaraCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000012 /* OrbitaraCore.xcframework */; };
 		0B1A0000000000000000005C /* OrbitaraWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0B1A00000000000000000050 /* OrbitaraWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -58,7 +58,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				OrbitaraWidgets.entitlements,
 			);
 			target = 0B1A00000000000000000052 /* OrbitaraWidgetsExtension */;
 		};
@@ -125,14 +124,6 @@
 			);
 			sourceTree = "<group>";
 		};
-		0B1A00000000000000000014 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				0B1A00000000000000000012 /* OrbitaraCore.xcframework */,
-			);
-			path = Frameworks;
-			sourceTree = "<group>";
-		};
 		0B1A00000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -152,6 +143,14 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
+		0B1A00000000000000000014 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				0B1A00000000000000000012 /* OrbitaraCore.xcframework */,
+			);
+			path = Frameworks;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -159,6 +158,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0B1A0000000000000000000B /* Build configuration list for PBXNativeTarget "Orbitara" */;
 			buildPhases = (
+				0B1A00000000000000000070 /* Check shared core build */,
 				0B1A00000000000000000007 /* Sources */,
 				0B1A00000000000000000003 /* Frameworks */,
 				0B1A00000000000000000008 /* Resources */,
@@ -193,6 +193,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0B1A00000000000000000056 /* Build configuration list for PBXNativeTarget "OrbitaraWidgetsExtension" */;
 			buildPhases = (
+				0B1A00000000000000000071 /* Check shared core build */,
 				0B1A00000000000000000053 /* Sources */,
 				0B1A00000000000000000054 /* Frameworks */,
 				0B1A00000000000000000055 /* Resources */,
@@ -237,12 +238,12 @@
 			);
 			mainGroup = 0B1A00000000000000000004;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
 			packageReferences = (
 				0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				0B1A00000000000000000042 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */,
 			);
+			preferredProjectObjectVersion = 77;
 			productRefGroup = 0B1A00000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -275,7 +276,8 @@
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+			);
 			inputPaths = (
 				"$(SRCROOT)/scripts/upload-crash-symbols.sh",
 				"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)",
@@ -285,10 +287,47 @@
 				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
 			);
 			name = "Crashlytics archive symbols";
-			outputPaths = ();
+			outputPaths = (
+			);
 			runOnlyForDeploymentPostprocessing = 1;
 			shellPath = /bin/bash;
 			shellScript = "bash \"$SRCROOT/scripts/upload-crash-symbols.sh\"\n";
+		};
+		0B1A00000000000000000070 /* Check shared core build */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"$(SRCROOT)/Config/SharedCoreInputs.xcfilelist",
+			);
+			inputPaths = (
+			);
+			name = "Check shared core build";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "PYTHONDONTWRITEBYTECODE=1 python3 \"$SRCROOT/scripts/check-core-build.py\" \"$SRCROOT/Frameworks/OrbitaraCore.xcframework\" \"$CONFIGURATION\" \"$SRCROOT/Orbitara/Resources/core_content_revision.txt\"\n";
+		};
+		0B1A00000000000000000071 /* Check shared core build */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"$(SRCROOT)/Config/SharedCoreInputs.xcfilelist",
+			);
+			inputPaths = (
+			);
+			name = "Check shared core build";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "PYTHONDONTWRITEBYTECODE=1 python3 \"$SRCROOT/scripts/check-core-build.py\" \"$SRCROOT/Frameworks/OrbitaraCore.xcframework\" \"$CONFIGURATION\" \"$SRCROOT/Orbitara/Resources/core_content_revision.txt\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -651,7 +690,6 @@
 			package = 0B1A00000000000000000043 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */;
 			productName = RevenueCat;
 		};
-
 		0B1A00000000000000000035 /* FirebaseAnalyticsCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0B1A00000000000000000041 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;

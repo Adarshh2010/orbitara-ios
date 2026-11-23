@@ -14,7 +14,17 @@ import Foundation
     }
     @MainActor static func main() async throws {
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
-        let chart = try JSONDecoder().decode(ChartSnapshot.self, from: Data(contentsOf: fixture))
+        let bytes = try Data(contentsOf: fixture)
+        let chart = try JSONDecoder().decode(ChartSnapshot.self, from: bytes)
+        expect(chart.calculation?.origin == "local" && chart.calculation?.referenceFrame == "tropical")
+        expect(chart.calculation?.calculatedAt != nil)
+        let roundTrip = try JSONDecoder().decode(ChartSnapshot.self, from: JSONEncoder().encode(chart))
+        expect(roundTrip.calculation == chart.calculation, "Caching must preserve the original calculation time")
+        if var legacy = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] {
+            legacy.removeValue(forKey: "calculation")
+            let decoded = try JSONDecoder().decode(ChartSnapshot.self, from: JSONSerialization.data(withJSONObject: legacy))
+            expect(decoded.calculation == nil && decoded.planets == chart.planets)
+        }
         expect(chart.hasHouses && chart.houses.count == 12 && chart.ascendant != nil)
         expect(chart.planets.allSatisfy { $0.house != nil && !$0.question.isEmpty })
         expect(chart.houses.flatMap(\.planets).sorted() == chart.planets.map(\.name).sorted())

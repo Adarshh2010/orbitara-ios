@@ -3,43 +3,53 @@ import SwiftUI
 /// Onboarding (Android: ui/onboarding/OnboardingScreen.kt): welcome, four questions, the chart,
 /// then sign-up, the offer, the life rating and the notifications ask.
 struct OnboardingFlow: View {
-    enum Step: Int, CaseIterable, Codable {
-        case welcome, birthday, birthTime, birthPlace, focus, skyAssembly, signup, offer, lifeRating, notifications
-
-        /// The four questions between welcome and the chart show the back button and progress.
-        var showsProgress: Bool { (1 ... 4).contains(rawValue) }
-    }
+    typealias Step = OnboardingStep
 
     @Environment(ProfileStore.self) private var profiles
+    @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var step: Step
+    @State private var visit: OnboardingVisit
     @State private var forward = true
     @State private var draft: UserProfile
     /// Which question the "About you" step is on: 0 name, 1 birthday, 2 which describes you.
     @State private var aboutStage: Int
     @State private var showsLogin = false
     @State private var draftLease = ProfileStore.shared.lease
+    @State private var draftScope = ProfileStore.shared.onboardingScope
     @State private var saveError = false
+    @State private var checkingPermission = false
+
+    private var step: Step { visit.step }
 
     init() {
         if let preview = DebugLaunch.onboardingStep {
-            _step = State(initialValue: preview)
+            _visit = State(initialValue: OnboardingVisit(step: preview))
             _draft = State(initialValue: DebugLaunch.sampleProfile(upTo: preview))
             _aboutStage = State(initialValue: DebugLaunch.aboutStage)
             return
         }
-        // Any progress from a previous, abandoned run. A resumed draft never lands past the chart:
-        // that is the right place to pick the story back up.
         // Starts the review budget's clock on the first open, so the chart reveal minutes later
         // can ask and the first open itself never does.
         _ = EngagementStore.shared
         let saved = OnboardingDraft.load()
-        _step = State(initialValue: min(saved?.step ?? (ProfileStore.shared.recoveryPhase == .needsProfile ? .birthday : .welcome), .skyAssembly))
-        _draft = State(initialValue: saved?.profile ?? UserProfile())
-        _aboutStage = State(initialValue: saved?.aboutStage ?? 0)
+        let profile = saved?.profile ?? UserProfile()
+        var start = Step.starting(
+            saved: saved?.step, needsProfile: ProfileStore.shared.recoveryPhase == .needsProfile,
+            signedIn: AuthService.shared.isSignedIn, alreadyPro: AccountState.shared.isPremium
+        )
+        if start > .birthday && (profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !profile.hasValidBirthDate) {
+            start = .birthday
+        } else if start > .birthPlace && profile.mayAddBirthPlace {
+            start = .birthPlace
+        }
+        _visit = State(initialValue: OnboardingVisit(step: start))
+        _draft = State(initialValue: profile)
+        _aboutStage = State(initialValue: profile.name.isEmpty ? 0 :
+            min(max(saved?.aboutStage ?? 0, 0), profile.hasValidBirthDate ? 2 : 1))
     }
 
     var body: some View {
+        let presented = visit
         ZStack(alignment: .top) {
             Color.canvas.ignoresSafeArea()
             if step != .welcome {
@@ -49,46 +59,60 @@ struct OnboardingFlow: View {
             Group {
                 switch step {
                 case .welcome:
-                    WelcomeView(onNext: next, onLogin: { showsLogin = true })
+                    WelcomeView(onNext: { next(from: presented) }, onLogin: {
+                        if canAct(from: presented) { showsLogin = true }
+                    })
                 case .birthday:
-                    BirthDetailsView(profile: $draft, stage: $aboutStage, onNext: next)
+                    BirthDetailsView(profile: $draft, stage: $aboutStage, onNext: { next(from: presented) })
                 case .birthTime:
-                    BirthTimeView(profile: $draft, onNext: next)
+                    BirthTimeView(profile: $draft, onNext: { next(from: presented) })
                 case .birthPlace:
-                    BirthPlaceView(profile: $draft, onNext: next)
+                    BirthPlaceView(profile: $draft, onNext: { next(from: presented) })
                 case .focus:
-                    FocusView(profile: $draft, onNext: next)
+                    FocusView(profile: $draft, onNext: { next(from: presented) })
                 case .skyAssembly:
-                    ChartBuildingView(profile: draft, onNext: next)
+                    ChartBuildingView(profile: draft, onNext: { next(from: presented) })
                 case .signup:
-                    AuthView(isSignup: true, onBack: back, onSuccess: { draftLease = profiles.lease; next() })
+                    AuthView(isSignup: true, onBack: { back(from: presented) }, onSuccess: {
+                        guard canAct(from: presented, adoptingSignup: true), AuthService.shared.isSignedIn,
+                              profiles.authenticationKind == nil, profiles.recoveryPhase == .needsProfile else { return }
+                        draftLease = profiles.lease
+                        next(from: presented)
+                    })
                 case .lifeRating:
-                    LifeRatingView(profile: $draft, onNext: afterLifeRating)
+                    LifeRatingView(profile: $draft, onNext: { afterLifeRating(from: presented) })
                 case .notifications:
-                    NotificationsAskView(onDone: finish)
+                    NotificationsAskView(onDone: { finish(from: presented) })
                 case .offer:
-                    // The 3-day free trial first, for accounts Apple still offers it to; "See all
-                    // plans" (and everyone else) gets the full Pro paywall.
-                    OnboardingOfferView(profile: draft, onClose: next)
+                    if AccountState.shared.isPremium && DebugLaunch.onboardingStep != .offer {
+                        Color.clear.task { next(from: presented) }
+                    } else if AuthService.shared.isSignedIn || DebugLaunch.onboardingStep == .offer {
+                        // The 3-day free trial first, for accounts Apple still offers it to; "See all
+                        // plans" (and everyone else) gets the full Pro paywall.
+                        OnboardingOfferView(profile: draft, onClose: { next(from: presented) })
+                    } else {
+                        Color.clear.task {
+                            if canAct(from: presented) { move(to: .signup, forward: false) }
+                        }
+                    }
                 }
             }
             .id(step)
             .transition(reduceMotion ? .opacity : .cinematicStep(forward: forward))
 
             if step.showsProgress {
-                header
+                header(presented)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.16) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.9), value: step)
         .onChange(of: AuthService.shared.profileIdentity) { previous, next in
-            if previous.isGuest && next.isGuest { draftLease = profiles.lease; save() }
+            if next.isGuest && profiles.onboardingScope == draftScope { draftLease = profiles.lease; save() }
         }
         .alert("Couldn't save your profile", isPresented: $saveError) { Button("OK", role: .cancel) {} } message: {
             Text("Your answers are kept. Please try again after your account has loaded.")
         }
         .onChange(of: draft) { save() }
-        .onChange(of: step) { save() }
         .onChange(of: aboutStage) { save() }
         .fullScreenCover(isPresented: $showsLogin) {
             AuthView(
@@ -106,9 +130,9 @@ struct OnboardingFlow: View {
 
     /// Back, and the arc of progress. The arc opens already a fifth full: the welcome step counts,
     /// and a journey that has visibly begun is far more often finished.
-    private var header: some View {
+    private func header(_ presented: OnboardingVisit) -> some View {
         HStack {
-            Button(action: back) {
+            Button { back(from: presented) } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.inkSecondary)
@@ -130,40 +154,55 @@ struct OnboardingFlow: View {
         return SunSign.name(month: draft.birthMonth, day: draft.birthDay)
     }
 
-    private func next() {
-        forward = true
-        if let following = Step(rawValue: step.rawValue + 1) {
-            step = following == .signup && AuthService.shared.isSignedIn ? .offer : following
-        } else {
-            finish()
-        }
+    private func canAct(from presented: OnboardingVisit, adoptingSignup: Bool = false) -> Bool {
+        visit == presented && profiles.onboardingScope == draftScope && profiles.profile == nil &&
+            (adoptingSignup || profiles.isCurrent(draftLease))
+    }
+
+    private func move(to destination: Step, forward: Bool = true) {
+        self.forward = forward
+        checkingPermission = false
+        visit = OnboardingVisit(step: destination)
+        save()
+    }
+
+    private func next(from presented: OnboardingVisit) {
+        guard canAct(from: presented),
+              let following = step.next(signedIn: AuthService.shared.isSignedIn, alreadyPro: AccountState.shared.isPremium) else { return }
+        move(to: following)
     }
 
     /// One question back inside "About you" first, then one step.
-    private func back() {
-        forward = false
+    private func back(from presented: OnboardingVisit) {
+        guard canAct(from: presented) else { return }
         if step == .birthday, aboutStage > 0 {
             aboutStage -= 1
         } else if let previous = Step(rawValue: step.rawValue - 1) {
             // A signed-in reader never sees sign-up again (Android does the same).
-            step = previous == .signup && AuthService.shared.isSignedIn ? .skyAssembly : previous
+            move(to: previous == .signup && AuthService.shared.isSignedIn ? .skyAssembly : previous, forward: false)
         }
     }
 
     /// The notifications step only while iOS has not asked yet; otherwise onboarding ends here.
-    private func afterLifeRating() {
+    private func afterLifeRating(from presented: OnboardingVisit) {
+        guard canAct(from: presented), !checkingPermission else { return }
+        checkingPermission = true
         Task {
-            if await NotificationsAskView.needed() {
-                forward = true
-                step = .notifications
+            let needsPrompt = await NotificationsAskView.needed()
+            guard canAct(from: presented), !Task.isCancelled else { return }
+            checkingPermission = false
+            if needsPrompt {
+                move(to: .notifications)
             } else {
-                finish()
+                finish(from: presented)
             }
         }
     }
 
-    private func finish() {
+    private func finish(from presented: OnboardingVisit) {
+        guard canAct(from: presented), AuthService.shared.isSignedIn else { return }
         guard profiles.save(draft, expectedLease: draftLease) else { saveError = true; return }
+        router.open(.ask(nil))
         Telemetry.shared.record(.birthProfile)
         OnboardingDraft.clear()
     }
@@ -172,10 +211,6 @@ struct OnboardingFlow: View {
         guard step.rawValue >= 1, DebugLaunch.onboardingStep == nil, profiles.isCurrent(draftLease) else { return }
         OnboardingDraft(step: step, profile: draft, aboutStage: aboutStage, owner: draftLease.owner).save()
     }
-}
-
-extension OnboardingFlow.Step: Comparable {
-    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
 
 /// Onboarding's backdrop (Android: OnboardingSky): the reader's own sign once their birthday is in
@@ -187,7 +222,7 @@ struct OnboardingSky: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let plate = signName.flatMap(SkyPlate.forSign) ?? .orion
+        let plate = signName.flatMap { SkyPlate.forSign($0) } ?? .orion
         ZStack {
             if colorScheme == .dark { GyroStarfield() }
             EngravedSky(plate: showPlate ? plate : nil, placement: .headerEnd, intensity: showPlate ? 0.42 : 0)

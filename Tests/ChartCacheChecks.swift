@@ -1,7 +1,8 @@
 import Foundation
+import Observation
 
 private struct CacheFixture: Decodable { let input: ChartBirthInput; let snapshot: ChartSnapshot }
-@MainActor private final class CacheOwner { var uid = "reader-A" }
+@MainActor private final class CacheOwner { var uid = "reader-A"; var observed = false }
 private actor Calculation {
     let snapshot: ChartSnapshot
     var count = 0
@@ -44,7 +45,15 @@ private actor Calculation {
         let storage = ChartCacheStorage(directory: root)
         let owner = CacheOwner(), calc = Calculation(snapshot)
         let cache = make(owner, storage, calc)
+        expect(cache.current(input, owner: owner.uid) == nil, "Lookup calculated a chart before loading")
+        withObservationTracking {
+            _ = cache.current(input, owner: owner.uid)
+        } onChange: {
+            Task { @MainActor in owner.observed = true }
+        }
         expect(await cache.load(input, owner: owner.uid) == snapshot, "Cold calculation")
+        try await wait { owner.observed }
+        expect(cache.current(input, owner: owner.uid) == snapshot, "Calculated chart was not visible to other screens")
         expect(await cache.load(input, owner: owner.uid) == snapshot, "Warm memory")
         expect(await calc.count == 1, "Warm memory recalculated")
         let restart = make(owner, storage, calc)
@@ -52,12 +61,15 @@ private actor Calculation {
         expect(await calc.count == 1, "Warm disk recalculated")
         let variant = ChartBirthInput(name: "Changed", year: input.year, month: input.month, day: input.day,
             time: input.time, zone: input.zone, latitude: input.latitude, longitude: input.longitude)
+        expect(cache.current(variant, owner: owner.uid) == nil, "An edited profile exposed the old chart")
         expect(await restart.load(variant, owner: owner.uid) == snapshot, "New profile calculation")
         expect(await calc.count == 2, "Changed profile did not miss cache")
         let updated = make(owner, storage, calc, revision: "two")
         expect(await updated.load(input, owner: owner.uid) == snapshot, "New engine calculation")
         expect(await calc.count == 3, "Changed revision did not miss cache")
         owner.uid = "reader-B"
+        expect(cache.current(input, owner: "reader-A") == nil && cache.current(input, owner: owner.uid) == nil,
+               "Lookup crossed account boundaries")
         expect(await cache.load(input, owner: "reader-A") == nil, "Old UID is not allowed")
         expect(await cache.load(input, owner: owner.uid) == snapshot, "New UID calculation")
         expect(await calc.count == 4, "UID isolation")
@@ -128,6 +140,7 @@ private actor Calculation {
         let unwritable = make(owner, ChartCacheStorage(directory: blockedRoot), calc)
         expect(await unwritable.load(input, owner: owner.uid) == snapshot, "IO failure hid fresh chart")
         let disabled = make(owner, storage, calc, enabled: false)
+        expect(disabled.current(input, owner: owner.uid) == nil, "An unversioned chart was reused")
         let before = await calc.count
         expect(await disabled.load(input, owner: owner.uid) == snapshot, "No revision disabled fresh chart")
         expect(await disabled.load(input, owner: owner.uid) == snapshot, "No revision second fresh chart")

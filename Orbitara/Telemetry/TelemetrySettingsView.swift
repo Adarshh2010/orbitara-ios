@@ -16,6 +16,10 @@ struct TelemetrySettingsView: View {
             }
             Section {
                 Link("Read our privacy policy", destination: URL(string: "https://myorbitara.app/privacy.html")!)
+            } header: {
+                Text("Readings and account data")
+            } footer: {
+                Text("These switches control optional reporting. Questions and reading details are still sent to our servers and our third-party reading service when you request a reading. Questions and answers may be retained for support and reliability. Signed-in profiles and journal entries sync to your account. Palm readings send the photo you choose to that service to write the reading.")
             }
         }
         .listStyle(.insetGrouped).orbitaraList()

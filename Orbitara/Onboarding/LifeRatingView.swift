@@ -7,6 +7,7 @@ struct LifeRatingView: View {
     @Binding var profile: UserProfile
     let onNext: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var score: Int
 
     init(profile: Binding<UserProfile>, onNext: @escaping () -> Void) {
@@ -46,11 +47,11 @@ struct LifeRatingView: View {
                     .font(Font(OrbitaraFont.uiFont(.displaySans, .bold, size: 72)))
                     .tracking(-2)
                     .foregroundStyle(score >= 8 ? Color.gold : Color.ink)
-                    .contentTransition(.numericText(value: Double(score)))
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: Double(score)))
                     .padding(.top, -16)
                 RatingRuler(score: $score)
                     .padding(.top, 12)
-                Rectangle().fill(Color.separator).frame(height: 1).padding(.top, 28)
+                Rectangle().fill(Color.lineSeparator).frame(height: 1).padding(.top, 28)
                 let level = Self.levels[score]
                 let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
                 VStack(alignment: .leading, spacing: 0) {
@@ -73,10 +74,10 @@ struct LifeRatingView: View {
                 .background(Color.cardElevated.opacity(0.9), in: shape)
                 .overlay(shape.strokeBorder(Color.gold.opacity(0.24), lineWidth: 1))
                 .id(score)
-                .transition(.opacity.combined(with: .offset(y: 8)))
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 8)))
                 .padding(.top, 20)
             }
-            .animation(.easeOut(duration: 0.15), value: score)
+            .animation(OrbitaraMotion.animation(.instant, reduced: reduceMotion), value: score)
             .frame(maxWidth: 460)
         } button: {
             ContinueButton(title: "Continue with \(score)") {
@@ -92,6 +93,7 @@ struct LifeRatingView: View {
 /// haptic at each one.
 private struct RatingRuler: View {
     @Binding var score: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -111,14 +113,14 @@ private struct RatingRuler: View {
                     var rail = Path()
                     rail.move(to: CGPoint(x: 0, y: size.height / 2))
                     rail.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-                    context.stroke(rail, with: .color(Color.separator), lineWidth: 1)
+                    context.stroke(rail, with: .color(Color.lineSeparator), lineWidth: 1)
                 }
                 Circle()
                     .fill(Color.gold)
                     .frame(width: 22, height: 22)
                     .overlay(Circle().strokeBorder(Color.canvas, lineWidth: 3))
                     .position(x: CGFloat(score) * step, y: geo.size.height / 2)
-                    .animation(.spring(response: 0.3, dampingFraction: 0.72), value: score)
+                    .animation(OrbitaraMotion.animation(.instant, reduced: reduceMotion), value: score)
             }
             .contentShape(Rectangle())
             .gesture(

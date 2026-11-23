@@ -41,7 +41,14 @@ if [ "$CORE_REVISION" != "$(python3 "$IOS_DIR/scripts/core-revision.py" "$ANDROI
 fi
 
 mkdir -p "$IOS_DIR/Frameworks"
+CORE_STAGE="$(mktemp -d "$IOS_DIR/Frameworks/.orbitara-core.XXXXXX")"
+trap 'rm -rf "$CORE_STAGE"' EXIT
+cp -R "$ANDROID_DIR/shared/build/XCFrameworks/$CONFIG/OrbitaraCore.xcframework" "$CORE_STAGE/"
+python3 "$IOS_DIR/scripts/check-core-build.py" --stamp "$CORE_STAGE/OrbitaraCore.xcframework" "$CONFIG" "$CORE_REVISION"
+printf '%s\n' "$CORE_REVISION" > "$CORE_STAGE/source-revision.txt"
+python3 "$IOS_DIR/scripts/check-core-build.py" "$CORE_STAGE/OrbitaraCore.xcframework" "$CONFIG" "$CORE_STAGE/source-revision.txt"
+# Replace the old generated framework only after the entire new copy has been validated.
 rm -rf "$IOS_DIR/Frameworks/OrbitaraCore.xcframework"
-cp -R "$ANDROID_DIR/shared/build/XCFrameworks/$CONFIG/OrbitaraCore.xcframework" "$IOS_DIR/Frameworks/"
-printf '%s\n' "$CORE_REVISION" > "$IOS_DIR/Orbitara/Resources/core_content_revision.txt"
+mv "$CORE_STAGE/OrbitaraCore.xcframework" "$IOS_DIR/Frameworks/"
+mv "$CORE_STAGE/source-revision.txt" "$IOS_DIR/Orbitara/Resources/core_content_revision.txt"
 echo "Frameworks/OrbitaraCore.xcframework ($CONFIG) is ready."

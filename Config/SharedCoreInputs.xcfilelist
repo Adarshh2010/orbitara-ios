@@ -1,0 +1,8 @@
+$(SRCROOT)/scripts/check-core-build.py
+$(SRCROOT)/Orbitara/Resources/core_content_revision.txt
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/Info.plist
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/OrbitaraBuild.json
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/ios-arm64/OrbitaraCore.framework/Info.plist
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/ios-arm64/OrbitaraCore.framework/OrbitaraCore
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/ios-arm64-simulator/OrbitaraCore.framework/Info.plist
+$(SRCROOT)/Frameworks/OrbitaraCore.xcframework/ios-arm64-simulator/OrbitaraCore.framework/OrbitaraCore

@@ -10,6 +10,7 @@ const service = require(path.resolve(process.argv[2], '../Astrology 2/backend/fu
 process.stdout.write(JSON.stringify(service.DEFAULT_TEMPLATES.map(({ key, deepLink }) => ({ key, deepLink }))));
 JS
 xcrun swiftc -swift-version 6 "$repo_dir/Orbitara/App/AppLink.swift" "$repo_dir/Orbitara/App/AppRouter.swift" \
+  "$repo_dir/Orbitara/Notifications/DailyLoopPolicy.swift" "$repo_dir/Orbitara/Notifications/DailyLoopContent.swift" \
   "$repo_dir/Orbitara/App/PushPayload.swift" "$repo_dir/Orbitara/Data/PushRegistrationStore.swift" \
   "$repo_dir/Tests/PushChecks.swift" -o "$check_dir/check-push"
 "$check_dir/check-push" "$check_dir/campaigns.json"

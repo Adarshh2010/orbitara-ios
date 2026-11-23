@@ -69,7 +69,7 @@ struct AdminToolsView: View {
                         Button("Pro welcome preview") { showsWelcome = true }
                         NavigationLink("Chart print studio") { ChartStudioView(profile: profile, mode: .poster) }
                         NavigationLink("2027 report and studio") { PersonalReportView(profile: profile, kind: .year2027) }
-                        NavigationLink("Compatibility report and studio") { CompatibilityReportEntry(profile: profile) }
+                        NavigationLink("Compatibility report and studio") { CompatibilityEntry(profile: profile) }
                         NavigationLink("Streak roadmap preview") { StreakView() }
                     }
                     Section {
@@ -143,7 +143,7 @@ struct AdminToolsView: View {
         guard current, !refreshing else { return }
         refreshing = true
         Task {
-            let sign = SunSign.name(month: profile.birthMonth, day: profile.birthDay)
+            let sign = SunSign.name(profile: profile)
             let reading = await DailyHoroscopeService.fetch(sign: sign, date: DailyHoroscopeService.dateKey())
             refreshing = false
             guard current else { return }

@@ -30,12 +30,12 @@ final class ReadingTimelineModel {
         records.reset(for: uid)
         window = dates(today)
         days = [:]
-        for day in records.days where window.contains(day.dateKey) && !day.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        for day in records.days where window.contains(day.dateKey) && day.hasUsableText {
             days[day.dateKey] = TimelineReading(dateKey: day.dateKey, headline: day.headline, text: day.text, seenHere: true)
         }
         var missing: [String] = []
         for key in window.dropFirst() where days[key] == nil {
-            if let cached = cached(sign, key), cached.hasWords {
+            if let cached = cached(sign, key), cached.isPublished {
                 days[key] = TimelineReading(dateKey: key, headline: cached.headline, text: cached.text, seenHere: false)
             } else { missing.append(key) }
         }
@@ -47,7 +47,7 @@ final class ReadingTimelineModel {
             for key in missing { group.addTask { (key, await fetch(sign, key)) } }
             for await (key, reading) in group {
                 guard !Task.isCancelled, generation == epoch, uid == account() else { group.cancelAll(); return }
-                if let reading, reading.hasWords, days[key] == nil {
+                if let reading, reading.isPublished, days[key] == nil {
                     days[key] = TimelineReading(dateKey: key, headline: reading.headline, text: reading.text, seenHere: false)
                 }
             }

@@ -2,6 +2,13 @@ import Foundation
 import CryptoKit
 import UserNotifications
 
+struct DailyLoopQueuedRequest {
+    let request: UNNotificationRequest
+    let fire: Date
+    let limit: DailyLoopDeliveryLimit
+    let observed: [String: Date]
+}
+
 /// The daily reminders (Android: notifications/DailyNotificationManager.kt, same names, times and
 /// defaults). iOS schedules them on the phone: the next seven days are planned each time the app
 /// opens, so the morning reminder carries that day's real headline once the app has it (Today
@@ -25,6 +32,7 @@ import UserNotifications
     static var client: any DailyReminderClient = SystemDailyReminderClient()
     static var defaults: UserDefaults = .standard
     private static var generation = UUID()
+    private static var adding = Set<String>()
 
     static func isOn(_ slot: Slot) -> Bool {
         defaults.object(forKey: prefix + slot.id) as? Bool ?? slot.defaultOn
@@ -39,26 +47,57 @@ import UserNotifications
     static func reschedule(profile: UserProfile?, now: Date = Date()) async {
         guard let profile, profile == ProfileStore.shared.profile,
               (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return }
-        let owner = AuthService.shared.accountKey, ticket = UUID(), basis = client.selectionID
+        guard let session = DailyLoopRuntime.session else { return }
+        let record = DailyLoopRuntime.record
+        let owner = session.owner, ticket = UUID(), basis = client.selectionID
+        let zone = TimeZone.current
         generation = ticket
+        func current() -> Bool {
+            !Task.isCancelled && ticket == generation && DailyLoopRuntime.session == session &&
+                ProfileStore.shared.profile == profile && client.selectionID == basis &&
+                DailyLoopRuntime.record == record && TimeZone.current == zone
+        }
         let allowed = await client.authorized()
-        guard current(ticket, owner: owner, profile: profile, basis: basis) else { return }
-        let sign: String?
-        if allowed {
-            sign = await client.readingSign(profile: profile)
-            guard current(ticket, owner: owner, profile: profile, basis: basis), sign != nil else { return }
-        } else { sign = nil }
-        let pending = await client.pendingIdentifiers().filter { $0.hasPrefix(prefix) }
-        guard current(ticket, owner: owner, profile: profile, basis: basis) else { return }
-        client.remove(pending)
-        guard allowed, let sign else { return }
-        let ownerTag = SHA256.hash(data: Data(owner.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        let calendar = Calendar.current
+        guard current() else { return }
+        let ledger = DailyLoopRuntime.deliveryLedger
+        let awaiting = ledger.awaitingCancellation()
+        let pending = await client.pendingIdentifiers().filter(isDaily)
+        guard current() else { return }
+        ledger.confirmCancellations(awaiting, pending: Set(pending))
+        if !pending.isEmpty {
+            ledger.cancel(Set(pending), except: adding)
+            client.remove(pending)
+        }
+        if record?.settings.mode != .reminders {
+            guard allowed, let record, record.settings.mode == .contextual else { return }
+            if !pending.isEmpty {
+                let awaiting = ledger.awaitingCancellation()
+                let afterRemoval = await client.pendingIdentifiers()
+                guard current() else { return }
+                ledger.confirmCancellations(awaiting, pending: Set(afterRemoval))
+            }
+            guard let reserved = ledger.reservations() else { return }
+            let requests = await DailyLoopRuntime.requests(expected: record, now: now, ticket: ticket, reserved: reserved)
+            guard current() else { return }
+            for item in requests {
+                guard ledger.reserve(id: item.request.identifier, fire: item.fire, limit: item.limit, observed: item.observed) else { continue }
+                await add(item.request)
+                guard current() else {
+                    cancel(item.request.identifier)
+                    return
+                }
+            }
+            return
+        }
+        guard allowed, let sign = await client.readingSign(profile: profile), current() else { return }
+        let ownerTag = legacyOwnerTag(owner)
+        var calendar = Calendar.current
+        calendar.timeZone = zone
 
         for offset in 0 ..< 7 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { continue }
             for slot in slots where isOn(slot) {
-                guard current(ticket, owner: owner, profile: profile, basis: basis) else { return }
+                guard current() else { return }
                 guard let fire = calendar.date(bySettingHour: slot.hour, minute: slot.minute, second: 0, of: day), fire > now else { continue }
                 let content = UNMutableNotificationContent()
                 switch slot.id {
@@ -75,9 +114,11 @@ import UserNotifications
                 let trigger = UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)
                 let id = "\(prefix)\(slot.id).\(ownerTag).\(ticket.uuidString).\(DailyHoroscopeService.dateKey(day))"
                 let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-                await client.add(request)
-                guard current(ticket, owner: owner, profile: profile, basis: basis) else {
-                    client.remove([id])
+                // Preserve fixed reminders if their auxiliary budget file is unavailable.
+                _ = ledger.reserve(id: id, fire: fire)
+                await add(request)
+                guard current() else {
+                    cancel(id)
                     return
                 }
             }
@@ -85,12 +126,31 @@ import UserNotifications
     }
     static func cancelAll() {
         generation = UUID()
+        DailyLoopRuntime.deliveryLedger.cancelAll(except: adding)
         client.removeAll()
     }
 
-    private static func current(_ ticket: UUID, owner: String, profile: UserProfile, basis: String) -> Bool {
-        !Task.isCancelled && ticket == generation && AuthService.shared.accountKey == owner &&
-            ProfileStore.shared.profile == profile && client.selectionID == basis
+    private static func add(_ request: UNNotificationRequest) async {
+        adding.insert(request.identifier)
+        await client.add(request)
+        adding.remove(request.identifier)
+    }
+
+    private static func cancel(_ id: String) {
+        DailyLoopRuntime.deliveryLedger.cancel([id], except: adding)
+        client.remove([id])
+    }
+
+    static func isDaily(_ id: String) -> Bool {
+        id.hasPrefix(prefix) || id.hasPrefix(DailyLoopReceipt.prefix)
+    }
+
+    static func matchesLegacyOwner(_ id: String, owner: String) -> Bool {
+        slots.contains { id.hasPrefix(prefix + $0.id + "." + legacyOwnerTag(owner) + ".") }
+    }
+
+    private static func legacyOwnerTag(_ owner: String) -> String {
+        SHA256.hash(data: Data(owner.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
 }

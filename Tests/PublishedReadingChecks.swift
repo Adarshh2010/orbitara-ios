@@ -55,6 +55,17 @@ final class HistoryURLProtocol: URLProtocol, @unchecked Sendable {
             HistoryURLProtocol.replies.set(200, body: data)
             expect(await service.fetch(sign: "Taurus", date: "2026-10-23") == nil)
         }
+        for payload: [String: Any] in [
+            ["headline": "Broken", "text": "  {\"text\": \"nested\"}"],
+            ["headline": "Broken", "text": "```\nDraft"],
+            ["headline": "Broken", "text": "Reply with strictly 10 sentences."],
+            ["headline": "Reflection", "text": "A fallback on the phone.", "isGeneralGuidance": true],
+            ["headline": "Reflection", "text": "A fallback on the phone.", "isGeneralGuidance": "true"],
+        ] {
+            HistoryURLProtocol.replies.set(200, body: try JSONSerialization.data(withJSONObject: payload))
+            expect(await service.fetch(sign: "Taurus", date: "2026-10-23") == nil)
+            expect(HistoryURLProtocol.replies.all.single.url?.path == "/api/horoscope/published")
+        }
         let unconfigured = PublishedReadingService(base: nil, session: session)
         let before = HistoryURLProtocol.replies.all.count
         expect(await unconfigured.fetch(sign: "Taurus", date: "2026-10-23") == nil)
@@ -65,7 +76,46 @@ final class HistoryURLProtocol: URLProtocol, @unchecked Sendable {
         expect(DailyHoroscopeService.dateKey(date, zone: TimeZone(identifier: "Asia/Kolkata")!) == "2026-01-01")
         let leap = ISO8601DateFormatter().date(from: "2024-03-01T00:30:00Z")!
         expect(DailyHoroscopeService.dateKey(leap, zone: TimeZone(identifier: "America/New_York")!) == "2024-02-29")
+
+        let lead = try JSONDecoder().decode(DailyReading.self,
+            from: Data(#"{"text":"A reading from the day.","sunLead":" finding a quieter pace ","risingLead":"some older wording"}"#.utf8))
+        expect(lead.sunOpening(firstName: " Asha ") == "Asha, today may feel like finding a quieter pace.")
+        let legacy = try JSONDecoder().decode(DailyReading.self,
+            from: Data(#"{"text":"A reading from the day.","risingLead":"making room for a conversation."}"#.utf8))
+        expect(legacy.sunOpening(firstName: "") == "Today may feel like making room for a conversation.")
+        let malformed = try JSONDecoder().decode(DailyReading.self,
+            from: Data(#"{"text":"A reading from the day.","sunLead":"Today may feel like time to pause"}"#.utf8))
+        expect(malformed.sunOpening(firstName: "Asha") == "Asha, today may feel like time to pause.")
+        let noLead = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day."}"#.utf8))
+        expect(noLead.sunOpening(firstName: "Asha") == "Asha, today may feel like a day to pause and notice what needs your attention.")
+        await checkDailyRequests(lead)
         print("Published HTTP checks passed: read-only route, query/date boundaries, missing/offline/no fallback, payload validation and Gregorian time-zone keys. HTTP was intercepted locally.")
+    }
+
+    @MainActor private static func checkDailyRequests(_ reading: DailyReading) async {
+        var now: TimeInterval = 0
+        let gate = DailySignRequests(now: { now })
+        var calls: [String: Int] = [:]
+        var cached: [String: DailyReading] = [:]
+        func fetch(_ key: String, available: Bool = true) async -> DailyReading? {
+            await gate.read(key: key, cached: { cached[key] }) {
+                calls[key, default: 0] += 1
+                await Task.yield()
+                if available { cached[key] = reading }
+                return cached[key]
+            }
+        }
+        let first = Task { await fetch("taurus:today") }
+        let same = Task { await fetch("taurus:today") }
+        let different = Task { await fetch("libra:today") }
+        let values = await (first.value, same.value, different.value)
+        expect(values.0 == reading && values.1 == reading && values.2 == reading)
+        expect(await fetch("taurus:today") == reading)
+        expect(calls == ["taurus:today": 1, "libra:today": 1])
+        expect(await fetch("taurus:tomorrow", available: false) == nil)
+        expect(await fetch("taurus:tomorrow") == nil && calls["taurus:tomorrow"] == 1)
+        now = 20
+        expect(await fetch("taurus:tomorrow") == reading && calls["taurus:tomorrow"] == 2)
     }
 }
 

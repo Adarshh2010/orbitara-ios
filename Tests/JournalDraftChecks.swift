@@ -190,6 +190,29 @@ import Foundation
         let protectedFiles = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!.allObjects.compactMap { $0 as? URL }
         expect(protectedFiles.filter { $0.lastPathComponent == "journal.json" }.allSatisfy { !$0.path.contains("reader-") },
                "Account identifiers leaked into file names")
+        let order = ["a", "b", "c"]
+        expect(JournalPagePolicy.selection("b", before: order, after: ["new", "a", "b", "c"]) == "b", "Sync moved an open page")
+        expect(JournalPagePolicy.selection("b", before: order, after: ["a", "c"]) == "c", "Deleting a middle page should keep its position")
+        expect(JournalPagePolicy.selection("c", before: order, after: ["a", "b"]) == "b", "Deleting the last page should select its neighbor")
+        expect(JournalPagePolicy.selection("a", before: order, after: []) == nil, "No page can be selected in an empty journal")
+        let cafe = JournalEntry(id: "page", content: "Read at the cafe\u{301}", mood: .calm, astrologicalContext: "A quiet morning")
+        let saved = JournalEntry(id: "ask:reading", content: "A quiet reply", mood: .reflective, astrologicalContext: "Evening question")
+        let journal = [saved, cafe]
+        expect(JournalPagePolicy.Filter(query: "CAFÉ\u{a0}morning").entries(in: journal).map(\.id) == ["page"],
+               "Search should combine normalized words and prompts")
+        expect(JournalPagePolicy.Filter(query: "quiet", kind: .readings).entries(in: journal).map(\.id) == ["ask:reading"],
+               "Only saved readings should match the reading filter")
+        expect(JournalPagePolicy.Filter(kind: .written).entries(in: journal).map(\.id) == ["page"],
+               "Only journal writing should match the written filter")
+        expect(JournalPagePolicy.Filter(query: "quiet missing").entries(in: journal).isEmpty,
+               "Every query term must match")
+        let draftText = JournalPagePolicy.reflectionDraft("Line one 🌙\n\nLine two", savedReading: false)
+        expect(draftText.contains("Line one 🌙\n\nLine two") && !draftText.contains("…"), "Short drafts should keep paragraphs")
+        let manyWords = JournalPagePolicy.reflectionDraft(String(repeating: "word ", count: 1_000), savedReading: true)
+        expect(manyWords.split(whereSeparator: \.isWhitespace).count < 300 && manyWords.contains("…") && manyWords.contains("verified facts"),
+               "Saved reading drafts must keep their qualifier and fit the free plan's word limit")
+        let clusters = JournalPagePolicy.reflectionDraft(String(repeating: "👩🏾‍🚀", count: 6_000), savedReading: false)
+        expect(clusters.utf16.count <= 6_000 && clusters.contains("👩🏾‍🚀…"), "Drafts must fit the server's UTF-16 limit without splitting graphemes")
         print("Journal checks passed: real-file draft recovery, atomic save/failure, conflicts/copy, corrupt drafts, deletion/tombstones, account isolation, logout/relogin, permanent cleanup, legacy migration/retry and unchanged Android export. No real journal or cloud operation was used.")
     }
 }

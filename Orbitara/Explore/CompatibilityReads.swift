@@ -7,7 +7,7 @@ import SwiftUI
 /// real signs, so both phones tell a couple the same story.
 struct MatchStoryReader: View {
     let story: MatchStory.Story
-    let onAsk: (String) -> Void
+    let onAsk: ((String) -> Void)?
 
     var body: some View {
         ReadingPage {
@@ -42,10 +42,12 @@ struct MatchStoryReader: View {
                 .textStyle(.ritual.size(22, lineHeight: 30))
                 .foregroundStyle(.ink)
                 .padding(.top, 28)
-            PrimaryPill("Ask about the two of us") {
-                onAsk("I read the story of \(story.you) and \(story.them) (\(story.userSign) and \(story.partnerSign)). What should I understand most about us right now?")
+            if let onAsk {
+                PrimaryPill("Ask about the two of us") {
+                    onAsk("I read the story of \(story.you) and \(story.them) (\(story.userSign) and \(story.partnerSign)). What should I understand most about us right now?")
+                }
+                .padding(.top, 32)
             }
-            .padding(.top, 32)
         }
         .navigationTitle("The two of you")
     }
@@ -56,7 +58,7 @@ struct MatchStoryReader: View {
 struct CompatibilityFacetReading: View {
     let facet: CompatibilityFacet
     let story: MatchStory.Story?
-    let onAsk: (String) -> Void
+    let onAsk: ((String) -> Void)?
 
     private var prose: CompatibilityPoetry.FacetProse? {
         CompatibilityPoetry.shared.allFacets.first { $0.heading.lowercased().hasPrefix(facet.label.lowercased()) }
@@ -130,8 +132,10 @@ struct CompatibilityFacetReading: View {
                 MatchStoryBlocks(blocks: chapter.blocks)
                     .padding(.top, 12)
             }
-            PrimaryPill(question) { onAsk(question) }
-                .padding(.top, 36)
+            if let onAsk {
+                PrimaryPill(question) { onAsk(question) }
+                    .padding(.top, 36)
+            }
         }
         .navigationTitle(facet.label)
     }

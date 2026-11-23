@@ -10,11 +10,14 @@ import SwiftUI
 /// oppositions, thicker when tighter.
 struct NatalWheel: View {
     let bodies: [WheelBody]
+    var aspects: [WheelLayout.Aspect] = []
+    var accessibilityTitle = "Birth chart wheel"
     var ascendant: Double?
     var selected: String?
     var locked: Set<String> = []
-    var onPlanetTap: (WheelBody) -> Void = { _ in }
-    var onHouseTap: (Int) -> Void = { _ in }
+    var lockedHouses: Set<Int> = []
+    var onPlanetTap: ((WheelBody) -> Void)?
+    var onHouseTap: ((Int) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,56 +29,81 @@ struct NatalWheel: View {
             let layout = WheelLayout(
                 bodies: bodies,
                 ascendant: ascendant,
+                aspects: aspects,
                 center: CGPoint(x: geo.size.width / 2, y: geo.size.height / 2),
                 radius: min(geo.size.width, geo.size.height) / 2 / 1.17
             )
-            TimelineView(.animation(paused: revealStart == nil)) { timeline in
-                Canvas { context, _ in
-                    WheelRenderer.draw(
-                        in: &context,
-                        layout: layout,
-                        colors: colorScheme == .dark ? .dark : .light,
-                        reveal: reveal(at: timeline.date),
-                        selected: selected,
-                        locked: locked
-                    )
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { point in
-                if let body = layout.body(at: point) {
-                    onPlanetTap(body)
-                } else if let house = layout.house(at: point) {
-                    onHouseTap(house)
-                }
-            }
+            artwork(layout)
+                .accessibilityRepresentation { accessibleWheel(layout) }
         }
         .aspectRatio(1, contentMode: .fit)
-        .accessibilityElement()
-        .accessibilityLabel(description)
-        .onAppear { if !reduceMotion { revealStart = .now } }
+        .onAppear { revealStart = reduceMotion ? nil : .now }
+        .onChange(of: reduceMotion) { if reduceMotion { revealStart = nil } }
+        .onDisappear { revealStart = nil }
+    }
+
+    @ViewBuilder private func artwork(_ layout: WheelLayout) -> some View {
+        let canvas = TimelineView(.animation(paused: revealStart == nil || reduceMotion)) { timeline in
+            Canvas { context, _ in
+                WheelRenderer.draw(in: &context, layout: layout,
+                    colors: colorScheme == .dark ? .dark : .light,
+                    reveal: reveal(at: timeline.date), selected: selected, locked: locked)
+            }
+        }
+        if onPlanetTap != nil || onHouseTap != nil {
+            canvas
+                .contentShape(Rectangle())
+                .onTapGesture { point in
+                    if let body = layout.body(at: point), let onPlanetTap {
+                        onPlanetTap(body)
+                    } else if let house = layout.house(at: point), let onHouseTap {
+                        onHouseTap(house)
+                    }
+                }
+        } else {
+            canvas
+        }
+    }
+
+    @ViewBuilder private func accessibleWheel(_ layout: WheelLayout) -> some View {
+        let summary = WheelAccessibility.summary(title: accessibilityTitle, bodies: bodies)
+        if onPlanetTap != nil || onHouseTap != nil {
+            VStack {
+                Text(summary)
+                if let onPlanetTap {
+                    ForEach(Array(layout.placed.enumerated()), id: \.offset) { _, placement in
+                        if let label = WheelAccessibility.planetLabel(placement.body,
+                            displayName: WesternSky.displayName(placement.body.name)) {
+                            Button(label) { onPlanetTap(placement.body) }
+                                .accessibilityValue(locked.contains(placement.body.name) ? "Full reading requires Pro or a birth chart purchase" : "")
+                                .accessibilityAddTraits(selected?.lowercased() == placement.body.name.lowercased() ? .isSelected : [])
+                                .accessibilityHint("Read this placement")
+                        }
+                    }
+                }
+                if let onHouseTap, layout.firstHouseSign != nil {
+                    ForEach(1...12, id: \.self) { house in
+                        Button("House \(house)") { onHouseTap(house) }
+                            .accessibilityValue(lockedHouses.contains(house) ? "Full reading requires Pro or a birth chart purchase" : "")
+                            .accessibilityHint("Read this house")
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+        } else {
+            Text(summary)
+        }
     }
 
     private func reveal(at date: Date) -> CGFloat {
-        guard let start = revealStart else { return 1 }
+        guard !reduceMotion, let start = revealStart else { return 1 }
         let t = date.timeIntervalSince(start) / 1.5
         if t >= 1 {
-            DispatchQueue.main.async { revealStart = nil }
+            DispatchQueue.main.async { if revealStart == start { revealStart = nil } }
             return 1
         }
         // Compose's FastOutSlowInEasing.
         return SkyEasing.cubicBezier(CGFloat(max(t, 0)), 0.4, 0, 0.2, 1)
-    }
-
-    private var description: String {
-        var text = "Birth chart wheel."
-        if let sun = bodies.first(where: { $0.name.lowercased() == "sun" }) {
-            text += " Sun in \(ZodiacNames.western[Int(norm360(sun.longitude) / 30) % 12])."
-        }
-        if let moon = bodies.first(where: { $0.name.lowercased() == "moon" }) {
-            text += " Moon in \(ZodiacNames.western[Int(norm360(moon.longitude) / 30) % 12])."
-        }
-        return text
     }
 }
 
@@ -197,7 +225,7 @@ enum WheelRenderer {
             let byName = Dictionary(layout.placed.map { ($0.body.name, $0) }, uniquingKeysWith: { a, _ in a })
             for aspect in layout.aspects {
                 guard let pa = byName[aspect.a], let pb = byName[aspect.b] else { continue }
-                let tight = min(max(1 - aspect.orb / aspect.type.maxOrb, 0.15), 1)
+                let tight = min(max(1 - aspect.orb / aspect.maxOrb, 0.15), 1)
                 let harmonious = aspect.type == .trine || aspect.type == .sextile
                 let involved = selected == nil || selected?.lowercased() == aspect.a.lowercased() || selected?.lowercased() == aspect.b.lowercased()
                 let alpha = (involved ? 70 + 150 * tight : 22) * Double(aspectsT) / 255

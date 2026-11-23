@@ -10,6 +10,7 @@ private struct TarotFixtures: Decodable { let ids: [String]; let restores: [Rest
     var counts: [Int] = []
     var writes: [String] = []
     var failWrite = false
+    var moon = "Pisces"
     var onDraw: (() -> Void)?
     var onRead: (() -> Void)?
     init(_ fixtures: TarotFixtures) { self.fixtures = fixtures }
@@ -21,14 +22,14 @@ private struct TarotFixtures: Decodable { let ids: [String]; let restores: [Rest
         return queued.isEmpty ? [] : queued.removeFirst()
     }
     func make() -> TarotSessionModel {
-        TarotSessionModel(account: { self.uid }, today: { self.day }, pro: { self.pro }, catalog: Set(fixtures.ids), read: read,
+        TarotSessionModel(account: { self.uid }, today: { self.day }, pro: { self.pro }, catalog: Set(fixtures.ids), read: { uid, _ in self.read(uid) },
             write: { uid, record in
                 precondition(uid == self.uid)
                 if self.failWrite { throw CocoaError(.fileWriteUnknown) }
                 self.records[uid] = record; self.writes.append(uid)
             }, restore: { record, day in
                 self.fixtures.restores.first { $0.savedDay == record?.day && $0.savedId == record?.cardID && $0.today == day }?.expected
-            }, draw: draw)
+            }, draw: draw, moonSign: { self.moon })
     }
 }
 @main enum TarotSessionChecks {
@@ -42,9 +43,16 @@ private struct TarotFixtures: Decodable { let ids: [String]; let restores: [Rest
         precondition(isolated.string(forKey: "orbitara.tarot.lastDailyId") == nil, "An ownerless legacy record cannot belong to the next reader")
         try cache.save(uid: "A", record: .init(day: "2026-10-26", cardID: fixture.ids[0]))
         try cache.save(uid: "B", record: .init(day: "2026-10-26", cardID: fixture.ids[1]))
+        try cache.save(uid: "A", record: .init(day: "2026-10-27", cardID: fixture.ids[1]))
+        isolated.set(try JSONEncoder().encode(TarotDailyRecord(day: "2026-10-26", cardID: fixture.ids[0])),
+                     forKey: "orbitara.tarot.daily.legacy")
         let relaunched = TarotDailyStore(defaults: isolated)
-        precondition(relaunched.load(uid: "A")?.cardID == fixture.ids[0] && relaunched.load(uid: "B")?.cardID == fixture.ids[1])
-        relaunched.clear(uid: "A"); precondition(relaunched.load(uid: "A") == nil && relaunched.load(uid: "B")?.cardID == fixture.ids[1])
+        precondition(relaunched.load(uid: "A", day: "2026-10-26")?.cardID == fixture.ids[0])
+        precondition(relaunched.load(uid: "A", day: "2026-10-27")?.cardID == fixture.ids[1])
+        precondition(relaunched.load(uid: "legacy", day: "2026-10-26")?.cardID == fixture.ids[0])
+        relaunched.clear(uid: "A")
+        precondition(relaunched.load(uid: "A", day: "2026-10-26") == nil && relaunched.load(uid: "A", day: "2026-10-27") == nil)
+        precondition(relaunched.load(uid: "B", day: "2026-10-26")?.cardID == fixture.ids[1])
 
         let h = TarotHarness(fixture), model = h.make(); model.refresh()
         precondition(model.isCurrent && !model.hasDaily)
@@ -56,10 +64,12 @@ private struct TarotFixtures: Decodable { let ids: [String]; let restores: [Rest
         precondition(model.drawSpread(withoutQuestion: true) == .requiresPro && model.draft == "Private question" && h.counts == [1])
         h.pro = true; h.queued = [Array(fixture.ids.prefix(3))]
         precondition(model.drawSpread() == .drawn && model.spreadQuestion == "Private question" && model.canReadSpread)
+        h.moon = "Aries"
+        precondition(model.spreadMoonSign == "Pisces")
         model.draft = "An edited draft"
         precondition(model.spreadQuestion == "Private question", "Editing a draft cannot rewrite the reading's original question")
         h.pro = false; precondition(!model.canReadSpread); model.enforceAccess()
-        precondition(model.spreadIDs.isEmpty && model.spreadQuestion == nil && model.draft == "An edited draft")
+        precondition(model.spreadIDs.isEmpty && model.spreadQuestion == nil && model.spreadMoonSign == nil && model.draft == "An edited draft")
         h.pro = true; h.queued = [Array(fixture.ids.suffix(3))]
         precondition(model.drawSpread(withoutQuestion: true) == .drawn && model.spreadQuestion == nil && model.draft.isEmpty && h.writes.count == 1)
 

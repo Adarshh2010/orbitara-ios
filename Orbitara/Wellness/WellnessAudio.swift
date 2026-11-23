@@ -1,5 +1,7 @@
 import AVFoundation
 import Observation
+import SwiftUI
+import UIKit
 
 /// One foreground-only player. Audio is bundled, never streamed; thoughts never enter here.
 @Observable
@@ -8,6 +10,7 @@ final class WellnessAudio {
     private(set) var error: String?
     private var player: AVAudioPlayer?
     private var resource: String?
+    private var sessionActive = false
 
     func play(_ name: String, volume: Float) -> Bool {
         error = nil
@@ -24,6 +27,7 @@ final class WellnessAudio {
             }
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
+            sessionActive = true
             player?.volume = 0
             guard player?.play() == true else {
                 stop()
@@ -48,7 +52,7 @@ final class WellnessAudio {
     func pause() {
         player?.pause()
         isPlaying = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        deactivate()
     }
 
     func stop() {
@@ -56,6 +60,36 @@ final class WellnessAudio {
         player = nil
         resource = nil
         isPlaying = false
+        error = nil
+        deactivate()
+    }
+
+    private func deactivate() {
+        guard sessionActive else { return }
+        sessionActive = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+struct WellnessKeepAwake: ViewModifier {
+    let active: Bool
+    @State private var previous: Bool?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: active, initial: true) {
+            if active, previous == nil {
+                previous = UIApplication.shared.isIdleTimerDisabled
+                UIApplication.shared.isIdleTimerDisabled = true
+            } else if !active {
+                restore()
+            }
+        }
+        .onDisappear(perform: restore)
+    }
+
+    private func restore() {
+        guard let previous else { return }
+        UIApplication.shared.isIdleTimerDisabled = previous
+        self.previous = nil
     }
 }

@@ -35,23 +35,24 @@ struct FocusView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
                     .id(previewLine)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
                     .padding(.top, -26)
                 VStack(spacing: 10) {
                     ForEach(Array(Self.options.enumerated()), id: \.offset) { index, option in
                         FocusChoice(text: option, selected: picked.contains(option)) {
-                            withAnimation(.easeOut(duration: 0.2)) {
+                            withAnimation(OrbitaraMotion.animation(.quick, reduced: reduceMotion)) {
                                 if picked.contains(option) { picked.remove(option) } else { picked.insert(option) }
                             }
                             store()
                         }
-                        .opacity(shown ? 1 : 0)
-                        .offset(y: shown ? 0 : 14)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(Double(index) * 0.08), value: shown)
+                        .opacity(reduceMotion || shown ? 1 : 0)
+                        .offset(y: reduceMotion || shown ? 0 : OrbitaraMotion.revealRise)
+                        .accessibilityHidden(!reduceMotion && !shown)
+                        .animation(OrbitaraMotion.reveal(index: index, reduced: reduceMotion), value: shown)
                     }
                 }
             }
-            .animation(.easeOut(duration: 0.26), value: previewLine)
+            .animation(OrbitaraMotion.animation(.standard, reduced: reduceMotion), value: previewLine)
         } button: {
             ContinueButton(enabled: !picked.isEmpty) {
                 store()
@@ -66,7 +67,7 @@ struct FocusView: View {
     }
 
     private var previewLine: String {
-        let names = Self.options.filter { picked.contains($0) }.map(Self.shortName)
+        let names = Self.options.filter { picked.contains($0) }.map { Self.shortName($0) }
         switch names.count {
         case 0: return "Pick as many as you like. Your readings will start there."
         case 1: return "Got it. Your readings will start with \(names[0])."
@@ -109,7 +110,7 @@ private struct FocusChoice: View {
             .padding(.horizontal, 18)
             .frame(maxWidth: 420, minHeight: 58)
             .background(selected ? Color.gold.opacity(0.18) : Color.cardElevated, in: shape)
-            .overlay(shape.strokeBorder(selected ? Color.gold : Color.separator, lineWidth: 1))
+            .overlay(shape.strokeBorder(selected ? Color.gold : Color.lineSeparator, lineWidth: 1))
             .scaleEffect(selected ? 1.015 : 1)
             .contentShape(shape)
         }

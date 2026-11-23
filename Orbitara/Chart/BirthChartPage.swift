@@ -6,6 +6,7 @@ enum ChartReaderRoute: Hashable, Identifiable {
 }
 
 /// Android's active natal page: introduction, wheel, placement/house readers and free story.
+/// Positions stay visible; written readings follow the shared free/paid access policy.
 struct BirthChartPage: View {
     let profile: UserProfile
     let onAsk: (String) -> Void
@@ -16,6 +17,7 @@ struct BirthChartPage: View {
         await ChartSnapshotBridge.prepare(ChartBirthInput($0))
     })
     @State private var selection: ChartReaderRoute?
+    @State private var vedicReading: ChartSnapshot?
     @State private var selectedPlanet: String?
     @State private var hostTab: MainTabView.Destination?
     @State private var pendingAsk: (uid: String, question: String)?
@@ -38,15 +40,6 @@ struct BirthChartPage: View {
                     .listRowBackground(Color.card)
             } else if let snapshot = model.current(for: profile) {
                 chartSections(snapshot)
-                if barClosed, let story = snapshot.story {
-                    Section {
-                        readMoreButton(story)
-                        PrimaryPill(ownsChart ? "Open your full chart" : "Unlock your full chart") { selection = .studio(.poster) }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .listRowBackground(Color.card)
-                }
             } else {
                 ContentUnavailableView {
                     Label("Add your birth date to see your chart", systemImage: "circle.dashed")
@@ -60,32 +53,6 @@ struct BirthChartPage: View {
         .listStyle(.insetGrouped).orbitaraList()
         .navigationTitle("Birth chart")
         .navigationBarTitleDisplayMode(.large)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !barClosed, let story = model.current(for: profile)?.story {
-                VStack(spacing: 8) {
-                    HStack(alignment: .top, spacing: 4) {
-                        readMoreButton(story)
-                        // The bar can be put away; the same two actions stay at the end of the page.
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.25)) { barClosed = true }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.inkMuted)
-                                .frame(width: 30, height: 30)
-                                .background(Color.cardInset, in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close")
-                    }
-                    PrimaryPill(ownsChart ? "Open your full chart" : "Unlock your full chart") { selection = .studio(.poster) }
-                }
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                .background(Color.canvas)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
         .onAppear { hostTab = router.tab; presentIntroductionIfNeeded() }
         #if DEBUG
         .task {
@@ -108,15 +75,17 @@ struct BirthChartPage: View {
             if hostTab == router.tab { presentIntroductionIfNeeded(); return }
             pendingAsk = nil; introductionOwner = nil; selection = nil
         }
+        .onChange(of: router.birthChartPoint) { presentIntroductionIfNeeded() }
         .onChange(of: profile) { pendingAsk = nil; introductionOwner = nil; selection = nil; model.cancel() }
         .onChange(of: AuthService.shared.accountKey) { pendingAsk = nil; introductionOwner = nil; selection = nil; model.cancel() }
         .onDisappear { pendingAsk = nil; introductionOwner = nil; selection = nil; model.cancel() }
         .sheet(item: $selection, onDismiss: readerClosed) { route in
-            if let snapshot = model.current(for: profile) {
+            let reading = system == .vedic ? vedicReading : model.current(for: profile)
+            if active, let snapshot = reading {
                 ChartReaderSheet(root: route, snapshot: snapshot, profile: profile, onAsk: { question in
                     guard active else { return }
                     pendingAsk = (model.owner, question); selection = nil
-                }, onIntroductionFinished: { if active { finishedIntroductionOwner = model.owner } })
+                }, onIntroductionFinished: { if active { finishedIntroductionOwner = model.owner } }, vedic: system == .vedic)
                 .id(route.id)
             }
         }
@@ -126,29 +95,24 @@ struct BirthChartPage: View {
     }
 
     private var ownsChart: Bool { AccountPresentation.shared.natalChartUnlocked }
-    /// The reader put the bottom bar away; it stays away.
-    @AppStorage("orbitara.chart.barClosed") private var barClosed = false
-
-    private func readMoreButton(_ story: ChartSnapshot.Story) -> some View {
-        Button { selection = .story } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Read more about you").textStyle(.ritual.size(22, lineHeight: 27)).foregroundStyle(.ink)
-                    Text("Free reading, \(story.minutes) min").textStyle(.todayCaption).foregroundStyle(.gold)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.gold)
-            }.frame(minHeight: 52).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
 
     private func presentIntroductionIfNeeded() {
-        guard active, selection == nil, !PurchaseService.shared.checkoutInProgress, !ChartIntroductionStore.shared.hasSeen,
-              let snapshot = model.current(for: profile), !snapshot.introduction.isEmpty else { return }
+        guard active, selection == nil, !PurchaseService.shared.checkoutInProgress,
+              let snapshot = model.current(for: profile) else { return }
+        if let point = router.birthChartPoint {
+            router.birthChartPoint = nil
+            if let index = snapshot.introduction.firstIndex(where: { $0.point.caseInsensitiveCompare(point) == .orderedSame }) {
+                system = .western
+                selection = .intro(index)
+            }
+            return
+        }
+        guard system == .western, !ChartIntroductionStore.shared.hasSeen, !snapshot.introduction.isEmpty else { return }
         introductionOwner = model.owner; selection = .intro(0)
     }
 
     private func readerClosed() {
+        vedicReading = nil
         if finishedIntroductionOwner == AuthService.shared.accountKey, active {
             reviewOpportunity = ReviewOpportunity(owner: model.owner, trigger: "big_three_finished")
         }
@@ -157,29 +121,50 @@ struct BirthChartPage: View {
         introductionOwner = nil
         let question = pendingAsk; pendingAsk = nil
         if let question, question.uid == AuthService.shared.accountKey, active { onAsk(question.question) }
+        else if router.birthChartPoint != nil { presentIntroductionIfNeeded() }
     }
 
     @ViewBuilder private func chartSections(_ s: ChartSnapshot) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your sky, the moment you arrived").textStyle(.ritual.size(28, lineHeight: 34)).foregroundStyle(.ink)
-                if let note = s.note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted) }
+                if system == .western, let note = s.note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted) }
             }.padding(.vertical, 6)
             // The same word tabs as Today's Sun, Moon and Rising: one idiom for another view of this.
             WordTabs(items: ChartSystem.allCases.map { WordTabs.Item(id: $0.rawValue, label: $0.rawValue) },
                      selected: system.rawValue) { if let chosen = ChartSystem(rawValue: $0) { system = chosen } }
             if system == .western {
                 let chart = CastChart(s)
-                NatalWheel(bodies: chart.bodies, ascendant: chart.ascendant, selected: selectedPlanet,
-                    onPlanetTap: { body in selectedPlanet = body.name; selection = .planet(body.name) },
-                    onHouseTap: { house in if s.hasHouses { selection = .house(house) } })
+                NatalWheel(bodies: chart.bodies, aspects: chart.aspects, ascendant: chart.ascendant, selected: selectedPlanet,
+                    locked: Set(s.planets.filter { !ChartReadingAccessBridge.planetOpen($0.name) }.map(\.name)),
+                    lockedHouses: Set(s.houses.filter { !ChartReadingAccessBridge.houseOpen($0.number) }.map(\.number)),
+                    onPlanetTap: { body in
+                        guard active else { return }
+                        selectedPlanet = body.name; selection = .planet(body.name)
+                    },
+                    onHouseTap: { house in if active && s.hasHouses { selection = .house(house) } })
                     .aspectRatio(1, contentMode: .fit)
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                ObservatorySignature(surface: .birthChart, calculation: s.calculation, chartNote: s.note)
             } else {
-                KundaliView(profile: profile)
+                KundaliView(profile: profile) { route, snapshot in
+                    guard active, system == .vedic else { return }
+                    vedicReading = snapshot
+                    selection = route
+                }
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
             }
         }.listRowBackground(Color.card)
+        if system == .western { westernSections(s) }
+    }
+
+    @ViewBuilder private func westernSections(_ s: ChartSnapshot) -> some View {
+        if let story = s.story {
+            Section {
+                ChartReadingActions(minutes: story.minutes, ownsChart: ownsChart,
+                    onRead: { selection = .story }, onFullChart: { selection = .studio(.poster) })
+            }.listRowBackground(Color.card)
+        }
         Section("Your big three") {
             ForEach(Array(s.introduction.enumerated()), id: \.element.id) { index, page in
                 Button { introductionOwner = model.owner; selection = .intro(index) } label: {
@@ -190,21 +175,16 @@ struct BirthChartPage: View {
         }.listRowBackground(Color.card)
         Section("Placements") {
             ForEach(s.planets) { planet in
-                Button { selectedPlanet = planet.name; selection = .planet(planet.name) } label: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(WesternSky.symbol(planet.name)).frame(width: 26)
-                        Text(WesternSky.displayName(planet.name)).textStyle(.todayBody.weight(.medium))
-                        if planet.motion != nil { Mark(text: "Rx") }
-                        Spacer(minLength: 8)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(planet.sign).textStyle(.todayBody.size(15))
-                            if let house = planet.house { Text("House \(house)").textStyle(.todayCaption) }
-                        }.foregroundStyle(.inkSecondary)
-                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(.inkMuted)
-                    }.foregroundStyle(.ink).padding(.vertical, 4).contentShape(Rectangle())
+                Button {
+                    guard active else { return }
+                    selectedPlanet = planet.name; selection = .planet(planet.name)
+                } label: {
+                    ChartPlacementRow(planet: planet, locked: !ChartReadingAccessBridge.planetOpen(planet.name))
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(selectedPlanet == planet.name ? Color.cardInset : Color.card)
+                .accessibilityValue(ChartReadingAccessBridge.planetOpen(planet.name) ? "" : "Full reading requires Pro or a birth chart purchase")
+                .accessibilityAddTraits(selectedPlanet == planet.name ? .isSelected : [])
                 .accessibilityHint("Read this placement")
             }
         }
@@ -212,12 +192,20 @@ struct BirthChartPage: View {
             Section("Your houses") {
                 ForEach(s.houses) { house in
                     Button { selection = .house(house.number) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("House \(house.number) · \(house.overview.title)").textStyle(.todayBody).foregroundStyle(.ink)
-                            Text(house.planets.isEmpty ? "No planets in this house" : house.planets.joined(separator: ", "))
-                                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("House \(house.number) · \(house.overview.title)").textStyle(.todayBody).foregroundStyle(.ink)
+                                Text(house.planets.isEmpty ? "No planets in this house" : house.planets.joined(separator: ", "))
+                                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            if !ChartReadingAccessBridge.houseOpen(house.number) {
+                                Image(systemName: "lock.fill").font(.system(size: 12)).foregroundStyle(.gold)
+                                    .accessibilityHidden(true)
+                            }
+                        }.padding(.vertical, 4).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    .accessibilityValue(ChartReadingAccessBridge.houseOpen(house.number) ? "" : "Full reading requires Pro or a birth chart purchase")
                 }
             }.listRowBackground(Color.card)
         }
@@ -241,11 +229,17 @@ struct BirthChartPage: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text("More than just your Sun sign").textStyle(.ritual.size(24, lineHeight: 29)).foregroundStyle(.ink)
-                Text("Share your Sun, Moon and Rising. Ask your friends to send theirs back.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                Text(s.moon != nil && s.rising != nil
+                     ? "Share your Sun, Moon and Rising. Ask your friends to send theirs back."
+                     : "Share the placements confirmed by your birth details.")
+                    .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 Button(ownsChart ? "Make my chart card" : "Unlock chart sharing") { selection = .studio(.natalCard) }.frame(minHeight: 44)
             }.padding(.vertical, 8)
         }.listRowBackground(Color.card)
-        Section { Text("Western (tropical) zodiac, whole-sign houses.").textStyle(.todayCaption).foregroundStyle(.inkMuted) }
+        Section {
+            Text(s.hasHouses ? "Western (tropical) zodiac, whole-sign houses." : "Western (tropical) zodiac.")
+                .textStyle(.todayCaption).foregroundStyle(.inkMuted)
+        }
             .listRowBackground(Color.card)
     }
 }

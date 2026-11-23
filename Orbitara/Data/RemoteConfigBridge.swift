@@ -5,7 +5,7 @@ extension RemoteConfigStore {
     static let shared = RemoteConfigStore(defaults: .standard,
         account: { AuthService.shared.accountKey },
         fetch: {
-            guard let response = await BackendClient.send("app-config", timeout: 20), response.status == 200 else { return nil }
+            guard let response = await BackendClient.appConfiguration(), response.status == 200 else { return nil }
             return response.data
         }, decode: RemoteConfigBridge.parse)
 }

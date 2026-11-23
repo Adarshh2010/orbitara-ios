@@ -30,6 +30,12 @@ import Foundation
         reopened.select("RISING")
         precondition(DailyReadingSelectionStore(defaults: storage).saved == "RISING")
         precondition(storage.dictionaryRepresentation().keys.filter { $0.hasPrefix("orbitara.") } == ["orbitara.today.readBasis"])
-        print("Daily reading choice checks passed: real shared JSON, three distinct basis choices, missing-sign fallback, coinciding signs, case normalization and temporary preference persistence. No real preference, account, notification, widget or network action was used.")
+        let guides = try JSONDecoder().decode([ReadingBasisGuideData].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+        precondition(guides.count == 36)
+        for guide in guides {
+            precondition(guide.sections.count == 4 && guide.guideID == "guide_sun_moon_rising")
+            precondition(guide.sections.allSatisfy { !$0.title.isEmpty && !$0.body.isEmpty })
+        }
+        print("Daily reading choice checks passed: real shared JSON, three distinct basis choices, missing-sign fallback, coinciding signs, case normalization, 36 source-matched sign explanations and temporary preference persistence. No real preference, account, notification, widget or network action was used.")
     }
 }

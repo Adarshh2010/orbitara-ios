@@ -32,7 +32,7 @@ struct InviteView: View {
                         .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 }
                 if let audience {
-                    InviteCard(audience: audience, sign: SunSign.name(month: profile.birthMonth, day: profile.birthDay), inviteCode: store.code)
+                    InviteCard(audience: audience, sign: SunSign.name(profile: profile), inviteCode: store.code)
                         .frame(width: 360, height: 640).scaleEffect(0.7).frame(width: 252, height: 448)
                         .frame(maxWidth: .infinity).accessibilityHidden(true)
                     Button("Choose someone else") { self.audience = nil }.frame(minHeight: 44)
@@ -118,7 +118,7 @@ struct InviteView: View {
               AuthService.shared.isSignedIn else { return }
         exportError = nil
         let renderer = ImageRenderer(content: InviteCard(audience: audience,
-            sign: SunSign.name(month: profile.birthMonth, day: profile.birthDay), inviteCode: code).frame(width: 360, height: 640)
+            sign: SunSign.name(profile: profile), inviteCode: code).frame(width: 360, height: 640)
             .environment(\.colorScheme, .dark))
         renderer.scale = 3
         guard let image = renderer.uiImage else { exportError = "That card couldn't be prepared. Please try again."; return }

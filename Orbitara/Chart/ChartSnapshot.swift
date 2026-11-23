@@ -2,6 +2,17 @@ import Foundation
 
 /// Immutable text/facts from shared Kotlin, never a server-written or locally invented reading.
 nonisolated struct ChartSnapshot: Codable, Equatable, Sendable {
+    struct Calculation: Codable, Equatable, Sendable {
+        let origin: String
+        let calculatedAtMs: Int64
+        let referenceFrame: String
+        let engineVersion: String
+
+        var calculatedAt: Date? {
+            guard (1...253_402_300_799_999).contains(calculatedAtMs) else { return nil }
+            return Date(timeIntervalSince1970: Double(calculatedAtMs) / 1000)
+        }
+    }
     struct HouseSummary: Codable, Equatable, Sendable {
         let sanskrit: String
         let title: String
@@ -49,6 +60,13 @@ nonisolated struct ChartSnapshot: Codable, Equatable, Sendable {
         let orbLabel: String
         let readable: String?
         let lead: String
+    }
+    struct WheelAspectFact: Codable, Equatable, Sendable {
+        let first: String
+        let second: String
+        let kind: String
+        let orb: Double
+        let maxOrb: Double
     }
     struct IntroPage: Codable, Equatable, Sendable, Identifiable {
         var id: String { point }
@@ -98,4 +116,6 @@ nonisolated struct ChartSnapshot: Codable, Equatable, Sendable {
     let angles: [Angle]
     let introduction: [IntroPage]
     let story: Story?
+    let calculation: Calculation?
+    var wheelAspects: [WheelAspectFact]? = nil
 }

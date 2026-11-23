@@ -16,6 +16,7 @@ enum SkyLiveBridge {
         }.value
         })
         driver.changed = { [weak store] in store?.sync() }
+        driver.authorizationChanged = { [weak store] enabled in store?.sync(authorization: enabled) }
         driver.observe()
         return store
     }()

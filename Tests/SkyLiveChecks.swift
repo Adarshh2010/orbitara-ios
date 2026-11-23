@@ -30,6 +30,9 @@ private actor Calculator {
     var date: Date
     var authorized = true, foreground = true, fail = false
     var active: [SkyActivityRecord] = [], requested = 0, updated: [String] = [], ended: [String] = []
+    var holdUpdates = false, holdEnds = false
+    var pendingUpdates: [CheckedContinuation<Void, Never>] = []
+    var pendingEnds: [CheckedContinuation<Void, Never>] = []
     init(_ date: Date) { self.date = date }
     func records() -> [SkyActivityRecord] { active }
     func request(ownerTag: String, snapshot: SkyLiveSnapshot, startedAt: Date) throws -> SkyActivityRecord {
@@ -40,12 +43,19 @@ private actor Calculator {
     }
     func update(id: String, snapshot: SkyLiveSnapshot) async {
         updated.append(id)
+        if holdUpdates { await withCheckedContinuation { pendingUpdates.append($0) } }
         if let index = active.firstIndex(where: { $0.id == id }) {
             let old = active[index]
             active[index] = SkyActivityRecord(id: id, ownerTag: old.ownerTag, target: old.target, startedAt: old.startedAt, endsAt: old.endsAt, snapshot: snapshot)
         }
     }
-    func end(id: String) async { ended.append(id); active.removeAll { $0.id == id } }
+    func end(id: String) async {
+        ended.append(id)
+        if holdEnds { await withCheckedContinuation { pendingEnds.append($0) } }
+        active.removeAll { $0.id == id }
+    }
+    func releaseUpdates() { holdUpdates = false; let work = pendingUpdates; pendingUpdates = []; work.forEach { $0.resume() } }
+    func releaseEnds() { holdEnds = false; let work = pendingEnds; pendingEnds = []; work.forEach { $0.resume() } }
 }
 
 @main enum SkyLiveChecks {
@@ -74,6 +84,7 @@ private actor Calculator {
             expect(AppLink.parse(item.url) == (item.target == "moon" ? .moon : .skyEvent(item.target)), "Activity link did not round trip")
         }
         let template = fixtures[0], harness = ActivityHarness(template.capturedDate), calc = Calculator(template)
+        try await lifecycleRaces(template)
         let store = SkyLiveStore(client: harness, account: { harness.uid }, input: { harness.input }, now: { harness.date }, prepare: { await calc.prepare($0, $1, $2, $3) })
         await store.reconcile(); expect(harness.requested == 0, "Opening the app started an activity")
         harness.authorized = false; await store.start("moon", expectedAccount: harness.uid)
@@ -145,5 +156,106 @@ private actor Calculator {
         await calc.setMissing(true); await store.start("missing-event", expectedAccount: harness.uid)
         expect(harness.requested == requestsBefore && store.message != nil, "Unavailable event became an activity")
         print("Live Activity checks passed: \(fixtures.count) real shared payloads, size/privacy bounds, explicit starts, limits, refresh, cancellation, account/location/cleanup races and OS lifecycle")
+    }
+
+    @MainActor private static func lifecycleRaces(_ template: SkyLiveSnapshot) async throws {
+        let harness = ActivityHarness(template.capturedDate), calc = Calculator(template)
+        let store = SkyLiveStore(client: harness, account: { harness.uid }, input: { harness.input }, now: { harness.date }, prepare: { await calc.prepare($0, $1, $2, $3) })
+        await calc.suspend()
+        let start = Task { await store.start("moon", expectedAccount: harness.uid) }
+        try await wait { await calc.pending }
+        harness.authorized = false; store.sync()
+        harness.authorized = true; store.sync()
+        await calc.release(); await start.value
+        expect(harness.requested == 0, "A pre-revocation start survived permission off/on")
+
+        await calc.suspend()
+        let queuedRevocation = Task { await store.start("moon", expectedAccount: harness.uid) }
+        try await wait { await calc.pending }
+        store.sync(authorization: false) // The delivered event can lag the system property's next value.
+        store.sync(authorization: true)
+        await calc.release(); await queuedRevocation.value
+        expect(harness.requested == 0, "A queued permission revocation was lost by rereading the current property")
+
+        await store.start("moon", expectedAccount: harness.uid)
+        let id = harness.active[0].id
+        harness.holdUpdates = true
+        let older = Task { await store.reconcile() }
+        try await wait { !harness.pendingUpdates.isEmpty }
+        expect(store.isWorking("moon"), "Refresh became idle while the SDK update was pending")
+        harness.input = SkyLiveInput(latitude: 0, longitude: 0, zoneId: "Europe/London")
+        var queued = false
+        let newer = Task { queued = true; await store.reconcile() }
+        try await wait { queued }
+        for _ in 0..<100 { await Task.yield() }
+        expect(harness.updated.count == 1, "New context overtook a pending SDK update")
+        older.cancel(); harness.releaseUpdates()
+        await older.value; await newer.value
+        expect(harness.active.first?.id == id && harness.active.first?.snapshot.zoneId == "Europe/London", "Latest context was lost behind an older refresh")
+        expect(harness.requested == 1, "Context refresh restarted the activity")
+
+        harness.holdEnds = true
+        harness.authorized = false; store.sync()
+        try await wait { !harness.pendingEnds.isEmpty }
+        harness.authorized = true; store.sync(); store.sync()
+        expect(!store.isFollowing("moon") && store.entries.isEmpty, "An ending activity returned after permission was re-enabled")
+        for _ in 0..<20 { await Task.yield() }
+        expect(harness.ended.filter { $0 == id }.count == 1, "Cleanup was scheduled repeatedly for the same activity")
+        harness.releaseEnds()
+        try await wait { harness.active.isEmpty }
+
+        await store.start("moon", expectedAccount: harness.uid)
+        harness.holdEnds = true
+        let stopping = Task { await store.stop("moon", expectedAccount: harness.uid) }
+        try await wait { !harness.pendingEnds.isEmpty }
+        harness.uid = "reader-B"; store.sync()
+        harness.uid = "reader-A"; store.sync()
+        expect(!store.isFollowing("moon"), "Account round trip resurrected an explicitly stopped activity")
+        harness.releaseEnds(); await stopping.value
+
+        await store.start("moon", expectedAccount: harness.uid)
+        await calc.suspend()
+        let dismissed = Task { await store.reconcile() }
+        try await wait { await calc.pending }
+        let updatesBeforeDismissal = harness.updated.count
+        harness.active = []; store.sync()
+        await calc.release(); await dismissed.value
+        expect(harness.updated.count == updatesBeforeDismissal && harness.active.isEmpty, "Refresh wrote to an activity dismissed during calculation")
+
+        await store.start("moon", expectedAccount: harness.uid)
+        let oldID = harness.active[0].id
+        harness.holdUpdates = true
+        let switched = Task { await store.reconcile() }
+        try await wait { !harness.pendingUpdates.isEmpty }
+        harness.uid = "reader-B"; store.sync()
+        await store.start("moon", expectedAccount: harness.uid)
+        let replacementID = harness.active.first { $0.ownerTag == SkyLiveStore.ownerTag(harness.uid) }!.id
+        harness.releaseUpdates(); await switched.value
+        try await wait { !harness.active.contains { $0.id == oldID } }
+        expect(harness.active.contains { $0.id == replacementID }, "An old SDK completion ended the new account's activity")
+        expect(harness.ended.filter { $0 == oldID }.count == 1, "SDK completion duplicated account cleanup")
+        harness.holdUpdates = true
+        let revoked = Task { await store.reconcile() }
+        try await wait { !harness.pendingUpdates.isEmpty }
+        harness.authorized = false; store.sync()
+        harness.authorized = true; store.sync()
+        harness.releaseUpdates(); await revoked.value
+        try await wait { harness.active.isEmpty }
+        expect(!store.isFollowing("moon"), "SDK completion restored a revoked activity")
+        await store.start("moon", expectedAccount: harness.uid)
+        await calc.setMissing(true)
+        await store.reconcile()
+        expect(harness.active.isEmpty && !store.isFollowing("moon"), "Unavailable refresh left an old snapshot followed")
+
+        await calc.setMissing(false)
+        await store.start("moon", expectedAccount: harness.uid)
+        harness.holdUpdates = true
+        let refreshing = Task { await store.reconcile() }
+        try await wait { !harness.pendingUpdates.isEmpty }
+        await store.start("full_2026-10-26", expectedAccount: harness.uid)
+        expect(store.isFollowing("full_2026-10-26"), "Refreshing the first activity incorrectly occupied both slots")
+        await store.start("rx_mercury_2026-10-24", expectedAccount: harness.uid)
+        expect(harness.active.count == 2, "Pending refresh bypassed the two-activity limit")
+        harness.releaseUpdates(); await refreshing.value
     }
 }

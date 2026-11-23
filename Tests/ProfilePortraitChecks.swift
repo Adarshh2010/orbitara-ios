@@ -14,6 +14,7 @@ import Foundation
 @MainActor final class AuthService {
     static let shared = AuthService()
     var accountKey = "reader-A"
+    var profileIdentity: ProfileIdentity { .init(key: accountKey, isGuest: true) }
 }
 @MainActor enum CloudBackup {
     static var syncs = 0

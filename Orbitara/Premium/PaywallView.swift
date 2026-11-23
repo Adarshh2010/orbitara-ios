@@ -8,36 +8,42 @@ import SwiftUI
 struct PaywallView: View {
     /// Why the paywall opened, which picks its headline.
     enum Reason {
-        case general, deepReading, intimacy, tarot, questions, palm
+        case general, onboarding, deepReading, intimacy, tarot, questions, palm, numerology, chart
 
         var headline: String {
             switch self {
-            case .general: "Your whole sky,\nfully open."
+            case .general: "Everything your\nchart can answer."
+            case .onboarding: "Get to know\nyour whole chart."
             case .deepReading: "There’s more\nto your question."
             case .intimacy: "Understand how\nyou connect."
             case .tarot: "One question.\nA wider perspective."
             case .questions: "There’s more\nto your question."
             case .palm: "Your palm,\na closer reading."
+            case .numerology: "Go deeper into\nyour numbers."
+            case .chart: "Read the rest\nof your birth chart."
             }
         }
 
         var line: String {
             switch self {
             case .general: "Keep exploring love, work and what comes next with Orbitara Pro."
+            case .onboarding: "Ask about the chart you just discovered, with more questions and deeper readings."
             case .deepReading: "Longer answers with more personal context."
             case .intimacy: "Explore your relationship questions with deeper, personal readings."
             case .tarot: "Open the three-card spread, with more ways to explore what’s on your mind."
             case .questions: "Keep exploring love, work and what comes next with Orbitara Pro."
             case .palm: "Open the life line and mounts chapters alongside your heart and head reading."
+            case .numerology: "Explore each number’s turning point, a practice to try, and how your three numbers fit together."
+            case .chart: "Explore the written readings for every planet and house, alongside your chart’s placements."
             }
         }
     }
 
     var reason: Reason = .general
     var onClose: (() -> Void)? = nil
+    var onboardingProfile: UserProfile? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var store = PurchaseService.shared
@@ -47,9 +53,24 @@ struct PaywallView: View {
     @State private var succeeded = false
     @State private var showsWelcome = false
     @State private var finishedWelcome = false
+    @State private var session = ProfileStore.shared.lease
+
+    /// Every general Pro paywall (and the onboarding one) leads with what the reader came for,
+    /// from their onboarding answer (as on Android). Pages opened from one feature (the question
+    /// limit, tarot, a relationship question) keep their own words.
+    private var headlineText: String {
+        let focus = reason == .onboarding ? onboardingProfile?.coreFocus : ProfileStore.shared.profile?.coreFocus
+        if ![.questions, .tarot, .intimacy].contains(reason), let topic = ReaderFocus.primary(focus ?? "") {
+            return ReaderFocus.paywallHeadline(topic)
+        }
+        return reason.headline
+    }
 
     /// Large text keeps prices and terms in the same scroll view instead of covering the page.
     private var scrollsCheckout: Bool { dynamicTypeSize >= .xxLarge }
+    private var ownsSession: Bool { ProfileStore.shared.isCurrent(session) }
+    private var alreadyPro: Bool { ownsSession && AccountState.shared.isPremium }
+    private var readyToContinue: Bool { succeeded || alreadyPro }
 
     private func close() {
         // A paywall closed without buying is not the moment to ask for a rating.
@@ -67,12 +88,15 @@ struct PaywallView: View {
                             .padding(.bottom, 10)
                     }
                     headline
+                    Text(reason.line)
+                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                        .padding(.top, 12)
                     Text("What Pro opens")
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
                         .foregroundStyle(.ink)
                         .padding(.top, 30)
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Self.inventory, id: \.self) { item in
+                        ForEach(ProBenefits.inventory, id: \.self) { item in
                             HStack(spacing: 14) {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 15, weight: .semibold))
@@ -87,18 +111,10 @@ struct PaywallView: View {
                         }
                     }
                     .padding(.top, 8)
-                    Text("And so much more")
-                        .textStyle(.ritual.size(19, lineHeight: 24))
-                        .foregroundStyle(.gold)
-                        .padding(.leading, 32)
-                        .padding(.top, 8)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Less than your weekly takeout.").foregroundStyle(.ink)
-                        Text("Better for you, too.").italic().foregroundStyle(.gold)
-                    }
-                    .textStyle(Self.valueStyle)
-                    .padding(.top, 34)
-                    Text("Downloadable birth chart, compatibility and 2027 reports are separate.")
+                    // Real readers' words about Pro, when there are any (the rating sits in the footer).
+                    ReaderVoices(topic: .general, limit: 3, showRating: false)
+                        .padding(.top, 22)
+                    Text(ProBenefits.separateReports)
                         .textStyle(.todayCaption.size(12, lineHeight: 17))
                         .foregroundStyle(.inkMuted)
                         .padding(.top, 18)
@@ -123,8 +139,15 @@ struct PaywallView: View {
         .tint(.gold)
         .task {
             store.configure()
-            if store.packages.isEmpty { await store.loadPackages() }
-            if selected == nil { selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier }
+            if !alreadyPro, store.packages.isEmpty { await store.loadPackages() }
+        }
+        .task {
+            guard reason == .onboarding, ownsSession, AuthService.shared.isSignedIn else { return }
+            await AccountState.shared.refresh()
+        }
+        .onChange(of: store.packages.map(\.identifier), initial: true) {
+            guard selectedPackage == nil else { return }
+            selected = (store.packages.first { $0.packageType == .annual } ?? store.packages.first)?.identifier
         }
         .interactiveDismissDisabled(working)
         .fullScreenCover(isPresented: $showsWelcome, onDismiss: {
@@ -132,7 +155,7 @@ struct PaywallView: View {
         }) {
             ProConfirmationView { finishedWelcome = true; showsWelcome = false }
         }
-        .onChange(of: AuthService.shared.accountKey) {
+        .onChange(of: ProfileStore.shared.lease) {
             showsWelcome = false; finishedWelcome = false; succeeded = false; message = nil
         }
         .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: reason.telemetryTrigger, entitled: AccountPresentation.shared.isPremium, converted: succeeded))
@@ -141,22 +164,25 @@ struct PaywallView: View {
     }
 
     private static let headlineStyle = OrbitaraTextStyle(face: .serif, weight: .regular, size: 42, lineHeight: 45, tracking: -0.7)
-    private static let valueStyle = OrbitaraTextStyle(face: .serif, weight: .regular, size: 30, lineHeight: 35, tracking: -0.4)
-
-    /// Everything Pro opens, as Android lists it. Each line is enforced by a gate in the app.
-    private static let inventory = [
-        "10 questions every day", "Deep Readings", "Intimacy questions", "Today’s full reading",
-        "Your full birth chart", "Three-card tarot", "Full palm reading", "Numerology",
-    ]
 
     private var firstName: String? {
-        let first = ProfileStore.shared.profile?.name.split(separator: " ").first.map(String.init) ?? ""
+        let first = readerProfile?.name.split(separator: " ").first.map(String.init) ?? ""
         return first.isEmpty || first.count > 20 ? nil : first
     }
 
     private var signPlate: SkyPlate {
-        guard let p = ProfileStore.shared.profile, (1 ... 12).contains(p.birthMonth), (1 ... 31).contains(p.birthDay) else { return .orion }
-        return SkyPlate.forSign(SunSign.name(month: p.birthMonth, day: p.birthDay)) ?? .orion
+        guard let p = readerProfile, (1 ... 12).contains(p.birthMonth), (1 ... 31).contains(p.birthDay) else { return .orion }
+        return SkyPlate.forSign(SunSign.name(profile: p)) ?? .orion
+    }
+
+    private var readerProfile: UserProfile? {
+        guard ownsSession else { return nil }
+        return reason == .onboarding ? onboardingProfile : ProfileStore.shared.profile
+    }
+
+    private var closeTitle: String {
+        if readyToContinue { return "Continue" }
+        return reason == .onboarding ? "Continue without Pro" : "Not now"
     }
 
     private var topBar: some View {
@@ -170,7 +196,7 @@ struct PaywallView: View {
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.gold.opacity(0.45), lineWidth: 1))
             Spacer()
-            Button("Not now") { close() }
+            Button(closeTitle) { close() }
                 .textStyle(.todayCaption.size(13))
                 .foregroundStyle(.inkSecondary)
                 .frame(minHeight: 44)
@@ -184,7 +210,7 @@ struct PaywallView: View {
 
     /// The promise, its second line in gold italic.
     private var headline: some View {
-        let lines: [String] = reason.headline.components(separatedBy: "\n")
+        let lines: [String] = headlineText.components(separatedBy: "\n")
         return VStack(alignment: .leading, spacing: 0) {
             Text(lines[0]).foregroundStyle(.ink)
             if lines.count > 1 {
@@ -199,11 +225,20 @@ struct PaywallView: View {
 
     // MARK: - The pinned footer
 
+    /// What Orbitara's own readers rated it, said as theirs: never a store rating (Android:
+    /// PRO_READER_RATING; the details sit on the calculation page).
+    private var readerRating: some View {
+        EarlyReaderRating(centered: true)
+    }
+
     private var footer: some View {
         VStack(spacing: 0) {
             Hairline()
             VStack(spacing: 0) {
-                if !succeeded {
+                if !readyToContinue {
+                    readerRating
+                        .padding(.top, 2)
+                        .padding(.bottom, 4)
                     planRow
                         .padding(.top, 6)
                         .padding(.bottom, 12)
@@ -211,24 +246,24 @@ struct PaywallView: View {
                 if let message {
                     Text(message)
                         .textStyle(.todayCaption.size(12))
-                        .foregroundStyle(succeeded ? Color.inkSecondary : Color.red)
+                        .foregroundStyle(readyToContinue ? Color.inkSecondary : Color.red)
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 8)
                 }
                 Button {
-                    if succeeded { close() } else { buy() }
+                    if readyToContinue { close() } else { buy() }
                 } label: {
                     HStack(spacing: 10) {
                         if working { ProgressView().tint(.inkSecondary) }
                         Text(buttonTitle)
                     }
                     .textStyle(.todayBody.size(16).weight(.semibold))
-                    .foregroundStyle(canBuy || succeeded ? Color.primaryInk : Color.inkSecondary)
+                    .foregroundStyle(canBuy || readyToContinue ? Color.primaryInk : Color.inkSecondary)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(canBuy || succeeded ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
+                    .background(canBuy || readyToContinue ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
                 }
                 .buttonStyle(.orbitaraPress)
-                .disabled(working || !(canBuy || succeeded))
+                .disabled(working || !(canBuy || readyToContinue))
                 disclosure
                     .padding(.top, 8)
             }
@@ -239,31 +274,44 @@ struct PaywallView: View {
         .background(Color.canvas.ignoresSafeArea(edges: .bottom))
     }
 
-    private var canBuy: Bool { !working && selectedPackage != nil }
+    private var canBuy: Bool {
+        ownsSession && (reason != .onboarding || AuthService.shared.isSignedIn) &&
+            !working && !store.checkoutInProgress && !store.loadingPackages && !readyToContinue && selectedPackage != nil
+    }
 
     private var buttonTitle: String {
         if working { return "Opening checkout…" }
-        if succeeded { return "Back to Orbitara" }
+        if readyToContinue { return "Continue" }
         guard let package = selectedPackage else {
             return store.loadingPackages ? "Loading…" : "Prices unavailable"
         }
+        if let trial = Self.trialLabel(package, eligible: store.annualTrialEligible) { return "Try \(trial)" }
         return "Continue with \(package.planName.lowercased())"
     }
 
-    /// The three plans side by side, yearly first, each with its live price and a daily figure.
+    /// The three plans side by side, yearly first, each with its live price and a daily figure
+    /// worked out from that price, in the store's currency.
     @ViewBuilder private var planRow: some View {
         let order: [PackageType] = [.annual, .monthly, .weekly]
         let packages = order.compactMap { type in store.packages.first { $0.packageType == type } }
         if packages.isEmpty {
-            Button {
-                Task { await store.loadPackages() }
-            } label: {
-                Text(store.loadingPackages ? "Loading prices…" : "Couldn’t load prices · Try again")
+            if store.excludedFreeTrialPlans {
+                Text("Subscription plans aren’t available right now.")
                     .textStyle(.todayCaption.size(12))
-                    .foregroundStyle(.gold)
-                    .frame(minHeight: 44)
+                    .foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            } else {
+                Button {
+                    Task { await store.loadPackages() }
+                } label: {
+                    Text(store.loadingPackages ? "Loading prices…" : "Couldn’t load prices · Try again")
+                        .textStyle(.todayCaption.size(12))
+                        .foregroundStyle(.gold)
+                        .frame(minHeight: 44)
+                }
+                .disabled(store.loadingPackages || !store.isConfigured)
             }
-            .disabled(store.loadingPackages || !store.isConfigured)
         } else {
             let layout = scrollsCheckout
                 ? AnyLayout(VStackLayout(spacing: 10))
@@ -285,7 +333,9 @@ struct PaywallView: View {
             message = nil
         } label: {
             VStack(spacing: 0) {
-                Text(saving(for: package).map { "SAVE \($0)%" } ?? " ")
+                // The yearly plan is the one to choose: it alone wears a label, its real saving against
+                // twelve monthly payments, or "Best value" while that cannot be worked out (Android alike).
+                Text(saving(for: package).map { "SAVE \($0)%" } ?? (package.packageType == .annual ? "BEST VALUE" : " "))
                     .font(OrbitaraFont.sans(9.5, .bold)).tracking(0.8)
                     .foregroundStyle(.gold)
                     .lineLimit(scrollsCheckout ? nil : 1)
@@ -311,6 +361,13 @@ struct PaywallView: View {
                         .minimumScaleFactor(scrollsCheckout ? 1 : 0.8)
                         .padding(.top, 4)
                 }
+                if let trial = Self.trialLabel(package, eligible: store.annualTrialEligible) {
+                    Text(trial)
+                        .font(OrbitaraFont.sans(10.5, .semibold))
+                        .foregroundStyle(Color.gold)
+                        .lineLimit(scrollsCheckout ? nil : 1)
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 10)
@@ -318,9 +375,9 @@ struct PaywallView: View {
             .background(isSelected ? Color.gold.opacity(0.1) : .clear, in: shape)
             .overlay(shape.strokeBorder(isSelected ? Color.gold : Color.hairline, lineWidth: isSelected ? 1.5 : 1))
             .scaleEffect(isSelected || reduceMotion ? 1 : 0.97)
-            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: isSelected)
+            .animation(OrbitaraMotion.animation(.quick, reduced: reduceMotion), value: isSelected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.orbitaraRowPress)
         .disabled(working)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -347,10 +404,44 @@ struct PaywallView: View {
     }
 
     private var renewalLine: String {
-        if succeeded { return "Orbitara Pro is active on your account." }
+        if readyToContinue { return "Orbitara Pro is active on your account." }
         guard let package = selectedPackage else { return "Prices load from your App Store account." }
         let price = "\(package.storeProduct.localizedPriceString)/\(Self.period(package))"
-        return "\(price). Renews automatically. Cancel anytime in Settings."
+        if let trial = Self.trialLabel(package, eligible: store.annualTrialEligible) {
+            let length = trial.replacingOccurrences(of: " free", with: "")
+            let from = Self.trialEnd(package).map { " from \($0)" } ?? ""
+            return "Enjoy everything in Pro free for \(length), then \(price)\(from). Renews automatically. Cancel anytime in Settings."
+        }
+        return "\(price). Renews automatically. No surprise charges. Cancel anytime in Settings."
+    }
+
+    /// "3 days free": the yearly plan's free trial, named only when Apple says this account can start it.
+    static func trialLabel(_ package: Package, eligible: Bool) -> String? {
+        guard eligible, package.packageType == .annual,
+              let offer = package.storeProduct.introductoryDiscount, offer.paymentMode == .freeTrial else { return nil }
+        let value = offer.subscriptionPeriod.value
+        let word = switch offer.subscriptionPeriod.unit {
+        case .day: "day"
+        case .week: "week"
+        case .month: "month"
+        case .year: "year"
+        @unknown default: "day"
+        }
+        return "\(value) \(word)\(value == 1 ? "" : "s") free"
+    }
+
+    /// The first day the trial can charge, as "Nov 20".
+    private static func trialEnd(_ package: Package) -> String? {
+        guard let period = package.storeProduct.introductoryDiscount?.subscriptionPeriod else { return nil }
+        let component: Calendar.Component = switch period.unit {
+        case .day: .day
+        case .week: .weekOfYear
+        case .month: .month
+        case .year: .year
+        @unknown default: .day
+        }
+        guard let end = Calendar.current.date(byAdding: component, value: period.value, to: .now) else { return nil }
+        return end.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private static func period(_ package: Package) -> String {
@@ -368,32 +459,38 @@ struct PaywallView: View {
         case .annual: 365
         default: 0
         }
-        guard days > 0, let formatter = package.storeProduct.priceFormatter?.copy() as? NumberFormatter else { return nil }
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: (package.storeProduct.price / days) as NSDecimalNumber)
+        let product = package.storeProduct
+        guard days > 0, !product.price.isNaN, product.price > 0,
+              let currency = product.currencyCode,
+              let formatter = product.priceFormatter?.copy() as? NumberFormatter,
+              formatter.currencyCode == currency,
+              let label = formatter.string(from: (product.price / days) as NSDecimalNumber),
+              let displayed = formatter.number(from: label), displayed.decimalValue > 0 else { return nil }
+        return label
     }
 
-    /// The yearly plan's saving against twelve months of the monthly plan, as Android shows it.
+    /// The yearly plan's saving against twelve months of the monthly plan, rounded down as Android does.
     private func saving(for package: Package) -> Int? {
-        guard package.packageType == .annual,
-              let monthly = store.packages.first(where: { $0.packageType == .monthly })?.storeProduct.price else { return nil }
-        let yearOfMonths = monthly * 12
-        guard yearOfMonths > 0 else { return nil }
-        let percent = NSDecimalNumber(decimal: (1 - package.storeProduct.price / yearOfMonths) * 100).intValue
-        return percent > 0 ? percent : nil
+        let annual = package.storeProduct
+        guard package.packageType == .annual, let currency = annual.currencyCode,
+              let monthly = store.packages.first(where: { $0.packageType == .monthly })?.storeProduct,
+              monthly.currencyCode == currency, annual.price > 0, monthly.price > 0,
+              !annual.price.isNaN, !monthly.price.isNaN else { return nil }
+        let percent = NSDecimalNumber(decimal: (1 - annual.price / (monthly.price * 12)) * 100).intValue
+        return (1...99).contains(percent) ? percent : nil
     }
 
     private var selectedPackage: Package? { store.packages.first { $0.identifier == selected } }
 
     private func buy() {
-        guard let package = selectedPackage, !working else { return }
+        guard canBuy, let package = selectedPackage else { return }
         working = true
         message = nil
-        let owner = AuthService.shared.accountKey
+        let expected = session
         Task {
-            let outcome = await store.purchase(package)
+            let outcome = await store.purchase(package, expected: expected)
             working = false
-            guard owner == AuthService.shared.accountKey, AuthService.shared.isSignedIn else { return }
+            guard ProfileStore.shared.isCurrent(expected), AuthService.shared.isSignedIn else { return }
             switch outcome {
             case .success:
                 succeeded = true
@@ -408,23 +505,20 @@ struct PaywallView: View {
     }
 
     private func restore() {
-        guard !working else { return }
+        guard ownsSession, !working, !store.checkoutInProgress else { return }
         working = true
         message = nil
-        let owner = AuthService.shared.accountKey
+        let expected = session
         Task {
-            let outcome = await store.restore()
+            let outcome = await store.restore(expected: expected)
             working = false
-            guard owner == AuthService.shared.accountKey, AuthService.shared.isSignedIn else { return }
-            switch outcome {
-            case .success:
+            guard ProfileStore.shared.isCurrent(expected), AuthService.shared.isSignedIn else { return }
+            if case .restored(isPro: true, syncing: false) = outcome {
                 succeeded = true
                 showsWelcome = true
                 message = "Orbitara Pro is active on your account."
-            case .cancelled:
-                break
-            case .failure(let text):
-                message = text
+            } else {
+                message = outcome.message
             }
         }
     }
@@ -436,6 +530,16 @@ extension PaywallView.Reason: Identifiable {
 
 extension PaywallView.Reason {
     var telemetryTrigger: TelemetryTrigger {
-        switch self { case .general: .general; case .deepReading: .deepReading; case .intimacy: .intimacy; case .tarot: .tarot; case .questions: .askLimit; case .palm: .palm }
+        switch self {
+        case .general: .general
+        case .onboarding: .chart
+        case .deepReading: .deepReading
+        case .intimacy: .intimacy
+        case .tarot: .tarot
+        case .questions: .askLimit
+        case .palm: .palm
+        case .numerology: .other
+        case .chart: .chart
+        }
     }
 }

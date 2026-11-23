@@ -44,8 +44,14 @@ struct ReadablesIndex: View {
             }
             LibraryProgressNotice(store: progress)
             if discovery {
-                if let id = value.lastOpened, !value.completed.contains(id), let page = Readables.shared.get(id: id) {
-                    Section("Pick up where you left off") { LibraryReadRow(page: page, reason: "Last opened", owner: owner) }
+                if let id = value.resumeID, let page = Readables.shared.get(id: id) {
+                    Section("Continue reading") { LibraryReadRow(page: page, owner: owner) }
+                }
+                let additions = PublishedLibraryBridge.editorialOrder.prefix(3).compactMap { Readables.shared.get(id: $0) }
+                if !additions.isEmpty {
+                    Section("Latest additions") {
+                        ForEach(additions, id: \.id) { LibraryReadRow(page: $0, reason: $0.eyebrow, owner: owner) }
+                    }
                 }
                 LibraryRecommendationRows(profile: ProfileStore.shared.profile,
                     chart: ProfileStore.shared.profile.flatMap { chart.current(for: $0) }, dayKey: dayKey, owner: owner)
@@ -64,9 +70,9 @@ struct ReadablesIndex: View {
             }
             if results.isEmpty {
                 Section {
-                    ContentUnavailableView(shelf == .saved ? "Keep a read for later" : "No matching reads",
+                    ContentUnavailableView(shelf == .saved ? "Nothing saved yet" : "No matching reads",
                         systemImage: shelf == .saved ? "bookmark" : "magnifyingglass",
-                        description: Text(shelf == .saved ? "Save a read from its page, or swipe a library row to save it here." : "Try another subject, category or a shorter search."))
+                        description: Text(shelf == .saved ? "Save a read and it waits here." : "Try another subject, category or a shorter search."))
                     Button("Show every read") { query = ""; shelf = .all; resetFilters() }
                 }
             } else {
@@ -185,12 +191,19 @@ struct LibraryRecommendationRows: View {
     var body: some View {
         if let day = LibraryReadingPolicy.shared.dayNumber(date: dayKey)?.int64Value {
             let value = progress.value
+            let placements = LibraryReadingBridge.placements(profile: profile, chart: chart)
             let picks = LibraryCatalog.shared.daily(day: day, focus: profile?.coreFocus ?? "",
-                placements: LibraryReadingBridge.placements(profile: profile, chart: chart),
+                placements: placements,
                 recent: LibraryReadingBridge.recent(value, day: day), completed: value.completed)
             Section("For today") {
                 ForEach(picks, id: \.id) { pick in
                     if let page = Readables.shared.get(id: pick.id) { LibraryReadRow(page: page, reason: pick.reason, owner: owner) }
+                }
+            }
+            let chartReads = LibraryCatalog.shared.personal(placements: placements).compactMap { Readables.shared.get(id: $0.id) }
+            if !chartReads.isEmpty {
+                Section("From your chart") {
+                    ForEach(chartReads, id: \.id) { LibraryReadRow(page: $0, owner: owner) }
                 }
             }
         }

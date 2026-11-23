@@ -38,6 +38,19 @@ final class AuthService {
     /// The Firebase user, anonymous until the reader signs up or logs in.
     private(set) var user: User?
     private var identitySnapshot = ProfileIdentity.local
+    private var observedSDK: ProfileIdentity?
+    private var showsCredentialPrompt = true
+    private(set) var deletingAccount: String?
+    struct BlockedCredential: Equatable {
+        let identity: ProfileIdentity
+        let reason: CredentialRestoreGuard.Reason
+    }
+    var blockedCredential: BlockedCredential? {
+        guard let observedSDK, let reason = restoration.reason(for: observedSDK) else { return nil }
+        return BlockedCredential(identity: observedSDK, reason: reason)
+    }
+    var showsBlockedCredential: Bool { showsCredentialPrompt && blockedCredential != nil }
+    @ObservationIgnored private let restoration = CredentialRestoreGuard.shared
     var profileIdentity: ProfileIdentity { identitySnapshot }
 
     /// True for a real account; an anonymous session does not count.
@@ -57,32 +70,81 @@ final class AuthService {
     /// The raw nonce for the Sign in with Apple request in flight; Apple only sees its hash.
     @ObservationIgnored private var appleNonce: String?
     @ObservationIgnored private let deletion = AccountDeletionFlow()
+    @ObservationIgnored private var storedTokenIssuer: AuthTokenIssuer?
+    private var tokenIssuer: AuthTokenIssuer {
+        if let storedTokenIssuer { return storedTokenIssuer }
+        let issuer = AuthTokenIssuer(current: { [weak self] in self?.backendSessionProof() }, fetch: { proof, force in
+            guard let user = Auth.auth().currentUser,
+                  user.uid == proof.identity.key, user.isAnonymous == proof.identity.isGuest else { return nil }
+            return try? await user.getIDToken(forcingRefresh: force)
+        })
+        storedTokenIssuer = issuer
+        return issuer
+    }
 
     private init() {
-        user = Auth.auth().currentUser
+        let cached = Auth.auth().currentUser
+        let identity = cached.map { ProfileIdentity(key: $0.uid, isGuest: $0.isAnonymous) }
+        restoration.observe(identity)
+        observedSDK = identity
+        user = identity.flatMap { restoration.reason(for: $0) == nil ? cached : nil }
         identitySnapshot = ProfileIdentity(key: user?.uid ?? "local", isGuest: user?.isAnonymous ?? true)
         listener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             MainActor.assumeIsolated { self?.acceptUser(user) }
         }
     }
 
-    /// Both the Auth listener and sign-in completion can publish first. Apply transitions once.
-    private func acceptUser(_ value: User?) {
+    /// Ignore queued callbacks that no longer describe Firebase's current user.
+    private func acceptUser(_ candidate: User?) {
+        let value = Auth.auth().currentUser
+        let event = ProfileIdentity(key: candidate?.uid ?? "local", isGuest: candidate?.isAnonymous ?? true)
         let previous = identitySnapshot
         let next = ProfileIdentity(key: value?.uid ?? "local", isGuest: value?.isAnonymous ?? true)
-        if previous != next {
-            ProfileStore.shared.identityChanged(from: previous, to: next)
+        guard event == next else { return }
+        let actual = value.map { ProfileIdentity(key: $0.uid, isGuest: $0.isAnonymous) }
+        if observedSDK != actual { showsCredentialPrompt = true }
+        observedSDK = actual
+        restoration.observe(actual)
+        let admitted = actual.map { restoration.reason(for: $0) == nil } ?? true
+        let visible = admitted ? next : .local
+        if previous != visible {
+            ProfileStore.shared.identityChanged(from: previous, to: visible)
+            YourPersonStore.shared.identityChanged(from: previous, to: visible)
+            StreakStore.shared.identityChanged(to: visible.key)
             AdminPreviewStore.shared.reset()
             JournalCloudBridge.shared.cancel()
             AppRouter.shared.cancelAutomaticSend()
         }
-        if previous.key != next.key {
+        if previous.key != visible.key {
+            DailyLoopRuntime.forget(owner: previous.key)
             WidgetBridge.clear()
             SkyLiveBridge.shared.clear(owner: previous.key)
             if previous.key != "local" { PushService.revokeRegistration(owner: previous.key) }
+            else { DailyReminders.cancelAll() }
         }
-        identitySnapshot = next
-        user = value
+        identitySnapshot = visible
+        user = admitted ? value : nil
+    }
+
+    func startWithoutCachedCredential() {
+        guard blockedCredential != nil, ProfileStore.shared.authenticationKind == nil else { return }
+        // If cleanup still fails, the old credential remains blocked and cannot authorize calls.
+        try? Auth.auth().signOut()
+        acceptUser(Auth.auth().currentUser)
+        showsCredentialPrompt = false
+    }
+    func retryCachedCredential() { restoration.reload(); acceptUser(Auth.auth().currentUser) }
+
+    func clearBlockedCredentialPresentation(_ blocked: BlockedCredential) {
+        guard blockedCredential == blocked, sdkIdentity() == blocked.identity, identitySnapshot == .local else { return }
+        WidgetBridge.clear()
+        SkyLiveBridge.shared.clear(owner: blocked.identity.key)
+    }
+
+    private func admitFresh(_ user: User, attempt: ProfileAuthenticationAttempt) -> Bool {
+        guard !Task.isCancelled, ProfileStore.shared.isAuthenticationCurrent(attempt), Auth.auth().currentUser?.uid == user.uid, !user.isAnonymous else { return false }
+        restoration.freshAuthentication(ProfileIdentity(key: user.uid, isGuest: false))
+        return true
     }
 
     // MARK: Email
@@ -91,12 +153,16 @@ final class AuthService {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !email.isEmpty, !password.isEmpty else { return .failure("Please enter both your email and password.") }
         guard Self.looksLikeEmail(email) else { return .failure(Self.badEmail) }
+        await tokenIssuer.waitForGuestCreation()
+        guard !Task.isCancelled else { return .cancelled }
         let profiles = ProfileStore.shared, auth = Auth.auth()
+        acceptUser(auth.currentUser)
         guard let attempt = profiles.beginAuthentication(.login) else { return .failure("Another sign-in is still finishing. Please try again in a moment.") }
         defer { acceptUser(auth.currentUser); profiles.finishAuthentication(attempt, succeeded: false) }
         do {
             let result = try await auth.signIn(withEmail: email, password: password)
             guard auth.currentUser?.uid == result.user.uid else { return .failure("Your account changed. Please try signing in again.") }
+            guard admitFresh(result.user, attempt: attempt) else { return .failure("Your account changed. Please try signing in again.") }
             onAuthenticated()
             guard profiles.finishAuthentication(attempt, succeeded: true) else { return .failure("Your account changed. Please try signing in again.") }
             Telemetry.shared.record(.authentication(.email, signup: false))
@@ -109,7 +175,10 @@ final class AuthService {
         guard !email.isEmpty, !password.isEmpty else { return .failure("Please enter both your email and password.") }
         guard Self.looksLikeEmail(email) else { return .failure(Self.badEmail) }
         guard password.count >= 6 else { return .failure("Please choose a stronger password with at least 6 characters.") }
+        await tokenIssuer.waitForGuestCreation()
+        guard !Task.isCancelled else { return .cancelled }
         let profiles = ProfileStore.shared, auth = Auth.auth()
+        acceptUser(auth.currentUser)
         guard let attempt = profiles.beginAuthentication(.signup) else { return .failure("Another sign-in is still finishing. Please try again in a moment.") }
         defer { acceptUser(auth.currentUser); profiles.finishAuthentication(attempt, succeeded: false) }
         do {
@@ -118,8 +187,10 @@ final class AuthService {
                 result = try await anonymous.link(with: EmailAuthProvider.credential(withEmail: email, password: password))
             } else { result = try await auth.createUser(withEmail: email, password: password) }
             guard auth.currentUser?.uid == result.user.uid else { return .failure("Your account changed. Please try signing up again.") }
+            guard admitFresh(result.user, attempt: attempt) else { return .failure("Your account changed. Please try signing up again.") }
             onAuthenticated()
             guard profiles.finishAuthentication(attempt, succeeded: true, createdAccount: true) else { return .failure("Your account changed. Please try signing up again.") }
+            YourPersonStore.shared.claimGuestForSignup(source: attempt.initialIdentity, owner: result.user.uid)
             OnboardingDraft.claimForSignup(owner: result.user.uid, source: attempt.initialIdentity)
             Telemetry.shared.record(.authentication(.email, signup: true))
             return .authenticated(profiles.lease)
@@ -220,9 +291,11 @@ final class AuthService {
         LibraryProgressStore.shared.clear(uid: uid)
         PalmSessionStore.clear(uid: uid)
         ReportArchive.clear(uid: uid)
+        try? AskRecoveryStore.live.remove(owner: uid)
     }
 
     private func endSession(uid: String) {
+        DailyLoopRuntime.forget(owner: uid)
         AdminPreviewStore.shared.reset()
         JournalCloudBridge.shared.cancel()
         PushService.revokeRegistration(owner: uid)
@@ -230,6 +303,9 @@ final class AuthService {
         // Invalidate model/store guards synchronously, before the asynchronous Auth callback.
         user = nil
         identitySnapshot = .local
+        let actual = Auth.auth().currentUser.map { ProfileIdentity(key: $0.uid, isGuest: $0.isAnonymous) }
+        observedSDK = actual
+        restoration.observe(actual)
         ReferralStore.shared.signedOut()
         clearAccountFiles(uid: uid)
         ReadingRecordStore.shared.clear(uid: "local")
@@ -240,7 +316,7 @@ final class AuthService {
         JournalStore.shared.detach(owner: uid)
         WidgetBridge.clear()
         StreakStore.shared.clear()
-        YourPersonStore.shared.clear()
+        YourPersonStore.shared.clear(owner: uid)
         Task {
             // Logout is queued; a new sign-in may have completed before this task starts.
             guard self.user == nil || self.accountKey == uid else { return }
@@ -264,6 +340,14 @@ final class AuthService {
     private func deleteAccount(expectedAccount: String, appleAuthorizationCode: String?) async -> DeleteAccountOutcome {
         guard let user = Auth.auth().currentUser, !user.isAnonymous else { return .failure("You're already signed out.") }
         guard user.uid == expectedAccount else { return .failure("Your account changed. Sign back in to the account you want to delete.") }
+        guard deletingAccount == nil else { return .failure("Your account is already being deleted. Please wait.") }
+        guard isSignedIn, identitySnapshot == sdkIdentity(), ProfileStore.shared.authenticationKind == nil else { return .failure("Your account changed. Check the account shown in Profile before deleting it.") }
+        let deletedIdentity = ProfileIdentity(key: user.uid, isGuest: false)
+        do { try restoration.beginDeletion(deletedIdentity) }
+        catch { return .failure("Couldn't prepare deletion on this iPhone. Unlock it and check that storage is available, then try again.") }
+        deletingAccount = user.uid
+        DailyReminders.cancelAll()
+        defer { deletingAccount = nil }
         let journalToken = JournalCloudBridge.shared.suspend(owner: user.uid)
         var cloudErased = false
         defer {
@@ -285,12 +369,17 @@ final class AuthService {
                     }
                 }, deleteIdentity: { try await user.delete() },
                 eraseLocal: { uid in
+                    DailyLoopRuntime.forget(owner: uid, deleteSettings: true)
+                    ProfileStore.shared.clearPendingSignup(owner: uid)
+                    self.restoration.confirmDeletion(deletedIdentity)
+                    self.acceptUser(Auth.auth().currentUser)
                     JournalStore.shared.clear(owner: uid)
                     DailyPracticeStore.shared.clearAccount(uid: uid)
                     self.clearAccountFiles(uid: uid)
                     ReferralStore.shared.clearAccount(uid: uid)
                     RemoteConfigStore.shared.clearAccount(uid: uid)
                     PurchaseService.shared.clearAccount(uid: uid)
+                    StreakStore.shared.deleteRestore(owner: uid)
                 }, endSession: { uid in
                     // Here deletion has already succeeded, so local erasure must proceed even
                     // if the SDK cannot remove its cached credential from the Keychain.
@@ -339,37 +428,84 @@ final class AuthService {
     /// when that fails (no network, anonymous sign-in off); callers fall back rather than crash.
     /// A failed refresh is retried once, forced, after a short pause.
     func idToken() async -> String? {
-        guard let user = await ensureUser() else { return nil }
-        if let token = try? await user.getIDToken(), !token.isEmpty { return token }
-        try? await Task.sleep(for: .milliseconds(700))
-        return try? await user.getIDToken(forcingRefresh: true)
+        await authorizeBackend()?.token
     }
 
-    /// Forces a new ID token, for a request the server refused as expired.
-    func forceRefresh() async -> Bool {
-        (try? await Auth.auth().currentUser?.getIDToken(forcingRefresh: true)) != nil
+    private func sdkIdentity() -> ProfileIdentity {
+        let actual = Auth.auth().currentUser
+        return ProfileIdentity(key: actual?.uid ?? "local", isGuest: actual?.isAnonymous ?? true)
+    }
+
+    private func backendSessionProof() -> AuthSessionProof? {
+        guard ProfileStore.shared.authenticationKind == nil, Auth.auth().currentUser != nil,
+              sdkIdentity() == identitySnapshot, restoration.reason(for: identitySnapshot) == nil else { return nil }
+        return AuthSessionProof(identity: identitySnapshot, lease: ProfileStore.shared.lease)
+    }
+
+    func isCurrentBackendSession(_ proof: AuthSessionProof) -> Bool { tokenIssuer.isCurrent(proof) }
+
+    var canReadPublicConfiguration: Bool {
+        let actual = Auth.auth().currentUser.map { ProfileIdentity(key: $0.uid, isGuest: $0.isAnonymous) }
+        let ignored = actual.map { restoration.reason(for: $0) != nil } ?? true
+        return !Task.isCancelled && ignored && identitySnapshot == .local && ProfileStore.shared.authenticationKind == nil
+    }
+
+    func configurationAuthorization() async -> AppConfigurationAuthorization {
+        if canReadPublicConfiguration { return .publicRead }
+        guard let proof = backendSessionProof(), let receipt = await tokenIssuer.issue(proof) else { return .unavailable }
+        return .session(receipt)
+    }
+
+    func authorizeBackend(expectedAccount: String? = nil) async -> AuthTokenReceipt? {
+        guard !Task.isCancelled, ProfileStore.shared.authenticationKind == nil else { return nil }
+        let initial = identitySnapshot, lease = ProfileStore.shared.lease
+        guard initial == sdkIdentity() else { acceptUser(Auth.auth().currentUser); return nil }
+        if let expectedAccount { guard initial.key == expectedAccount, !initial.isGuest else { return nil } }
+        guard let user = await ensureUser(), !Task.isCancelled else { return nil }
+        let guestCreated = expectedAccount == nil && initial == .local && user.isAnonymous
+        guard guestCreated || lease == ProfileStore.shared.lease,
+              let proof = backendSessionProof(), expectedAccount == nil || proof.identity.key == expectedAccount else { return nil }
+        return await tokenIssuer.issue(proof)
+    }
+
+    func refreshBackendSession(_ proof: AuthSessionProof) async -> AuthTokenReceipt? {
+        await tokenIssuer.issue(proof, force: true)
+    }
+
+    /// Only the typed erasure reply may survive the server removing this Auth user.
+    func canReceiveAccountErasure(_ proof: AuthSessionProof) -> Bool {
+        Auth.auth().currentUser == nil && (identitySnapshot == .local || identitySnapshot == proof.identity)
     }
 
     private func ensureUser() async -> User? {
-        if let user = Auth.auth().currentUser { return user }
-        guard let created = try? await Auth.auth().signInAnonymously().user else { return nil }
-        acceptUser(created)
-        return created
+        if let user = Auth.auth().currentUser { acceptUser(user); return user }
+        guard ProfileStore.shared.authenticationKind == nil else { return nil }
+        let created = await tokenIssuer.createGuest { [self] in
+            guard Auth.auth().currentUser == nil, ProfileStore.shared.authenticationKind == nil else { return nil }
+            let result = try? await Auth.auth().signInAnonymously()
+            let actual = Auth.auth().currentUser
+            acceptUser(actual)
+            guard let result, let actual, actual.uid == result.user.uid, actual.isAnonymous else { return nil }
+            return ProfileIdentity(key: actual.uid, isGuest: true)
+        }
+        guard !Task.isCancelled, let created, let actual = Auth.auth().currentUser,
+              actual.uid == created.key, actual.isAnonymous else { return nil }
+        return actual
     }
 
     /// After any successful sign-in: the identity mirror on users/{uid} that the Control Center
     /// reads (Android: onAuthenticated), with only the keys the Firestore rules let a client write.
     private func onAuthenticated() {
-        guard let user = Auth.auth().currentUser else { return }
+        guard let user = Auth.auth().currentUser, restoration.reason(for: ProfileIdentity(key: user.uid, isGuest: user.isAnonymous)) == nil else { return }
         acceptUser(user)
-        var data: [String: Any] = [
+        let data: [String: Any] = [
             "uid": user.uid,
             "userId": user.uid,
-            "email": user.email ?? "",
+            "email": String((user.email ?? "").prefix(320)),
             "lastActiveAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
-        if let name = user.displayName, !name.isEmpty { data["name"] = String(name.prefix(120)) }
+        // The mirror may be the reader's only saved profile. Its name belongs to that profile.
         Firestore.firestore().collection("users").document(user.uid).setData(data, merge: true)
     }
 
@@ -396,7 +532,10 @@ final class AuthService {
     /// never keeps an account it just created. Sign-up links, and never walks into an existing
     /// account under the birth details just typed for a new one.
     private func finishFederated(_ credential: AuthCredential, provider: Provider, isSignup: Bool) async -> AuthOutcome {
+        await tokenIssuer.waitForGuestCreation()
+        guard !Task.isCancelled else { return .cancelled }
         let auth = Auth.auth(), profiles = ProfileStore.shared
+        acceptUser(auth.currentUser)
         guard let attempt = profiles.beginAuthentication(isSignup ? .signup : .login) else {
             return .failure("Another sign-in is still finishing. Please try again in a moment.")
         }
@@ -431,17 +570,21 @@ final class AuthService {
                 if provider == .google { GIDSignIn.sharedInstance.signOut() }
                 return .failure(provider.alreadyRegistered)
             }
+            guard admitFresh(result.user, attempt: attempt) else { return .failure("Your account changed. Please try signing in again.") }
             onAuthenticated()
             guard profiles.finishAuthentication(attempt, succeeded: true, createdAccount: isSignup && isNew) else {
                 return .failure("Your account changed. Please try signing in again.")
             }
-            if isSignup { OnboardingDraft.claimForSignup(owner: result.user.uid, source: attempt.initialIdentity) }
+            if isSignup {
+                YourPersonStore.shared.claimGuestForSignup(source: attempt.initialIdentity, owner: result.user.uid)
+                OnboardingDraft.claimForSignup(owner: result.user.uid, source: attempt.initialIdentity)
+            }
             Telemetry.shared.record(.authentication(provider == .google ? .google : .apple, signup: isSignup))
             return .authenticated(profiles.lease)
         } catch {
             switch Self.code(of: error) {
             case .accountExistsWithDifferentCredential, .emailAlreadyInUse, .credentialAlreadyInUse:
-                return .failure("This email is already registered with a password. Please log in with your email and password.")
+                return .failure("This email already belongs to an account. Log in using the same method you used to create it.")
             case .networkError:
                 return .failure("Network issue during \(provider.name) Sign-In. Please check your connection and try again.")
             case .operationNotAllowed:
@@ -470,14 +613,14 @@ final class AuthService {
             "Network issue. Please check your connection and try again."
         case .tooManyRequests:
             "Too many attempts. Please wait a minute and try again."
-        case .emailAlreadyInUse, .credentialAlreadyInUse:
+        case .emailAlreadyInUse, .credentialAlreadyInUse, .accountExistsWithDifferentCredential:
             "An account with this email already exists. Please log in instead."
         case .weakPassword:
             "Please choose a stronger password with at least 6 characters."
         case .userDisabled:
             "This account has been disabled. Please contact support."
         case .userNotFound where !isSignup:
-            "We couldn't find an Orbitara account with that email. New here? Go back and slide to begin."
+            "We couldn’t sign you in with that email. Check the address or use the sign-in method you originally used."
         case .wrongPassword where !isSignup, .invalidCredential where !isSignup:
             "That email and password don't match. If you joined with Google or Apple, use that button instead."
         case .invalidEmail, .invalidCredential:

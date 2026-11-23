@@ -174,6 +174,8 @@ struct TarotReadingView: View {
     let onAsk: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
     @State private var asked: Bool
     @State private var flipped: [Bool] = []
     @State private var revealHaptic = 0
@@ -187,7 +189,7 @@ struct TarotReadingView: View {
     }
 
     private var cards: [TarotCard] {
-        let ids = spread == .daily ? (model.dailyID.map { [$0] } ?? []) : (model.canReadSpread ? model.spreadIDs : [])
+        let ids = spread == .daily ? (model.hasDaily ? model.dailyID.map { [$0] } ?? [] : []) : (model.canReadSpread ? model.spreadIDs : [])
         return ids.compactMap { id in TarotDataKt.FULL_TAROT_DECK.first { $0.id == id } }
     }
     private var allFlipped: Bool { !flipped.isEmpty && flipped.allSatisfy { $0 } && flipped.count == cards.count }
@@ -210,13 +212,18 @@ struct TarotReadingView: View {
                                 .padding(.horizontal, 24)
                                 .padding(.top, 32)
                         }
-                        cardRow
-                            .padding(.top, 32)
+                        if cards.isEmpty {
+                            unavailableReading.padding(.top, 32)
+                        } else {
+                            cardRow.padding(.top, 32)
+                        }
                         if allFlipped { readingBody.padding(.top, 40) }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 80)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
         }
@@ -260,11 +267,13 @@ struct TarotReadingView: View {
                 .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 34, lineHeight: 40, tracking: -0.2))
                 .foregroundStyle(.ink)
                 .padding(.top, 10)
+                .accessibilityAddTraits(.isHeader)
             TextField("", text: $model.draft, prompt: Text("Love, work, or a choice you're facing").foregroundStyle(Color.inkMuted), axis: .vertical)
                 .textStyle(.ritual.size(22, lineHeight: 29))
                 .foregroundStyle(.ink)
                 .tint(.gold)
                 .lineLimit(1 ... 4)
+                .accessibilityLabel("Your Tarot question")
                 .padding(.top, 22)
                 .padding(.bottom, 10)
                 .onChange(of: model.draft) { if model.draft.count > 200 { model.draft = String(model.draft.prefix(200)) } }
@@ -288,7 +297,7 @@ struct TarotReadingView: View {
                 let blank = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if model.drawSpread(withoutQuestion: blank) == .drawn {
                     flipped = [false, false, false]
-                    withAnimation(.easeInOut(duration: 0.35)) { asked = true }
+                    withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { asked = true }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -298,18 +307,39 @@ struct TarotReadingView: View {
     }
 
     private var cardRow: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 28)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                 TarotFlipCard(card: card,
                               position: spread == .daily ? nil : ["PAST", "PRESENT", "FUTURE"][min(index, 2)],
-                              flipped: index < flipped.count && flipped[index]) {
-                    guard index < flipped.count, !flipped[index] else { return }
+                              flipped: index < flipped.count && flipped[index], showsCaption: stacked) {
+                    guard active, index < flipped.count, !flipped[index] else { return }
                     withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.7)) { flipped[index] = true }
                 }
-                .frame(maxWidth: spread == .daily ? 220 : .infinity)
+                .frame(maxWidth: stacked ? 460 : spread == .daily ? 220 : .infinity)
+                .disabled(!active)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var unavailableReading: some View {
+        ContentUnavailableView {
+            Label("Your reading isn’t available", systemImage: "rectangle.portrait")
+        } description: {
+            Text(model.message ?? "Return to Tarot and open this reading again.")
+        } actions: {
+            if spread == .daily, model.isCurrent {
+                Button("Try drawing today’s card again") {
+                    guard active else { return }
+                    if model.drawDaily() == .drawn { flipped = [false] }
+                }
+                .frame(minHeight: 44)
+                .disabled(!active)
+            }
+            Button("Back to Tarot") { dismiss() }.frame(minHeight: 44)
+        }
     }
 
     @ViewBuilder private var readingBody: some View {
@@ -319,6 +349,7 @@ struct TarotReadingView: View {
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 34, lineHeight: 40, tracking: -0.2))
                     .foregroundStyle(.ink)
                     .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
                 Text(card.shortMeaning)
                     .textStyle(.ritual)
                     .foregroundStyle(.inkSecondary)
@@ -338,13 +369,15 @@ struct TarotReadingView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 24)
                 }
-                HStack {
+                let actions = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+                actions {
                     Button("Ask about it") {
                         guard active, model.hasDaily, model.dailyID == card.id else { return }
                         onAsk("I drew \(card.name) as my card for today. \(card.shortMeaning). What does it bring up for me right now, based on my chart?")
                     }
-                    Spacer()
+                    .frame(minHeight: 44)
                     ShareCardButton(input: ShareCardInput(kind: .tarot, name: ProfileStore.shared.profile?.name ?? "", cardId: card.id), title: "Share")
+                        .frame(minHeight: 44)
                 }
                 .textStyle(.todayBody.weight(.semibold))
                 .foregroundStyle(.gold)
@@ -358,7 +391,7 @@ struct TarotReadingView: View {
                 })
                 Hairline().padding(.top, 32)
                 Eyebrow("The three together").padding(.top, 22)
-                Text(TarotSynthesis.shared.synthesize(question: model.spreadQuestion, cards: cards, moonSign: nil))
+                Text(TarotSynthesis.shared.synthesize(question: model.spreadQuestion, cards: cards, moonSign: model.spreadMoonSign))
                     .textStyle(.todayReading.size(17, lineHeight: 27))
                     .foregroundStyle(.ink)
                     .padding(.top, 10)
@@ -385,7 +418,7 @@ private struct TarotSections: View {
     let sections: [TarotSection]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = 0
+    @State private var revealed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -396,6 +429,7 @@ private struct TarotSections: View {
                             Text(label.uppercased())
                                 .font(OrbitaraFont.sans(11, .semibold)).tracking(1.4)
                                 .foregroundStyle(.gold)
+                                .accessibilityAddTraits(.isHeader)
                             Rectangle().fill(.hairline).frame(height: 0.8)
                         }
                         .padding(.bottom, 10)
@@ -405,23 +439,20 @@ private struct TarotSections: View {
                             .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 24, lineHeight: 29, tracking: 0))
                             .foregroundStyle(.ink)
                             .padding(.bottom, 8)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     Text(section.body)
                         .textStyle(.todayBody)
                         .foregroundStyle(section.label == nil ? Color.ink : Color.inkSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(index < visible ? 1 : 0)
-                .offset(y: index < visible ? 0 : 12)
+                .opacity(reduceMotion || revealed ? 1 : 0)
+                .offset(y: reduceMotion || revealed ? 0 : OrbitaraMotion.revealRise)
+                .accessibilityHidden(!reduceMotion && !revealed)
+                .animation(OrbitaraMotion.reveal(index: index, reduced: reduceMotion), value: revealed)
             }
         }
-        .task {
-            if reduceMotion { visible = sections.count; return }
-            for i in 1 ... max(sections.count, 1) {
-                withAnimation(.easeOut(duration: 0.42)) { visible = i }
-                try? await Task.sleep(for: .milliseconds(120))
-            }
-        }
+        .task { revealed = true }
     }
 }
 
@@ -431,17 +462,22 @@ private struct TarotFlipCard: View {
     let card: TarotCard
     let position: String?
     let flipped: Bool
+    let showsCaption: Bool
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var cardLabel: String { position.map { $0.capitalized + " card" } ?? "Card of the day" }
 
     var body: some View {
         VStack(spacing: 8) {
             if let position {
-                Text(position).textStyle(.eyebrow).foregroundStyle(.gold)
+                Text(position).textStyle(.eyebrow).foregroundStyle(.gold).accessibilityHidden(true)
             }
             Button(action: onTap) {
                 ZStack {
                     TarotCardBack().opacity(flipped ? 0 : 1)
-                    TarotCardFront(card: card, compact: position != nil)
+                    TarotCardFront(card: card, compact: position != nil && !showsCaption)
+                        .dynamicTypeSize(showsCaption ? .large : typeSize)
                         .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
                         .opacity(flipped ? 1 : 0)
                 }
@@ -451,8 +487,25 @@ private struct TarotFlipCard: View {
                 .rotation3DEffect(.degrees(flipped ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
                 .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
             }
+            .frame(maxWidth: showsCaption ? 280 : .infinity)
             .buttonStyle(.orbitaraPress)
-            .accessibilityLabel(flipped ? card.name : "Face-down card. Tap to turn it over.")
+            .disabled(flipped)
+            .accessibilityRepresentation {
+                if flipped {
+                    Text(cardLabel + ". " + card.name + ". " + card.shortMeaning)
+                } else {
+                    Button("Turn over " + cardLabel.lowercased(), action: onTap)
+                }
+            }
+            if flipped && showsCaption {
+                VStack(spacing: 6) {
+                    Text(card.name).textStyle(.ritual.size(24, lineHeight: 30)).foregroundStyle(.ink)
+                    Text(card.shortMeaning).textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            }
         }
     }
 }
@@ -711,63 +764,5 @@ struct TarotCardFace: View {
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
         .accessibilityElement()
         .accessibilityLabel(card.name)
-    }
-}
-
-/// Numerology (Android: SoulMetricsScreen's personal year and day, NumerologyEngine): the
-/// reader's year and today in numbers, with what each is traditionally good for.
-struct NumerologyPage: View {
-    let profile: UserProfile
-    let onAsk: (String) -> Void
-
-    var body: some View {
-        let today = Calendar.current.dateComponents([.year, .month, .day], from: .now)
-        let engine = NumerologyEngine.shared
-        let year = engine.personalYear(day: Int32(profile.birthDay), month: Int32(profile.birthMonth), calendarYear: Int32(today.year ?? 2026))
-        let day = engine.personalDay(birthDay: Int32(profile.birthDay), birthMonth: Int32(profile.birthMonth),
-                                     year: Int32(today.year ?? 2026), month: Int32(today.month ?? 1), day: Int32(today.day ?? 1))
-        List {
-            if let year {
-                Section("Your personal year") {
-                    number(Int(year.int32Value), engine.personalYearMeaning(number: year.int32Value) ?? "")
-                }
-            }
-            if let day {
-                Section("Today") {
-                    number(Int(day.int32Value), engine.personalDayMeaning(number: day.int32Value) ?? "")
-                }
-            }
-            if let year {
-                Section {
-                    Button("Ask about my year") {
-                        onAsk("I'm in a personal year \(year.int32Value) in numerology. What does that mean for my year, read with my birth chart?")
-                    }
-                    .textStyle(.todayBody.weight(.semibold))
-                }
-            }
-            if year == nil {
-                ContentUnavailableView("Add your birthday to see your numbers", systemImage: "number")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Color.canvas.ignoresSafeArea())
-        .tint(.gold)
-        .navigationTitle("Numerology")
-        .navigationBarTitleDisplayMode(.large)
-    }
-
-    private func number(_ n: Int, _ meaning: String) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            Text("\(n)")
-                .font(.system(size: 54, weight: .light, design: .serif))
-                .foregroundStyle(.gold)
-                .frame(width: 56)
-            Text(meaning)
-                .textStyle(.todayBody)
-                .foregroundStyle(.ink)
-        }
-        .padding(.vertical, 6)
-        .listRowBackground(Color.card)
     }
 }

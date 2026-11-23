@@ -16,10 +16,11 @@ enum InvitePayload {
         var attribution = URLComponents()
         attribution.queryItems = [.init(name: "utm_source", value: "orbitara_app"), .init(name: "utm_medium", value: "invite"),
             .init(name: "utm_campaign", value: "friend_invite"), .init(name: "ref", value: code)]
-        var android = URLComponents()
-        android.scheme = "https"; android.host = "play.google.com"; android.path = "/store/apps/details"
-        android.queryItems = [.init(name: "id", value: "com.orbitara.astrology"), .init(name: "referrer", value: attribution.query)]
-        if let url = android.url { text += "\n\nAndroid: \(url.absoluteString)" }
+        var other = URLComponents()
+        other.scheme = "https"; other.host = "play.google.com"; other.path = "/store/apps/details"
+        other.queryItems = [.init(name: "id", value: "com.orbitara.astrology"), .init(name: "referrer", value: attribution.query)]
+        // App Review 2.3.10: no other platform is named inside the iPhone app, so the line says "Other phones".
+        if let url = other.url { text += "\n\nOther phones: \(url.absoluteString)" }
         if let raw = listing,
            let url = URL(string: raw), url.scheme == "https", url.host == "apps.apple.com",
            url.lastPathComponent.hasPrefix("id"), Int(url.lastPathComponent.dropFirst(2)) != nil,

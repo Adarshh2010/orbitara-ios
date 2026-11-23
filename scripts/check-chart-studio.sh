@@ -9,6 +9,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 xcrun swiftc "$repo_dir/Orbitara/Premium/OneTimeProduct.swift" "$repo_dir/Orbitara/Reports/ReportDocument.swift" \
   "$repo_dir/Orbitara/Reports/ReportPDFWriter.swift" "$repo_dir/Orbitara/Chart/WheelLayout.swift" \
   "$repo_dir/Orbitara/Chart/NatalGlyphs.swift" "$repo_dir/Orbitara/Chart/ChartSnapshot.swift" \
+  "$repo_dir/Orbitara/Chart/WheelAspectFacts.swift" \
   "$repo_dir/Orbitara/Sharing/ArtifactColor.swift" "$repo_dir/Orbitara/Chart/Studio/ChartStudioData.swift" "$repo_dir/Orbitara/Chart/Studio/VectorNatalWheel.swift" \
   "$repo_dir/Orbitara/Chart/Studio/ChartPosterWriter.swift" "$repo_dir/Tests/ChartStudioChecks.swift" -o "$check_dir/check-poster"
 "$check_dir/check-poster" "$fixtures" "$check_dir/proofs" "$repo_dir/Orbitara/Resources/Fonts"

@@ -4,6 +4,8 @@ import SwiftUI
 /// Content and actions follow Android's JournalSpotlight; native Back returns to the journal.
 struct JournalReader: View {
     let justSavedID: String?
+    let lease: ProfileSessionLease
+    let filter: JournalPagePolicy.Filter
     let onEdit: (JournalEntry) -> Void
     let onDelete: (JournalEntry) -> Void
     let onDiscardDraft: (JournalEntry) -> Void
@@ -12,16 +14,18 @@ struct JournalReader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var store = JournalStore.shared
     @State private var selectedID: String
-    @State private var owner = AuthService.shared.accountKey
 
-    init(initialID: String, justSavedID: String?, onEdit: @escaping (JournalEntry) -> Void,
+    init(initialID: String, justSavedID: String?, lease: ProfileSessionLease, filter: JournalPagePolicy.Filter,
+         onEdit: @escaping (JournalEntry) -> Void,
          onDelete: @escaping (JournalEntry) -> Void, onDiscardDraft: @escaping (JournalEntry) -> Void,
          onTalk: @escaping (JournalEntry) -> Void) {
         _selectedID = State(initialValue: initialID)
+        self.lease = lease
+        self.filter = filter
         self.justSavedID = justSavedID; self.onEdit = onEdit; self.onDelete = onDelete
         self.onDiscardDraft = onDiscardDraft; self.onTalk = onTalk
     }
-    private var pages: [JournalEntry] { owner == AuthService.shared.accountKey ? store.entries : [] }
+    private var pages: [JournalEntry] { ProfileStore.shared.isCurrent(lease) ? filter.entries(in: store.entries) : [] }
     private var index: Int { pages.firstIndex { $0.id == selectedID } ?? 0 }
     private var current: JournalEntry? { pages.first { $0.id == selectedID } ?? pages.first }
 
@@ -60,6 +64,7 @@ struct JournalReader: View {
                                 }
                             }
                             Button("Talk it through", systemImage: "bubble.left") { onTalk(current) }
+                                .accessibilityHint("Opens an editable draft in Ask")
                             Button("Delete entry", systemImage: "trash", role: .destructive) { onDelete(current) }
                         } label: {
                             Image(systemName: "ellipsis")
@@ -73,16 +78,19 @@ struct JournalReader: View {
         }
         .background(Color.canvas.ignoresSafeArea()).tint(.gold)
         .navigationTitle("Your page").navigationBarTitleDisplayMode(.inline)
-        .onChange(of: AuthService.shared.accountKey) { dismiss() }
-        .onChange(of: store.entries.map(\.id)) { _, ids in
-            if ids.isEmpty { dismiss() }
-            else if !ids.contains(selectedID), let first = ids.first { selectedID = first }
+        .onChange(of: ProfileStore.shared.lease) { dismiss() }
+        .onChange(of: pages.map(\.id)) { before, after in
+            if let selected = JournalPagePolicy.selection(selectedID, before: before, after: after) {
+                selectedID = selected
+            } else {
+                dismiss()
+            }
         }
     }
     private func move(_ offset: Int) {
         let target = index + offset
         guard pages.indices.contains(target) else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { selectedID = pages[target].id }
+        withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { selectedID = pages[target].id }
     }
 }
 
@@ -98,10 +106,9 @@ private struct JournalReaderPage: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(entry.date.formatted(.dateTime.weekday(.wide).hour().minute()))
                         .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    if !entry.isSavedReading {
-                        Label(entry.mood.label, systemImage: "heart")
-                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    }
+                    Label(entry.isSavedReading ? "Saved reading" : entry.mood.label,
+                          systemImage: entry.isSavedReading ? "bookmark" : "heart")
+                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 }
                 if justSaved {
                     Label("A moment, kept.", systemImage: "checkmark.circle")

@@ -38,6 +38,17 @@ func initials(for name: String) -> String {
 }
 
 extension UserProfile {
+    var hasValidBirthDate: Bool {
+        Self.isValidBirthDate(year: Int(birthYear), month: birthMonth, day: birthDay)
+    }
+
+    static func isValidBirthDate(year: Int?, month: Int, day: Int) -> Bool {
+        guard let year, (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return DateComponents(year: year, month: month, day: day).isValidDate(in: calendar)
+    }
+
     var mayAddBirthTime: Bool {
         let value = birthTime.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty || value.caseInsensitiveCompare("unknown") == .orderedSame

@@ -14,10 +14,12 @@ struct SoundView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var audio = WellnessAudio()
+    @State private var session = ProfileStore.shared.lease
     @State private var selectedHz = 432
     @State private var timerMinutes = 15
     @State private var volume: Float = 0.6
     @State private var elapsed = 0.0
+    @State private var breathElapsed = 0.0
     @State private var lastTick = ProcessInfo.processInfo.systemUptime
     @State private var finished = false
     @State private var paywall = false
@@ -48,7 +50,7 @@ struct SoundView: View {
 
     private var tones: [WellnessCopy.Tone] { WellnessCopy.shared?.tones ?? [] }
     private var tone: WellnessCopy.Tone? { tones.first { $0.hz == selectedHz } }
-    private var phaseIndex: Int { Int(elapsed) / 4 % 4 }
+    private var phaseIndex: Int { Int(breathElapsed) / 4 }
     private func title(_ hz: Int) -> String { Self.titles[hz] ?? "\(hz) Hz" }
 
     var body: some View {
@@ -61,7 +63,7 @@ struct SoundView: View {
                         heading(tone).padding(.top, 20)
                         controls.padding(.top, 12)
                         status.padding(.top, 10)
-                        BreathingTrace(elapsed: elapsed, playing: audio.isPlaying, reduceMotion: reduceMotion)
+                        BreathingTrace(elapsed: breathElapsed, playing: audio.isPlaying, reduceMotion: reduceMotion)
                             .frame(height: 32)
                         toneList.padding(.top, 18)
                         guideRow.padding(.top, 20)
@@ -82,15 +84,30 @@ struct SoundView: View {
         .tint(.gold)
         .sheet(item: $panel) { sheet($0) }
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
-        .onReceive(Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()) { _ in tick() }
+        .task(id: audio.isPlaying) {
+            while audio.isPlaying, !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                tick()
+            }
+        }
         .onChange(of: scenePhase) { _, value in if value != .active { audio.pause() } }
         .onChange(of: paywall) { _, showing in if showing { audio.pause() } }
         .onChange(of: volume) { _, value in audio.setVolume(value) }
         .onChange(of: AccountPresentation.shared.isPremium) { _, pro in
-            if !pro && locked(selectedHz) { audio.pause(); selectedHz = 432; elapsed = 0 }
+            if !pro && locked(selectedHz) {
+                audio.stop()
+                selectedHz = 432
+                resetSession()
+            }
         }
+        .onChange(of: ProfileStore.shared.lease) { audio.stop(); dismiss() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in audio.pause() }
-        .onDisappear { audio.pause(); audio.stop(); paywall = false }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+            if notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ==
+                AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { audio.pause() }
+        }
+        .onDisappear { audio.stop(); paywall = false }
+        .modifier(WellnessKeepAwake(active: audio.isPlaying && scenePhase == .active))
         .modifier(RemoteFeatureGate(key: "sound", title: "Sound"))
         #if DEBUG
         .task {
@@ -204,7 +221,7 @@ struct SoundView: View {
     }
 
     private var status: some View {
-        let text = finished ? "Session complete" : audio.isPlaying ? Self.phases[phaseIndex] : elapsed > 0 ? "Paused" : "Ready to listen"
+        let text = audio.error ?? (finished ? "Session complete" : audio.isPlaying ? Self.phases[phaseIndex] : elapsed > 0 ? "Paused" : "Ready to listen")
         let seconds = timerMinutes > 0 ? max(0, timerMinutes * 60 - Int(elapsed)) : Int(elapsed)
         let clock = String(format: "%d:%02d", seconds / 60, seconds % 60) + (timerMinutes > 0 ? " remaining" : "")
         return HStack {
@@ -410,32 +427,43 @@ struct SoundView: View {
     private func locked(_ hz: Int) -> Bool { hz != 432 && hz != 528 && !AccountPresentation.shared.isPremium }
 
     private func choose(_ hz: Int) {
+        guard ProfileStore.shared.isCurrent(session), scenePhase == .active else { return }
         guard !locked(hz) else { paywall = true; return }
         guard selectedHz != hz else { return }
+        tick()
         let wasPlaying = audio.isPlaying
         audio.stop()
         selectedHz = hz
-        elapsed = 0
-        finished = false
+        resetSession()
         lastTick = ProcessInfo.processInfo.systemUptime
         if wasPlaying { _ = audio.play("freq_\(hz)", volume: volume) }
     }
 
     private func togglePlay() {
+        guard ProfileStore.shared.isCurrent(session), scenePhase == .active else { return }
         guard !locked(selectedHz) else { paywall = true; return }
-        if audio.isPlaying { audio.pause() }
+        if audio.isPlaying { tick(); audio.pause() }
         else {
-            if finished { elapsed = 0; finished = false }
+            if finished { resetSession() }
             lastTick = ProcessInfo.processInfo.systemUptime
             _ = audio.play("freq_\(selectedHz)", volume: volume)
         }
+    }
+
+    private func resetSession() {
+        elapsed = 0
+        breathElapsed = 0
+        finished = false
     }
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         defer { lastTick = now }
         guard audio.isPlaying, scenePhase == .active else { return }
-        elapsed += max(0, now - lastTick)
+        let delta = max(0, now - lastTick)
+        let played = timerMinutes == 0 ? delta : min(delta, max(0, Double(timerMinutes * 60) - elapsed))
+        elapsed += played
+        breathElapsed = (breathElapsed + played).truncatingRemainder(dividingBy: 16)
         if timerMinutes > 0 && elapsed >= Double(timerMinutes * 60) {
             elapsed = Double(timerMinutes * 60)
             audio.pause()

@@ -11,12 +11,24 @@ nonisolated struct TarotDailyRecord: Codable, Equatable { let day: String; let c
         defaults.removeObject(forKey: "orbitara.tarot.lastDailyDate")
         defaults.removeObject(forKey: "orbitara.tarot.lastDailyId")
     }
-    func load(uid: String) -> TarotDailyRecord? {
-        defaults.data(forKey: Self.key(uid)).flatMap { try? JSONDecoder().decode(TarotDailyRecord.self, from: $0) }
+    func load(uid: String, day: String) -> TarotDailyRecord? {
+        for key in [Self.prefix(uid) + day, Self.legacyKey(uid)] {
+            if let data = defaults.data(forKey: key),
+               let record = try? JSONDecoder().decode(TarotDailyRecord.self, from: data), record.day == day {
+                return record
+            }
+        }
+        return nil
     }
     func save(uid: String, record: TarotDailyRecord) throws {
-        defaults.set(try JSONEncoder().encode(record), forKey: Self.key(uid))
+        defaults.set(try JSONEncoder().encode(record), forKey: Self.prefix(uid) + record.day)
     }
-    func clear(uid: String) { defaults.removeObject(forKey: Self.key(uid)) }
-    private static func key(_ uid: String) -> String { "orbitara.tarot.daily.\(uid)" }
+    func clear(uid: String) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.prefix(uid)) {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.removeObject(forKey: Self.legacyKey(uid))
+    }
+    private static func prefix(_ uid: String) -> String { "orbitara.tarot.receipt.\(uid.utf8.count):\(uid)." }
+    private static func legacyKey(_ uid: String) -> String { "orbitara.tarot.daily.\(uid)" }
 }

@@ -12,6 +12,7 @@ struct BirthDetailsView: View {
     @Binding var stage: Int
     let onNext: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var birthday: Date
     @State private var birthdayChosen: Bool
     @State private var confirming = false
@@ -53,7 +54,7 @@ struct BirthDetailsView: View {
             default: genderQuestion
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: stage)
+        .animation(OrbitaraMotion.animation(.standard, reduced: reduceMotion), value: stage)
     }
 
     private var nameQuestion: some View {
@@ -96,10 +97,10 @@ struct BirthDetailsView: View {
                         stage = 2
                     }
                 )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.9), value: confirming)
+        .animation(OrbitaraMotion.animation(.standard, reduced: reduceMotion), value: confirming)
         .transition(.opacity)
     }
 

@@ -9,6 +9,7 @@ struct CelestialThemeSwitch: View {
     var height: CGFloat = 38
 
     @Environment(Appearance.self) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragProgress: CGFloat?
 
     private var progress: CGFloat { dragProgress ?? (appearance.isDark ? 1 : 0) }
@@ -28,13 +29,15 @@ struct CelestialThemeSwitch: View {
         .overlay(
             Capsule().strokeBorder(borderColor, lineWidth: 0.8)
         )
-        .contentShape(Capsule())
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
         .onTapGesture { set(dark: !appearance.isDark) }
         .gesture(drag)
-        .animation(.spring(response: 0.45, dampingFraction: 1), value: appearance.isDark)
+        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 1), value: appearance.isDark)
         .sensoryFeedback(.impact(weight: .medium), trigger: appearance.isDark)
         .accessibilityElement()
-        .accessibilityLabel(appearance.isDark ? "Night mode" : "Day mode")
+        .accessibilityLabel("Appearance")
+        .accessibilityValue(appearance.isDark ? "Night mode" : "Day mode")
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction { set(dark: !appearance.isDark) }
     }

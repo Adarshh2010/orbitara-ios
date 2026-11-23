@@ -45,6 +45,8 @@ nonisolated struct AdminPreview: Equatable {
     var forecast2027Unlocked: Bool { previews.value?.forecast ?? live.forecast2027Unlocked }
     var questionsAvailable: Int? { previews.value?.questions ?? live.questionsAvailable }
     var walletQuestions: Int? { previews.value?.questions ?? live.walletQuestions }
+    var dailyQuestionsCap: Int? { previews.isActive ? nil : live.dailyQuestionsCap }
+    var dailyQuestionsRemaining: Int? { previews.isActive ? nil : live.dailyQuestionsRemaining }
     var compatibilityReportsAvailable: Int? { previews.value?.reports ?? live.compatibilityReportsAvailable }
     var compatibilityReportsGranted: Int? { previews.value?.reports ?? live.compatibilityReportsGranted }
     var referralBonusesPaid: Int? { live.referralBonusesPaid }

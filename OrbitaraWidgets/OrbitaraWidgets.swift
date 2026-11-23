@@ -188,11 +188,12 @@ struct MoonEntry: TimelineEntry {
     let percent: Int
     let waxing: Bool
     let sign: String
+    let nextPhase: String
 }
 
 struct MoonProvider: TimelineProvider {
     func placeholder(in context: Context) -> MoonEntry {
-        MoonEntry(date: .now, phase: "Waxing Gibbous", percent: 78, waxing: true, sign: "Pisces")
+        MoonEntry(date: .now, phase: "Waxing Gibbous", percent: 78, waxing: true, sign: "Pisces", nextPhase: "Full Moon in 3 days")
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MoonEntry) -> Void) {
@@ -215,7 +216,8 @@ struct MoonProvider: TimelineProvider {
             epochMs: Int64(date.timeIntervalSince1970 * 1000),
             placeLabel: ""
         )
-        return MoonEntry(date: date, phase: moon.phaseName, percent: Int(moon.illuminatedPercent), waxing: moon.isWaxing, sign: moon.moonSignWestern)
+        return MoonEntry(date: date, phase: moon.phaseName, percent: Int(moon.illuminatedPercent), waxing: moon.isWaxing,
+                         sign: moon.moonSignWestern, nextPhase: MoonPhaseCopy.shared.nextPhaseLine(ageDays: moon.ageDays))
     }
 }
 
@@ -225,7 +227,7 @@ struct MoonWidget: Widget {
             MoonWidgetView(entry: entry)
         }
         .configurationDisplayName("Moon tonight")
-        .description("The Moon's phase, how much is lit, and the sign it is in.")
+        .description("The Moon's phase, how much is lit, its sign, and when the next full or new Moon arrives.")
         .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryInline, .accessoryRectangular])
     }
 }
@@ -260,10 +262,11 @@ struct MoonWidgetView: View {
             case .accessoryRectangular:
                 HStack(spacing: 8) {
                     Image(systemName: symbol).font(.system(size: 26)).widgetAccentable()
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(entry.phase).font(.system(.headline, design: .serif))
                         Text("\(entry.percent)% lit" + (entry.sign.isEmpty ? "" : " · in \(entry.sign)"))
                             .font(.caption)
+                        Text(entry.nextPhase).font(.caption2).foregroundStyle(Palette.gold).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,10 +288,17 @@ struct MoonWidgetView: View {
                     Text("\(entry.percent)% lit" + (entry.sign.isEmpty ? "" : " · \(entry.sign)"))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted(scheme))
+                    Text(entry.nextPhase)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Moon tonight: \(entry.phase), \(entry.percent)% lit\(entry.sign.isEmpty ? "" : ", in \(entry.sign)"). \(entry.nextPhase).")
         .containerBackground(for: .widget) {
             Palette.night
         }

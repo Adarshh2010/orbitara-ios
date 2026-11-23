@@ -6,9 +6,14 @@ extension DailyReadingSelectionStore {
 }
 
 enum DailyReadingChoiceBridge {
+    static func guide(_ choice: DailyReadingChoice) -> ReadingBasisGuideData? {
+        guard let sign = choice.sign,
+              let raw = ReadingBasisGuide.shared.presentJson(basis: choice.selected, sign: sign) else { return nil }
+        return try? JSONDecoder().decode(ReadingBasisGuideData.self, from: Data(raw.utf8))
+    }
     static func resolve(saved: String?, sun: String, chart: ChartSnapshot?) -> DailyReadingChoice? {
         let raw = DailyReadingSelectionPolicy.shared.resolveJson(saved: saved, legacyRising: false,
-            sun: sun, moon: chart?.moon, rising: chart?.rising)
+            sun: chart?.sun ?? sun, moon: chart?.moon, rising: chart?.rising)
         return try? JSONDecoder().decode(DailyReadingChoice.self, from: Data(raw.utf8))
     }
 
@@ -16,9 +21,8 @@ enum DailyReadingChoiceBridge {
     static func sign(profile: UserProfile) async -> String? {
         let owner = AuthService.shared.accountKey
         let saved = DailyReadingSelectionStore.shared.saved
-        let sun = SunSign.name(month: profile.birthMonth, day: profile.birthDay)
-        let needsChart = resolve(saved: saved, sun: sun, chart: nil)?.requested != "SUN"
-        let chart = needsChart ? await ChartSnapshotBridge.prepare(ChartBirthInput(profile)) : nil
+        let sun = SunSign.name(profile: profile)
+        let chart = await ChartSnapshotBridge.prepare(ChartBirthInput(profile))
         guard !Task.isCancelled, owner == AuthService.shared.accountKey,
               profile == ProfileStore.shared.profile, saved == DailyReadingSelectionStore.shared.saved else { return nil }
         return resolve(saved: saved, sun: sun, chart: chart)?.sign

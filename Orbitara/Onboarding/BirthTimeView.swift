@@ -7,6 +7,7 @@ struct BirthTimeView: View {
     @Binding var profile: UserProfile
     let onNext: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hour: Int
     @State private var minute: Int
     @State private var isAm: Bool
@@ -45,11 +46,11 @@ struct BirthTimeView: View {
                     if known {
                         AstronomicalTimeInstrument(hour: $hour, minute: $minute, isAm: $isAm)
                             .padding(.top, 14)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                     }
 
                     Button {
-                        withAnimation(.easeInOut(duration: 0.25)) { known.toggle() }
+                        withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { known.toggle() }
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: known ? "circle" : "largecircle.fill.circle")
@@ -70,7 +71,7 @@ struct BirthTimeView: View {
                         .padding(.vertical, 12)
                         .padding(.horizontal, 14)
                         .background(Color.cardInset, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(known ? Color.separator : Color.gold.opacity(0.4), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(known ? Color.lineSeparator : Color.gold.opacity(0.4), lineWidth: 1))
                     }
                     .buttonStyle(.orbitaraPress)
                     .padding(.top, 16)
@@ -134,7 +135,7 @@ struct AstronomicalTimeInstrument: View {
             }
             Button(standardPicker ? "Switch to astronomical dial" : "Switch to standard picker") {
                 tick += 1
-                withAnimation(.easeInOut(duration: 0.25)) { standardPicker.toggle() }
+                withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { standardPicker.toggle() }
             }
             .textStyle(.bodySmall)
             .foregroundStyle(Color.gold.opacity(0.9))
@@ -175,7 +176,7 @@ struct AstronomicalTimeInstrument: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 2)
                 .background(selected ? Color.gold.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Color.gold : Color.separator.opacity(0.4), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Color.gold : Color.lineSeparator.opacity(0.4), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -222,8 +223,8 @@ struct AstronomicalTimeInstrument: View {
             let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
             let rOuter = c.x - 18, rInner = c.x - 46
             func ring(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) }
-            ctx.stroke(ring(rOuter), with: .color(dark ? Color.gold.opacity(0.12) : Color.separator.opacity(0.4)), lineWidth: 0.8)
-            ctx.stroke(ring(rInner), with: .color(dark ? Color.gold.opacity(0.18) : Color.separator.opacity(0.6)), lineWidth: 1)
+            ctx.stroke(ring(rOuter), with: .color(dark ? Color.gold.opacity(0.12) : Color.lineSeparator.opacity(0.4)), lineWidth: 0.8)
+            ctx.stroke(ring(rInner), with: .color(dark ? Color.gold.opacity(0.18) : Color.lineSeparator.opacity(0.6)), lineWidth: 1)
             for i in 0 ..< 60 {
                 let a = Double(i * 6 - 90) * .pi / 180
                 let major = i % 5 == 0
@@ -233,7 +234,7 @@ struct AstronomicalTimeInstrument: View {
                 p.addLine(to: CGPoint(x: c.x + rOuter * cos(a), y: c.y + rOuter * sin(a)))
                 let color: Color = major && adjustingMinutes ? Color.gold.opacity(0.85)
                     : major ? Color.ink.opacity(0.4)
-                    : adjustingMinutes ? Color.gold.opacity(0.3) : Color.separator.opacity(0.35)
+                    : adjustingMinutes ? Color.gold.opacity(0.3) : Color.lineSeparator.opacity(0.35)
                 ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: major ? 1.5 : 0.8, lineCap: .round))
             }
             for h in 1 ... 12 {

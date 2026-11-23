@@ -12,16 +12,22 @@ struct JournalView: View {
     @State private var toDelete: JournalDeleteRequest?
     @State private var draftToDiscard: JournalDraftRequest?
     @State private var journalError: String?
-    @State private var readingID: String?
+    @State private var reading: JournalReaderRoute?
+    @State private var spotlightID: String?
+    @State private var pagesMode = PagesMode.spotlight
+    @State private var pageFilter = JournalPagePolicy.Filter()
     @State private var justSavedID: String?
     @State private var pendingReader: JournalDraftRequest?
     @AppStorage("orbitara.journal.theme") private var themeKey = JournalTheme.yourDay.rawValue
     @State private var promptOffset = 0
 
+    private enum PagesMode: String, CaseIterable { case spotlight = "Spotlight", all = "All entries" }
+
     private var theme: JournalTheme { JournalTheme(rawValue: themeKey) ?? .yourDay }
     private var prompt: String { theme.question(on: .now, offset: promptOffset) }
 
     var body: some View {
+        let lease = ProfileStore.shared.lease
         NavigationStack {
             List {
                 TabPageTitle("Journal") {
@@ -38,6 +44,7 @@ struct JournalView: View {
                         Image(systemName: "square.and.pencil").font(.system(size: 19)).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("New entry")
+                    .disabled(store.loadFailed)
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Color.clear)
@@ -88,34 +95,29 @@ struct JournalView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 8, trailing: 24))
-                    }
-
-                    ForEach(store.entries) { entry in
-                        JournalEntryRow(entry: entry,
-                                        hasDraft: store.hasDraft(for: entry.id),
-                                        onRead: { justSavedID = nil; readingID = entry.id },
-                                        onEdit: { edit(entry) },
-                                        onDelete: { requestDelete(entry) },
-                                        onDiscardDraft: { requestDiscard(entry.id) },
-                                        onTalk: { talk(about: entry) })
+                    } else {
+                        pagesPicker
                             .listRowBackground(Color.clear)
-                            .listRowSeparatorTint(Color.hairline)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Delete", systemImage: "trash", role: .destructive) { requestDelete(entry) }
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 8, trailing: 24))
+                        if pagesMode == .spotlight {
+                            JournalSpotlight(entries: store.entries, selectedID: $spotlightID) {
+                                openReader($0, lease: lease)
                             }
-                            .swipeActions(edge: .leading) {
-                                if !entry.isSavedReading {
-                                    Button("Edit", systemImage: "pencil") { edit(entry) }
-                                        .tint(.gold)
-                                }
-                            }
+                            .id(lease)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 24, bottom: 12, trailing: 24))
+                        } else {
+                            allEntries(lease: lease)
+                        }
                     }
                 }
-            }
                 PageEnd()
                     .padding(.top, 40)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+            }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background {
@@ -133,20 +135,23 @@ struct JournalView: View {
             .sensoryFeedback(.selection, trigger: composing?.id)
             .fullScreenCover(item: $composing, onDismiss: showSavedPage) { session in
                 JournalComposer(session: session) { id in
-                    pendingReader = JournalDraftRequest(originalID: id, owner: session.owner)
+                    pendingReader = JournalDraftRequest(originalID: id, lease: session.lease)
                 }
             }
-            .navigationDestination(item: $readingID) { id in
-                JournalReader(initialID: id, justSavedID: justSavedID, onEdit: edit,
-                    onDelete: requestDelete, onDiscardDraft: { requestDiscard($0.id) }, onTalk: { entry in
-                        readingID = nil; talk(about: entry)
+            .navigationDestination(item: $reading) { route in
+                JournalReader(initialID: route.id, justSavedID: justSavedID, lease: route.lease, filter: route.filter,
+                    onEdit: { edit($0, lease: route.lease) },
+                    onDelete: { requestDelete($0, lease: route.lease) },
+                    onDiscardDraft: { requestDiscard($0.id, lease: route.lease) }, onTalk: { entry in
+                        talk(about: entry, lease: route.lease)
                     })
-                    .id(id)
+                    .id(route)
             }
             .confirmationDialog("Delete this entry?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
                                 titleVisibility: .visible, presenting: toDelete) { request in
                 Button("Delete", role: .destructive) {
-                    do { try store.delete(request.entry.id, expectedAccount: request.owner) }
+                    guard ProfileStore.shared.isCurrent(request.lease) else { return }
+                    do { try store.delete(request.entry.id, expectedAccount: request.lease.owner) }
                     catch { journalError = "Couldn't delete the entry. Your saved words are still there. Please try again." }
                 }
             } message: { _ in
@@ -155,7 +160,8 @@ struct JournalView: View {
             .confirmationDialog("Discard this draft?", isPresented: Binding(get: { draftToDiscard != nil }, set: { if !$0 { draftToDiscard = nil } }),
                                 titleVisibility: .visible, presenting: draftToDiscard) { request in
                 Button("Discard draft", role: .destructive) {
-                    do { try store.discardDraft(originalID: request.originalID, expectedAccount: request.owner) }
+                    guard ProfileStore.shared.isCurrent(request.lease) else { return }
+                    do { try store.discardDraft(originalID: request.originalID, expectedAccount: request.lease.owner) }
                     catch { journalError = "Couldn't discard the draft. Please try again." }
                 }
             } message: { request in
@@ -164,14 +170,80 @@ struct JournalView: View {
             .alert("Journal", isPresented: Binding(get: { journalError != nil }, set: { if !$0 { journalError = nil } })) {
                 Button("OK", role: .cancel) { journalError = nil }
             } message: { Text(journalError ?? "Please try again.") }
-            .task(id: AuthService.shared.accountKey) { store.reload() }
-            .onChange(of: AuthService.shared.accountKey) {
-                composing = nil; readingID = nil; pendingReader = nil; justSavedID = nil
+            .task(id: lease) { store.reload() }
+            .onChange(of: lease) {
+                composing = nil; reading = nil; pendingReader = nil; justSavedID = nil
+                spotlightID = nil; pagesMode = .spotlight; pageFilter = .init()
                 toDelete = nil; draftToDiscard = nil; journalError = nil
             }
             .appliesNavigationInset()
         }
         .measuresNavigationInset()
+        .fullPageNavigation(reading != nil || composing != nil)
+    }
+
+    private var pagesPicker: some View {
+        let picker = Picker("Journal view", selection: $pagesMode) {
+            ForEach(PagesMode.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        return Group {
+            if dynamicTypeSize >= .xxLarge { picker.pickerStyle(.menu) }
+            else { picker.pickerStyle(.segmented) }
+        }
+        .frame(minHeight: 44, alignment: .leading)
+    }
+
+    @ViewBuilder private func allEntries(lease: ProfileSessionLease) -> some View {
+        let matches = pageFilter.entries(in: store.entries)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.inkMuted).accessibilityHidden(true)
+                TextField("Search journal", text: $pageFilter.query)
+                    .textStyle(.todayBody)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                if !pageFilter.query.isEmpty {
+                    Button { pageFilter.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Clear journal search")
+                }
+            }
+            .frame(minHeight: 48).padding(.horizontal, 12)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+            Picker("Entry type", selection: $pageFilter.kind) {
+                ForEach(JournalPagePolicy.EntryKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.menu).frame(minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 6, trailing: 24))
+
+        if matches.isEmpty {
+            Text("No entries match your search.")
+                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+        ForEach(matches) { entry in
+            JournalEntryRow(entry: entry, hasDraft: store.hasDraft(for: entry.id),
+                            onRead: { openReader(entry, lease: lease, filter: pageFilter) },
+                            onEdit: { edit(entry, lease: lease) },
+                            onDelete: { requestDelete(entry, lease: lease) },
+                            onDiscardDraft: { requestDiscard(entry.id, lease: lease) },
+                            onTalk: { talk(about: entry, lease: lease) })
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(Color.hairline)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { requestDelete(entry, lease: lease) }
+                }
+                .swipeActions(edge: .leading) {
+                    if !entry.isSavedReading {
+                        Button("Edit", systemImage: "pencil") { edit(entry, lease: lease) }.tint(.gold)
+                    }
+                }
+        }
     }
 
     /// Today's page (Android: JournalHome's daily prompt): the date, a theme to write in, one
@@ -302,28 +374,45 @@ struct JournalView: View {
         case .idle: "Sync journal with your account"
         }
     }
-    private func edit(_ entry: JournalEntry) { open(originalID: entry.id, prompt: entry.astrologicalContext) }
+    private func openReader(_ entry: JournalEntry, lease: ProfileSessionLease, filter: JournalPagePolicy.Filter = .init()) {
+        guard router.tab == .journal, ProfileStore.shared.isCurrent(lease),
+              store.entries.contains(where: { $0.id == entry.id }) else { return }
+        justSavedID = nil
+        reading = JournalReaderRoute(id: entry.id, lease: lease, filter: filter)
+    }
+
+    private func edit(_ entry: JournalEntry, lease: ProfileSessionLease) {
+        guard ProfileStore.shared.isCurrent(lease), router.tab == .journal else { return }
+        open(originalID: entry.id, prompt: entry.astrologicalContext)
+    }
     private func open(originalID: String?, prompt: String) {
-        let owner = AuthService.shared.accountKey
-        do { composing = JournalComposition(draft: try store.openDraft(originalID: originalID, prompt: prompt, expectedAccount: owner), owner: owner) }
+        let lease = ProfileStore.shared.lease
+        do {
+            let draft = try store.openDraft(originalID: originalID, prompt: prompt, expectedAccount: lease.owner)
+            composing = JournalComposition(draft: draft, lease: lease)
+        }
         catch JournalStore.Failure.entryChanged {
             journalError = "This entry changed. Discard its old draft to begin again from the saved page."
         } catch { journalError = "Couldn't open your draft. Your saved pages haven't been removed. Please try again after unlocking your iPhone." }
     }
-    private func requestDelete(_ entry: JournalEntry) {
-        toDelete = JournalDeleteRequest(entry: entry, owner: AuthService.shared.accountKey)
+    private func requestDelete(_ entry: JournalEntry, lease: ProfileSessionLease) {
+        guard ProfileStore.shared.isCurrent(lease), router.tab == .journal else { return }
+        toDelete = JournalDeleteRequest(entry: entry, lease: lease)
     }
-    private func requestDiscard(_ originalID: String?) {
-        draftToDiscard = JournalDraftRequest(originalID: originalID, owner: AuthService.shared.accountKey)
+    private func requestDiscard(_ originalID: String?, lease: ProfileSessionLease) {
+        guard ProfileStore.shared.isCurrent(lease), router.tab == .journal else { return }
+        draftToDiscard = JournalDraftRequest(originalID: originalID, lease: lease)
     }
     private func showSavedPage() {
         defer { pendingReader = nil }
-        guard let request = pendingReader, request.owner == AuthService.shared.accountKey,
+        guard let request = pendingReader, ProfileStore.shared.isCurrent(request.lease), router.tab == .journal,
               let id = request.originalID, store.entries.contains(where: { $0.id == id }) else { return }
-        justSavedID = id; readingID = id
+        justSavedID = id
+        reading = JournalReaderRoute(id: id, lease: request.lease)
     }
     private var draftCard: some View {
-        TodayCard(padding: 16) {
+        let lease = ProfileStore.shared.lease
+        return TodayCard(padding: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Button { newEntry(prompt: nil) } label: {
                     Label("Continue your draft", systemImage: "square.and.pencil")
@@ -334,18 +423,17 @@ struct JournalView: View {
                 .buttonStyle(.plain)
                 Text("Your unfinished words are saved on this iPhone.")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                Button("Discard draft", role: .destructive) { requestDiscard(nil) }
+                Button("Discard draft", role: .destructive) { requestDiscard(nil, lease: lease) }
                     .frame(minHeight: 44)
             }
         }
     }
 
-    /// "Talk it through": the entry goes to Ask as a question (Android: onAskAboutEntry).
-    private func talk(about entry: JournalEntry) {
-        let question = entry.isSavedReading
-            ? "I saved this reading: \"\(entry.content)\". Help me reflect on it without treating the reading as verified facts."
-            : "Here is something I wrote in my journal: \"\(entry.content)\". Help me reflect on it."
-        router.send(question, topic: "Astrology")
+    private func talk(about entry: JournalEntry, lease: ProfileSessionLease) {
+        guard ProfileStore.shared.isCurrent(lease), router.tab == .journal,
+              let current = store.entries.first(where: { $0.id == entry.id }) else { return }
+        reading = nil
+        router.askDraft(JournalPagePolicy.reflectionDraft(current.content, savedReading: current.isSavedReading))
     }
 }
 
@@ -376,13 +464,11 @@ private struct JournalEntryRow: View {
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !entry.isSavedReading {
-                        if !dynamicTypeSize.isAccessibilitySize {
-                            Text("  ·  ").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                                .accessibilityHidden(true)
-                        }
-                        Eyebrow(entry.mood.label, color: Color.gold.opacity(0.85))
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Text("  ·  ").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                            .accessibilityHidden(true)
                     }
+                    Eyebrow(entry.isSavedReading ? "Saved reading" : entry.mood.label, color: Color.gold.opacity(0.85))
                 }
                 .accessibilityElement(children: .combine)
                 Spacer()
@@ -429,6 +515,7 @@ private struct JournalEntryRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint("Opens an editable draft in Ask")
             .padding(.top, 8)
             .padding(.bottom, 4)
             ShareCardButton(input: ShareCardInput(kind: .journal, body: entry.content, date: entry.date.formatted(.dateTime.day().month(.wide).year())), title: "Share an excerpt")
@@ -444,19 +531,25 @@ private struct JournalEntryRow: View {
     }
 }
 
+private struct JournalReaderRoute: Hashable {
+    let id: String
+    let lease: ProfileSessionLease
+    var filter = JournalPagePolicy.Filter()
+}
+
 private struct JournalComposition: Identifiable {
     let draft: JournalStore.Draft
-    let owner: String
+    let lease: ProfileSessionLease
     var id: String { draft.entry.id }
 }
 private struct JournalDeleteRequest: Identifiable {
     let entry: JournalEntry
-    let owner: String
+    let lease: ProfileSessionLease
     var id: String { entry.id }
 }
 private struct JournalDraftRequest: Identifiable {
     let originalID: String?
-    let owner: String
+    let lease: ProfileSessionLease
     var id: String { originalID ?? "new" }
 }
 
@@ -464,7 +557,9 @@ private struct JournalDraftRequest: Identifiable {
 /// Discard removes the draft. The prompt, moods and growing editor share one scrolling area.
 private struct JournalComposer: View {
     private let original: JournalEntry?
-    private let owner: String
+    private let lease: ProfileSessionLease
+    private var owner: String { lease.owner }
+    private var ownsSession: Bool { ProfileStore.shared.isCurrent(lease) }
     let onSaved: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -482,7 +577,7 @@ private struct JournalComposer: View {
 
     init(session: JournalComposition, onSaved: @escaping (String) -> Void) {
         _entry = State(initialValue: session.draft.entry)
-        original = session.draft.original; owner = session.owner; self.onSaved = onSaved
+        original = session.draft.original; lease = session.lease; self.onSaved = onSaved
     }
     private var isNew: Bool { original == nil }
     private var blank: Bool { entry.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -490,7 +585,7 @@ private struct JournalComposer: View {
         guard let original else { return false }
         return JournalStore.shared.entries.first { $0.id == original.id } != original
     }
-    private var canSave: Bool { owner == AuthService.shared.accountKey && !saving && !finished && !blank && !conflicted }
+    private var canSave: Bool { ownsSession && !saving && !finished && !blank && !conflicted }
     private var draft: JournalStore.Draft { JournalStore.Draft(entry: entry, original: original) }
     private var wordCount: Int { entry.content.split(whereSeparator: \.isWhitespace).count }
 
@@ -570,21 +665,22 @@ private struct JournalComposer: View {
         .interactiveDismissDisabled(!finished)
         .sensoryFeedback(.success, trigger: saved)
         .onChange(of: saveError) { _, value in saveErrorFocused = value != nil }
-        .onChange(of: AuthService.shared.accountKey) { finished = true; dismiss() }
+        .onChange(of: ProfileStore.shared.lease) { finished = true; dismiss() }
         .task(id: entry) {
             draftSaved = false
             do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-            guard !Task.isCancelled, !finished, !saving, owner == AuthService.shared.accountKey else { return }
+            guard !Task.isCancelled, !finished, !saving, ownsSession else { return }
             _ = persistDraft()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && !finished { _ = persistDraft() }
         }
         .onDisappear {
-            if !finished && owner == AuthService.shared.accountKey { _ = persistDraft() }
+            if !finished && ownsSession { _ = persistDraft() }
         }
         .confirmationDialog("Discard this draft?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
             Button("Discard draft", role: .destructive) {
+                guard ownsSession else { return }
                 do {
                     try JournalStore.shared.discardDraft(originalID: original?.id, expectedAccount: owner)
                     finished = true; dismiss()
@@ -596,7 +692,7 @@ private struct JournalComposer: View {
         }
     }
     private func persistDraft() -> Bool {
-        guard owner == AuthService.shared.accountKey else { return false }
+        guard ownsSession else { return false }
         do {
             try JournalStore.shared.saveDraft(draft, expectedAccount: owner)
             draftSaved = true; saveError = nil
@@ -630,7 +726,7 @@ private struct JournalComposer: View {
         }
     }
     private func saveCopy() {
-        guard !saving, !finished, !blank, owner == AuthService.shared.accountKey else { return }
+        guard !saving, !finished, !blank, ownsSession else { return }
         saving = true
         defer { saving = false }
         do {
@@ -653,7 +749,7 @@ private struct MoodWords: View {
                 ForEach(JournalMood.allCases, id: \.self) { mood in
                     let isSelected = mood == selected
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = mood }
+                        withAnimation(OrbitaraMotion.animation(.quick, reduced: reduceMotion)) { selected = mood }
                     } label: {
                         VStack(spacing: 4) {
                             Text(mood.label)
@@ -667,7 +763,7 @@ private struct MoodWords: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.orbitaraRowPress)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .sensoryFeedback(.selection, trigger: isSelected)
                 }

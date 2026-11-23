@@ -10,20 +10,23 @@ import SwiftUI
 /// The thought is never persisted or sent by this view. It leaves only if the reader taps
 /// "Talk it through", which hands it to Ask.
 struct OrbaView: View {
-    private enum Phase { case input, breathing, complete }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase = Phase.input
-    @State private var thought = ""
-    @State private var elapsed = 0.0
-    @State private var lastTick = ProcessInfo.processInfo.systemUptime
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var model = OrbaSessionBridge.make()
     @State private var muted = false
     @State private var audio = WellnessAudio()
     @FocusState private var writing: Bool
     let onTalk: (String) -> Void
 
-    private var progress: Double { min(1, elapsed / 60) }
+    private var phase: OrbaSession.Phase { model.phase }
+    private var thought: String {
+        get { model.thought }
+        nonmutating set { model.thought = newValue }
+    }
+    private var elapsed: Double { model.elapsed }
+    private var progress: Double { model.progress }
     private var line: String {
         WellnessCopy.shared?.timeline.first(where: { progress >= $0.start && progress < $0.end })?.text
             ?? "You are here. That is enough."
@@ -57,6 +60,7 @@ struct OrbaView: View {
                 case .input: input
                 case .breathing: experience
                 case .complete: completion
+                case .closed: Color.clear
                 }
             }
             .transition(.opacity)
@@ -77,14 +81,30 @@ struct OrbaView: View {
         .animation(.easeInOut(duration: 0.7), value: phase)
         .preferredColorScheme(.dark)
         .tint(.gold)
-        .onAppear { if !muted { _ = audio.play("orba_piano", volume: 0.35) } }
-        .onReceive(Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()) { _ in tick() }
-        .onChange(of: scenePhase) { _, value in
-            if value != .active { audio.pause() } else if !muted, phase != .complete { _ = audio.play("orba_piano", volume: 0.35) }
-            lastTick = ProcessInfo.processInfo.systemUptime
+        .onAppear { model.setForeground(scenePhase == .active) }
+        .task(id: phase) {
+            while phase == .breathing, !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                model.tick(at: ProcessInfo.processInfo.systemUptime)
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in audio.pause() }
-        .onDisappear { audio.pause(); audio.stop(); thought = "" }
+        .onChange(of: phase) { if phase == .complete { audio.stop() } }
+        .onChange(of: scenePhase) { _, value in
+            model.setForeground(value == .active)
+            if value != .active { audio.pause() }
+            else { resumeAudio() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            if notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ==
+                AVAudioSession.InterruptionType.began.rawValue { silenceAudio() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+            if notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ==
+                AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { silenceAudio() }
+        }
+        .onChange(of: ProfileStore.shared.lease) { model.close(); audio.stop() }
+        .onDisappear { model.close(); audio.stop() }
+        .modifier(WellnessKeepAwake(active: phase == .breathing && scenePhase == .active))
         .modifier(RemoteFeatureGate(key: "orba", title: "Orba"))
         .sensoryFeedback(.success, trigger: phase == .complete)
         #if DEBUG
@@ -112,60 +132,67 @@ struct OrbaView: View {
     }
 
     private var input: some View {
-        VStack(spacing: 0) {
-            HStack { closeButton("Close Orba") { dismiss() }; Spacer() }
-                .padding(.horizontal, 8)
-            VStack(spacing: 10) {
-                Text("Set down one thought")
-                    .font(OrbitaraFont.serif(writing ? 24 : 32))
-                    .foregroundStyle(.ink)
-                    .accessibilityAddTraits(.isHeader)
-                if !writing {
-                    Text("Write what is on your mind. For the next minute, just breathe and watch it drift away.")
-                        .textStyle(.todayBody.size(15, lineHeight: 22))
-                        .foregroundStyle(.inkSecondary)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack { closeButton("Close Orba") { dismiss() }; Spacer() }
+                        .padding(.horizontal, 8)
+                    VStack(spacing: 10) {
+                        Text("Set down one thought")
+                            .font(OrbitaraFont.serif(writing ? 24 : 32))
+                            .foregroundStyle(.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        if !writing {
+                            Text("Write what is on your mind. For the next minute, just breathe and watch it drift away.")
+                                .textStyle(.todayBody.size(15, lineHeight: 22))
+                                .foregroundStyle(.inkSecondary)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+                    .padding(.top, writing ? 4 : 20)
+                    Spacer(minLength: 12)
+                    OrbaDisc(text: "", progress: 0, firm: !thought.trimmingCharacters(in: .whitespaces).isEmpty, breathe: !reduceMotion)
+                        .frame(width: 280, height: 280)
+                        .scaleEffect(writing ? 0.65 : 1)
+                    Spacer(minLength: 12)
+                    VStack(spacing: 16) {
+                        TextField("", text: Binding(get: { model.thought }, set: { model.thought = $0 }), prompt: Text(placeholder).foregroundStyle(Color.inkMuted))
+                            .textStyle(.todayBody)
+                            .foregroundStyle(.ink)
+                            .focused($writing)
+                            .submitLabel(.done)
+                            .onSubmit { begin() }
+                            .privacySensitive()
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.lineSeparator, lineWidth: 0.8))
+                            .accessibilityLabel("The thought you want to set down")
+                        if !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            PrimaryPill("Begin") { begin() }
+                                .frame(minWidth: 160)
+                                .transition(.opacity)
+                        }
+                        if !writing {
+                            Text("Inspired by pixelthoughts.co")
+                                .font(OrbitaraFont.custom(.sans, size: 11, italic: true))
+                                .foregroundStyle(.inkMuted)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, writing ? 8 : 24)
+                    .animation(.easeOut(duration: 0.3), value: thought.isEmpty)
+                }
+                .frame(minHeight: geometry.size.height)
+                .animation(.spring(response: 0.4, dampingFraction: 1), value: writing)
+                .onAppear {
+                    Task { try? await Task.sleep(for: .seconds(0.5)); if DebugLaunch.live == false { writing = true } }
                 }
             }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 28)
-            .padding(.top, writing ? 4 : 20)
-            Spacer(minLength: 12)
-            OrbaDisc(text: "", progress: 0, firm: !thought.trimmingCharacters(in: .whitespaces).isEmpty, breathe: !reduceMotion)
-                .frame(width: 280, height: 280)
-                .scaleEffect(writing ? 0.65 : 1)
-            Spacer(minLength: 12)
-            VStack(spacing: 16) {
-                TextField("", text: $thought, prompt: Text(placeholder).foregroundStyle(Color.inkMuted))
-                    .textStyle(.todayBody)
-                    .foregroundStyle(.ink)
-                    .focused($writing)
-                    .submitLabel(.done)
-                    .onSubmit { begin() }
-                    .privacySensitive()
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .background(Color.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.separator, lineWidth: 0.8))
-                    .accessibilityLabel("The thought you want to set down")
-                    .onChange(of: thought) { _, value in if value.count > 400 { thought = String(value.prefix(400)) } }
-                if !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    PrimaryPill("Begin") { begin() }
-                        .frame(minWidth: 160)
-                        .transition(.opacity)
-                }
-                if !writing {
-                    Text("Inspired by pixelthoughts.co")
-                        .font(OrbitaraFont.custom(.sans, size: 11, italic: true))
-                        .foregroundStyle(.inkMuted)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, writing ? 8 : 24)
-            .animation(.easeOut(duration: 0.3), value: thought.isEmpty)
-        }
-        .animation(.spring(response: 0.4, dampingFraction: 1), value: writing)
-        .onAppear {
-            Task { try? await Task.sleep(for: .seconds(0.5)); if DebugLaunch.live == false { writing = true } }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollDisabled(!writing && !dynamicTypeSize.isAccessibilitySize)
         }
     }
 
@@ -190,7 +217,7 @@ struct OrbaView: View {
                 Spacer()
                 Button {
                     muted.toggle()
-                    if muted { audio.pause() } else { _ = audio.play("orba_piano", volume: 0.35) }
+                    if muted { audio.pause() } else { resumeAudio() }
                 } label: {
                     Image(systemName: muted ? "speaker.slash" : "speaker.wave.2").font(.system(size: 17))
                         .foregroundStyle(.inkMuted).frame(width: 44, height: 44)
@@ -216,11 +243,8 @@ struct OrbaView: View {
                 PrimaryPill("Done") { dismiss() }
                     .frame(maxWidth: .infinity)
                 SecondaryPill(title: "Talk it through") {
-                    let clean = thought.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let prompt = "Something has been on my mind:\n\n\(clean)\n\nHelp me think this through calmly. Keep it kind and plain. If my chart is relevant, use it briefly; if not, leave astrology out."
-                    thought = ""
-                    dismiss()
-                    onTalk(prompt)
+                    guard let prompt = model.takePrompt() else { return }
+                    audio.stop(); dismiss(); onTalk(prompt)
                 }
             }
             .frame(maxWidth: 280)
@@ -232,21 +256,20 @@ struct OrbaView: View {
     }
 
     private func begin() {
-        guard phase == .input, !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard model.begin(at: ProcessInfo.processInfo.systemUptime) else { return }
         writing = false
-        elapsed = 0
-        lastTick = ProcessInfo.processInfo.systemUptime
-        phase = .breathing
-        if !muted, !audio.isPlaying { _ = audio.play("orba_piano", volume: 0.35) }
+        resumeAudio()
     }
 
-    /// The minute only runs while Orba is on screen; a pause holds it rather than jumping ahead.
-    private func tick() {
-        let now = ProcessInfo.processInfo.systemUptime
-        defer { lastTick = now }
-        guard phase == .breathing, scenePhase == .active else { return }
-        elapsed = min(60, elapsed + min(0.1, max(0, now - lastTick)))
-        if elapsed >= 60 { phase = .complete; audio.pause(); audio.stop() }
+    private func resumeAudio() {
+        guard phase == .breathing, scenePhase == .active, !muted, !audio.isPlaying else { return }
+        if !audio.play("orba_piano", volume: 0.35) { muted = true }
+    }
+
+    private func silenceAudio() {
+        guard phase == .breathing else { return }
+        audio.pause()
+        muted = true
     }
 }
 

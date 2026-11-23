@@ -24,11 +24,16 @@ struct WelcomeView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var enter: CGFloat = 0
     @State private var beat = 0
     @State private var beatFill: CGFloat = 0
     @State private var beatTask: Task<Void, Never>?
+    @State private var visible = false
 
     // The live sky, computed once on open.
     private let sky = WelcomeSky.now()
@@ -44,57 +49,95 @@ struct WelcomeView: View {
                 .padding(12)
                 .opacity(enter)
 
-            VStack(spacing: 0) {
-                masthead
-                marginNotes
-                    .padding(.top, 10)
-                    .opacity(enter)
-                Text("Astrology that shows its work.")
-                    .textStyle(.ritual.size(22, lineHeight: 28))
-                    .foregroundStyle(.ink)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-                    .opacity(enter)
-
-                GeometryReader { geo in
-                    let side = min(geo.size.width, geo.size.height, 340)
-                    NatalWheel(bodies: sky.bodies)
-                        .frame(width: side, height: side)
-                        .scaleEffect(0.94 + 0.06 * enter)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { geometry in
+                if typeSize >= .xxLarge || geometry.size.height < 700 {
+                    ScrollView {
+                        content(wheelSide: min(max(geometry.size.width - 56, 0), 240))
+                    }
+                } else {
+                    content(wheelSide: nil)
                 }
-
-                storyView
-                    .padding(.top, 0)
-
-                SwipeToUnlockSlider(text: "Slide to begin", onUnlock: onNext)
-                    .frame(maxWidth: 460)
-                    .padding(.top, 18)
-
-                Text("About a minute · your birth date, time and place")
-                    .textStyle(OrbitaraTextStyle(face: .sans, weight: .regular, size: 12, lineHeight: 16, tracking: 0.2))
-                    .foregroundStyle(.inkMuted)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 8)
-
-                Button("I already have an account", action: onLogin)
-                    .textStyle(OrbitaraTextStyle(face: .sans, weight: .medium, size: 14, lineHeight: 20, tracking: 0))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.vertical, 10)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
         }
         .onAppear {
-            if reduceMotion {
+            visible = true
+            if reduceMotion || voiceOver || switchControl {
                 enter = 1
             } else {
                 withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 1.1)) { enter = 1 }
             }
             runStory()
         }
-        .onDisappear { beatTask?.cancel() }
+        .onChange(of: reduceMotion) {
+            if reduceMotion { enter = 1 }
+            runStory()
+        }
+        .onChange(of: voiceOver) { enter = 1; runStory() }
+        .onChange(of: switchControl) { enter = 1; runStory() }
+        .onChange(of: scenePhase) { runStory() }
+        .onDisappear { visible = false; beatTask?.cancel() }
+    }
+
+    private var automaticStory: Bool {
+        visible && !reduceMotion && !voiceOver && !switchControl && scenePhase == .active
+    }
+
+    private func content(wheelSide: CGFloat?) -> some View {
+        VStack(spacing: 0) {
+            masthead
+            marginNotes
+                .padding(.top, 10)
+                .opacity(enter)
+            Text("Astrology that shows its work.")
+                .textStyle(.ritual.size(22, lineHeight: 28))
+                .foregroundStyle(.ink)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 16)
+                .opacity(enter)
+
+            if let wheelSide {
+                skyWheel(side: wheelSide).padding(.vertical, 20)
+            } else {
+                GeometryReader { geometry in
+                    skyWheel(side: min(geometry.size.width, geometry.size.height, 340))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            storyView
+                .padding(.top, 0)
+
+            Group {
+                if voiceOver || switchControl || typeSize.isAccessibilitySize {
+                    PrimaryPill("Begin", action: onNext)
+                } else {
+                    SwipeToUnlockSlider(text: "Slide to begin", onUnlock: onNext)
+                }
+            }
+            .frame(maxWidth: 460)
+            .padding(.top, 18)
+
+            Text("About a minute · your birth date, time and place")
+                .textStyle(OrbitaraTextStyle(face: .sans, weight: .regular, size: 12, lineHeight: 16, tracking: 0.2))
+                .foregroundStyle(.inkMuted)
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
+
+            Button("I already have an account", action: onLogin)
+                .textStyle(OrbitaraTextStyle(face: .sans, weight: .medium, size: 14, lineHeight: 20, tracking: 0))
+                .foregroundStyle(.inkSecondary)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 22)
+    }
+
+    private func skyWheel(side: CGFloat) -> some View {
+        NatalWheel(bodies: sky.bodies, aspects: sky.aspects, accessibilityTitle: "The sky right now")
+            .frame(width: side, height: side)
+            .scaleEffect(0.94 + 0.06 * enter)
     }
 
     private var masthead: some View {
@@ -120,45 +163,52 @@ struct WelcomeView: View {
     }
 
     private var storyView: some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 6) {
-                ForEach(Self.story.indices, id: \.self) { i in
-                    let fill: CGFloat = i < beat ? 1 : i == beat ? (reduceMotion ? 1 : beatFill) : 0
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.hairline)
-                        Capsule().fill(.gold).frame(width: 28 * fill)
+        Button(action: advance) {
+            VStack(spacing: 16) {
+                HStack(spacing: 6) {
+                    ForEach(Self.story.indices, id: \.self) { i in
+                        let fill: CGFloat = i < beat ? 1 : i == beat ? (automaticStory ? beatFill : 1) : 0
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.hairline)
+                            Capsule().fill(.gold).frame(width: 28 * fill)
+                        }
+                        .frame(width: 28, height: 2)
                     }
-                    .frame(width: 28, height: 2)
                 }
-            }
-            ZStack {
-                VStack(spacing: 10) {
-                    Text(Self.story[beat].line)
-                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
-                        .foregroundStyle(.ink)
-                    Text(Self.story[beat].fact)
-                        .textStyle(OrbitaraTextStyle(face: .sans, weight: .regular, size: 15, lineHeight: 22, tracking: 0))
-                        .foregroundStyle(.inkSecondary)
-                        .padding(.horizontal, 8)
+                .accessibilityHidden(true)
+                ZStack {
+                    VStack(spacing: 10) {
+                        Text(Self.story[beat].line)
+                            .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
+                            .foregroundStyle(.ink)
+                        Text(Self.story[beat].fact)
+                            .textStyle(OrbitaraTextStyle(face: .sans, weight: .regular, size: 15, lineHeight: 22, tracking: 0))
+                            .foregroundStyle(.inkSecondary)
+                            .padding(.horizontal, 8)
+                    }
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 118, alignment: .top)
+                    .id(beat)
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: OrbitaraMotion.revealRise)),
+                        removal: .opacity.combined(with: .offset(y: -OrbitaraMotion.revealRise))
+                    ))
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 118, alignment: .top)
-                .id(beat)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 14)).animation(.easeOut(duration: 0.42)),
-                    removal: .opacity.combined(with: .offset(y: -10)).animation(.easeIn(duration: 0.26))
-                ))
             }
         }
+        .buttonStyle(.plain)
         .frame(maxWidth: 460)
         .contentShape(Rectangle())
-        .onTapGesture { advance() }
+        .accessibilityLabel(Self.story[beat].line + " " + Self.story[beat].fact)
+        .accessibilityValue("Introduction \(beat + 1) of \(Self.story.count)")
+        .accessibilityHint("Shows the next introduction card")
     }
 
     /// Each beat waits 0.4 s, then its bar fills over 4.2 s and the next one comes up.
     private func runStory() {
         beatTask?.cancel()
-        guard !reduceMotion else { return }
+        guard automaticStory else { beatFill = 1; return }
         beatTask = Task { @MainActor in
             beatFill = 0
             try? await Task.sleep(for: .milliseconds(400))
@@ -171,7 +221,7 @@ struct WelcomeView: View {
     }
 
     private func advance() {
-        withAnimation { beat = (beat + 1) % Self.story.count }
+        withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { beat = (beat + 1) % Self.story.count }
         runStory()
     }
 }
@@ -224,6 +274,7 @@ private struct CornerBrackets: View {
 /// bodies, the date line and the Moon line for the margins.
 struct WelcomeSky {
     let bodies: [WheelBody]
+    let aspects: [WheelLayout.Aspect]
     let dateLine: String
     let moonLine: String?
 
@@ -241,6 +292,7 @@ struct WelcomeSky {
         formatter.dateFormat = "d MMM yyyy · HH:mm"
         return WelcomeSky(
             bodies: bodies,
+            aspects: WheelAspectBridge.current(bodies),
             dateLine: formatter.string(from: .now).uppercased(),
             moonLine: "\(LocalMoon.shared.phaseNameFor(elongationDeg: elongation)) · \(lit)% lit"
         )

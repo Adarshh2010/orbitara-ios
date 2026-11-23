@@ -1,3 +1,4 @@
+import Combine
 import OrbitaraCore
 import SwiftUI
 
@@ -16,33 +17,69 @@ struct HomeView: View {
     @State private var readingOwner = ""
     @State private var readingDate = ""
     @State private var readingSign = ""
-    @State private var moon: LocalMoonSky?
+    @State private var sunReading: (day: String, sign: String, value: DailyReading)?
+    @State private var moon: (plan: TodayMoonPlan, sky: LocalMoonSky)?
+    @State private var moonZone = Self.readingTimeZone
     @State private var selection = DailyReadingSelectionStore.shared
     @State private var chartModel = ChartPageModel.live()
     @State private var loadFinished = false
-    @State private var showsMoonHistory = false
-    @State private var dateKey = DailyHoroscopeService.dateKey()
+    @State private var loadID = UUID()
+    @State private var moonHistory: MoonHistory?
+    @State private var today = DebugLaunch.readingPreviewDate ?? .now
+    @State private var previewBasis = "SUN"
     @State private var compactProgress: CGFloat = 0
     @State private var skyTension: String?
 
-    private var sunSign: String { SunSign.name(month: profile.birthMonth, day: profile.birthDay) }
+    private static var readingTimeZone: TimeZone {
+        if DebugLaunch.readingPreviewDate != nil, let zone = TimeZone(identifier: "Asia/Kolkata") { return zone }
+        return .current
+    }
+
+    private var sunSign: String { chartModel.current(for: profile)?.sun ?? SunSign.name(profile: profile) }
     private var chartReady: Bool { chartModel.current(for: profile) != nil || chartModel.hasFailed(for: profile) }
-    private var choice: DailyReadingChoice? { DailyReadingChoiceBridge.resolve(saved: selection.saved, sun: sunSign, chart: chartModel.current(for: profile)) }
-    private var readingReady: Bool { choice?.requested == "SUN" || chartReady }
-    private var sign: String { choice?.sign ?? sunSign }
-    private var readingKey: String { "\(AuthService.shared.accountKey):\(dateKey):\(choice?.requested ?? "SUN"):\(readingReady ? sign : "waiting-chart")" }
     private var firstName: String { profile.name.split(separator: " ").first.map(String.init) ?? "" }
+    private var choice: DailyReadingChoice? {
+        let basis = DebugLaunch.readingPreviewDate == nil ? selection.saved : previewBasis
+        return DailyReadingChoiceBridge.resolve(saved: basis, sun: sunSign, chart: chartModel.current(for: profile))
+    }
+    private var readingReady: Bool { chartReady }
+    private var eveningMoon: LocalMoonSky? { moon?.plan == moonPlan ? moon?.sky : nil }
+    private var colophonLine: String {
+        var facts: [String] = []
+        if let ageDays = eveningMoon?.ageDays { facts.append(MoonPhaseCopy.shared.nextPhaseLine(ageDays: ageDays)) }
+        facts.append("A new reading tomorrow")
+        return facts.joined(separator: "  ·  ")
+    }
+    private var sign: String { choice?.sign ?? sunSign }
+    private var dateKey: String { DailyHoroscopeService.dateKey(today, zone: moonZone) }
+    private var readingKey: String { "\(AuthService.shared.accountKey):\(dateKey):\(choice?.requested ?? "SUN"):\(readingReady ? sign : "waiting-chart")" }
     private struct LoadKey: Equatable { let profile: UserProfile; let reading: String }
     private var displayedReading: DailyReading? {
         profile == ProfileStore.shared.profile && readingOwner == AuthService.shared.accountKey && readingDate == dateKey && readingSign == sign && readingReady ? reading : nil
+    }
+    private var dailyPicks: DailyReading? {
+        guard profile == ProfileStore.shared.profile, readingReady else { return nil }
+        if sign == sunSign { return displayedReading?.isPublished == true ? displayedReading : nil }
+        guard let sunReading, sunReading.day == dateKey, sunReading.sign == sunSign else { return nil }
+        return sunReading.value
+    }
+    private var moonPlan: TodayMoonPlan {
+        TodayMoonPlan(now: today, zone: moonZone, horizon: SkyHorizon.reference(for: moonZone))
     }
 
     /// The reader's own sign on this account's first open here, then a different engraving each
     /// launch, as Android's SkyRotation decides it.
     private var topPlate: SkyPlate { SkyRotation.today(sign: SkyPlate.forSign(sign)) }
 
+    /// A reader who came for love and has not added anyone yet meets the person card straight
+    /// under the reading; everyone else finds it further down.
+    private var personFirst: Bool {
+        YourPersonStore.shared.current == nil && ReaderFocus.primary(profile.coreFocus) == .love
+    }
+
     var body: some View {
         let reading = displayedReading
+        let picks = dailyPicks
         NavigationStack {
             ZStack {
                 Color.canvas.ignoresSafeArea()
@@ -54,6 +91,7 @@ struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         header
+                            .frame(maxWidth: 680).frame(maxWidth: .infinity)
                             .padding(.top, 20)
 
                         VStack(alignment: .leading, spacing: 0) {
@@ -61,23 +99,44 @@ struct HomeView: View {
                                 AnnouncementCard(announcement: announcement).padding(.bottom, 28)
                             }
                             if let choice {
-                                ReadingSignPicker(choice: choice, loading: !readingReady, onSelect: selection.select)
+                                ReadingSignPicker(choice: choice, loading: !readingReady, sunDate: dateLine(includeWeekday: false)) { basis in
+                                    if DebugLaunch.readingPreviewDate != nil { previewBasis = basis }
+                                    else { selection.select(basis) }
+                                }
                                     .padding(.bottom, 24)
                             }
-                            if loadFinished && reading == nil && readingReady {
-                                Text("Your reading is taking a little longer.").textStyle(.todayBody)
-                                Button("Try again") { Task { await load(force: true) } }.frame(minHeight: 44)
-                            } else {
-                                HoroscopeCardView(signName: sign, reading: reading, day: readingDate, profile: profile).id(readingKey)
+                            HoroscopeCardView(signName: sign, isSun: choice?.selected == "SUN", reading: reading, picks: picks, day: dateKey, profile: profile).id(readingKey)
+                            if reading?.isGeneralGuidance == true {
+                                Button(loadFinished ? "Check for today’s forecast" : "Checking for today’s forecast…") {
+                                    Task { await load() }
+                                }
+                                .textStyle(.todayCaption).tint(.gold).frame(minHeight: 44)
+                                .disabled(!loadFinished)
                             }
-                            if let reading {
-                                ShareCardButton(input: ShareCardInput(kind: .day, sign: sign, title: TodayText.headline(reading), date: Date.now.formatted(.dateTime.day().month(.wide)),
-                                    provenance: reading.why.isEmpty ? [] : [reading.why], embrace: reading.embrace, release: reading.release,
-                                    colour: reading.luckyColor, focus: reading.focus, dayKey: dateKey), title: "My day, in one card").tint(.gold).padding(.top, 12)
+                            if let reading, reading.isPublished {
+                                if let picks {
+                                    ShareCardButton(input: ShareCardInput(kind: .day, sign: sign, title: TodayText.headline(reading), date: today.formatted(.dateTime.day().month(.wide)),
+                                        provenance: reading.why.isEmpty ? [] : [reading.why], embrace: picks.embrace, release: picks.release,
+                                        colour: picks.luckyColor, focus: reading.focus, dayKey: dateKey), title: "My day, in one card").tint(.gold).padding(.top, 12)
+                                } else {
+                                    Button(loadFinished ? "Check for your daily picks" : "Loading your Sun picks…") {
+                                        Task { await load() }
+                                    }
+                                    .textStyle(.todayCaption).tint(.gold).frame(minHeight: 44)
+                                    .disabled(!loadFinished)
+                                }
                                 ShareCardButton(input: ShareCardInput(kind: .reading, name: profile.name, sign: sign, title: "\(sign) today", body: reading.text,
                                     provenance: reading.why.isEmpty ? [] : [reading.why]), title: "Make a reading card").tint(.gold)
                                 ReadingTextShareButton(text: "Today · \(sign)\n\n\(reading.headline)\n\n\(reading.text)\n\nOrbitara", title: "Share today’s reading")
                                 .tint(.gold).padding(.top, 12)
+                            }
+                            Hairline().padding(.top, 22)
+                            let chart = chartModel.current(for: profile)
+                            ObservatorySignature(surface: .today, calculation: chart?.calculation, chartNote: chart?.note)
+                                .padding(.top, 6)
+                            if personFirst {
+                                SectionBreak()
+                                TodayPersonCard(yourSign: sunSign) { router.askDraft($0, topic: "Love") }
                             }
                             if let skyTension {
                                 SectionBreak()
@@ -89,20 +148,9 @@ struct HomeView: View {
                                     }.textStyle(.todayCaption.size(14)).tint(.gold).frame(minHeight: 44)
                                 }
                             }
-                            SectionBreak()
-                            NavigationLink {
-                                CompatibilityView(profile: profile) { router.send($0, topic: "Love") }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Eyebrow("Your person")
-                                        Text(YourPersonStore.shared.current?.firstName ?? "Someone on your mind?").textStyle(.heroHeadline.size(28, lineHeight: 34))
-                                        Text("Read your connection").textStyle(.todayBody)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                }
-                                .foregroundStyle(.ink).padding(.vertical, 12)
+                            if !personFirst {
+                                SectionBreak()
+                                TodayPersonCard(yourSign: sunSign) { router.askDraft($0, topic: "Love") }
                             }
                             SectionBreak()
                             NavigationLink("Put today's reading on your home screen") { WidgetGuideView() }
@@ -111,14 +159,16 @@ struct HomeView: View {
                             SectionBreak()
                             moonSection.id("moon")
                             SectionBreak()
-                            QuestionCardView(profile: profile).id("questions")
+                            QuestionCardView(profile: profile, date: today, timeZone: moonZone,
+                                isPremium: AccountPresentation.shared.isPremium).id("questions")
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
+                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
 
                         // The page closes like a printed one instead of running out into blank canvas.
                         PageEnd(title: firstName.isEmpty ? "That's your day." : "That's your day, \(firstName).",
-                                line: "A new reading tomorrow")
+                                line: colophonLine)
                             .padding(.top, 64)
                         // Clearance for the tab bar.
                         Spacer(minLength: 72)
@@ -135,17 +185,20 @@ struct HomeView: View {
                     compactProgress = min(1, max(0, (-offset - 56) / 36))
                 }
                 .scrollIndicators(.hidden)
-                .refreshable { await RemoteConfigStore.shared.refresh(force: true); await load(force: true) }
+                .refreshable { await RemoteConfigStore.shared.refresh(force: true); await load() }
                 .task {
-                    if let section = router.homeSection ?? DebugLaunch.scrollTo {
-                        try? await Task.sleep(for: .seconds(2))
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.6)) { proxy.scrollTo(section, anchor: .top) }
+                    if let section = router.homeSection {
+                        withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { proxy.scrollTo(section, anchor: .top) }
                         router.homeSection = nil
+                    } else if let section = DebugLaunch.scrollTo {
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        guard router.homeSection == nil else { return }
+                        withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { proxy.scrollTo(section, anchor: .top) }
                     }
                 }
                 .onChange(of: router.homeSection) { _, section in
                     guard let section else { return }
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(section, anchor: .top) }
+                    withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { proxy.scrollTo(section, anchor: .top) }
                     router.homeSection = nil
                 }
                 }
@@ -153,33 +206,44 @@ struct HomeView: View {
             .overlay(alignment: .top) { compactBar }
             .background { HomeOfferHost(profile: profile, sign: sign) }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showsMoonHistory) { MoonHistoryView(profile: profile, onAsk: router.ask) }
+            .sheet(item: $moonHistory) { MoonHistoryView(history: $0, onAsk: router.ask) }
             .appliesNavigationInset()
         }
         .measuresNavigationInset()
         .task(id: ChartProfileKey(profile: profile)) {
             await chartModel.load(profile)
-            if DebugLaunch.page == "moonHistory" { showsMoonHistory = true }
+            if DebugLaunch.page == "moonHistory", !Task.isCancelled { openMoonHistory() }
+        }
+        .task(id: moonPlan) {
+            let plan = moonPlan
+            if let evening = plan.evening(nightsAgo: 0) {
+                moon = (plan, plan.sky(at: evening))
+            }
         }
         .task(id: LoadKey(profile: profile, reading: readingKey)) {
             skyTension = SkyTension.shared.today(jd: PlanetaryTransitEngine.shared.julianDay(epochMs: Int64(Date().timeIntervalSince1970 * 1000)))
-            StreakStore.shared.checkIn()
-            await load(force: false)
+            if DebugLaunch.readingPreviewDate == nil { StreakStore.shared.checkIn() }
+            await load()
         }
         .onChange(of: router.tab) { _, tab in
-            if tab != .home { showsMoonHistory = false }
-            else { recordShownReading() }
+            if tab != .home { moonHistory = nil }
+            else { recordShownReading(); retryIncompleteReading() }
         }
+        .onChange(of: ProfileStore.shared.lease) { moonHistory = nil }
         .onChange(of: reading) { recordShownReading() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                dateKey = DailyHoroscopeService.dateKey()
+                today = DebugLaunch.readingPreviewDate ?? .now
+                moonZone = Self.readingTimeZone
                 if ReadingRecordStore.shared.loadFailed { ReadingRecordStore.shared.reload() }
                 recordShownReading()
+                if router.tab == .home { retryIncompleteReading() }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            dateKey = DailyHoroscopeService.dateKey()
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: .NSCalendarDayChanged))) { _ in
+            today = DebugLaunch.readingPreviewDate ?? .now
+            moonZone = Self.readingTimeZone
         }
     }
 
@@ -202,20 +266,24 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 CelestialThemeSwitch(width: 56, height: 30)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 NavigationLink {
                     StreakView()
                 } label: {
-                    StreakMark(days: StreakPresentation.current).frame(minHeight: 44)
+                    StreakMark(days: StreakPresentation.current,
+                        recoverable: AdminPreviewStore.shared.isActive ? 0 : StreakStore.shared.recoveryOffer()?.days ?? 0,
+                        needsRestoreCheck: !AdminPreviewStore.shared.isActive && StreakStore.shared.needsRestoreCheck)
+                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.orbitaraRowPress)
                 Button { router.tab = .profile } label: { Avatar(name: profile.name, portraitID: profile.avatarId).frame(width: 44, height: 44) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.orbitaraRowPress)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 20)
 
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow(Self.dateLine(), color: .inkMuted)
+                Eyebrow(dateLine(), color: .inkMuted)
                 Text(greeting)
                     .textStyle(.heroHeadline.size(27, lineHeight: 32))
                     .foregroundStyle(.ink)
@@ -237,79 +305,121 @@ struct HomeView: View {
         return first.map { "\(salutation), \($0)" } ?? salutation
     }
 
-    private static func dateLine() -> String {
+    private func dateLine(includeWeekday: Bool = true) -> String {
         let f = DateFormatter()
-        f.dateFormat = "EEEE, d MMMM"
-        return f.string(from: .now)
+        f.timeZone = moonZone
+        f.setLocalizedDateFormatFromTemplate(includeWeekday ? "EEEE MMMM d" : "MMMM d")
+        return f.string(from: today)
     }
 
     // MARK: Moon
 
     private var moonSection: some View {
-        MoonCardView(sky: moon, hasLocalHorizon: hasHorizon, onAsk: router.ask, onHistory: { showsMoonHistory = true })
+        MoonCardView(sky: eveningMoon, onAsk: router.ask, onHistory: openMoonHistory)
     }
 
-    /// Android falls back to the birth place when the phone's own location is not available, so
-    /// rise and set are for a real place either way.
-    private var hasHorizon: Bool { profile.latitude != nil && profile.longitude != nil }
+    private func openMoonHistory() {
+        guard profile == ProfileStore.shared.profile else { return }
+        moonHistory = MoonHistory(plan: moonPlan, tonight: eveningMoon)
+    }
 
     // MARK: Loading
 
     private func recordShownReading() {
-        guard router.tab == .home, scenePhase == .active, profile == ProfileStore.shared.profile, readingOwner == AuthService.shared.accountKey,
+        guard DebugLaunch.readingPreviewDate == nil,
+              router.tab == .home, scenePhase == .active, profile == ProfileStore.shared.profile, readingOwner == AuthService.shared.accountKey,
               readingDate == dateKey, readingSign == sign, readingReady,
-              let reading, !reading.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+              let reading, reading.isPublished else { return }
         Telemetry.shared.record(.feature(.dailyCard), owner: readingOwner)
         ReadingRecordStore.shared.record(KeptReading(dateKey: dateKey, headline: TodayText.headline(reading),
             text: TodayText.paragraphs(reading.text).joined(separator: "\n\n")), expectedAccount: readingOwner)
     }
 
+    private func retryIncompleteReading() {
+        guard loadFinished, let reading = displayedReading, reading.isGeneralGuidance || dailyPicks == nil else { return }
+        Task { await load() }
+    }
+
     /// Starts from the phone's cache, so a returning reader sees today's reading on the first
     /// frame; then the shared reading from the backend; then tomorrow's, so the card turns over at
     /// local midnight with nothing to wait for.
-    private func load(force: Bool) async {
+    private func load() async {
+        guard !Task.isCancelled else { return }
         guard readingReady, profile == ProfileStore.shared.profile else { reading = nil; loadFinished = false; return }
-        let today = dateKey
+        let day = dateKey
         let requestedSign = sign
+        let sun = sunSign
         let key = readingKey
+        let retained = displayedReading
+        let id = UUID()
+        loadID = id
+        func isCurrent() -> Bool {
+            id == loadID && key == readingKey && profile == ProfileStore.shared.profile && !Task.isCancelled
+        }
         loadFinished = false
         readingOwner = AuthService.shared.accountKey
-        readingDate = today
+        readingDate = day
         readingSign = requestedSign
-        reading = DailyHoroscopeService.cached(sign: requestedSign, date: today)
-        if !force, let cached = DailyHoroscopeService.cached(sign: requestedSign, date: today) {
-            reading = cached
+        #if DEBUG
+        if DebugLaunch.readingPreviewDate != nil {
+            reading = requestedSign == "Capricorn" ? try? JSONDecoder().decode(DailyReading.self, from: Data("""
+                {
+                  "headline": "Leave the morning open",
+                  "sunLead": "wanting a little more room at home.",
+                  "text": "If someone asks about Saturday plans before you’ve even had tea, give yourself a minute to answer. With the Moon in Aries, it’s easy to say yes quickly and find your morning suddenly spoken for.\\n\\nPick one thing you’d like to do at your own pace. Give it the first hour, then see what else fits.",
+                  "why": "The Moon moves through your fourth house, bringing home and family into focus.",
+                  "todo": "Leave the first hour of your morning unplanned."
+                }
+                """.utf8)) : generalReading(sign: requestedSign)
+            loadFinished = true
+            return
         }
-        if reading == nil || force {
-            if let fresh = await DailyHoroscopeService.fetch(sign: requestedSign, date: today) {
-                guard key == readingKey, profile == ProfileStore.shared.profile, !Task.isCancelled else { return }
-                reading = fresh
-            }
+        #endif
+        reading = DailyHoroscopeService.cached(sign: requestedSign, date: day) ?? retained
+        let cachedSun = requestedSign == sun ? nil : DailyHoroscopeService.cached(sign: sun, date: day)
+        if let cachedSun { sunReading = (day, sun, cachedSun) }
+        let needsSun = requestedSign != sun && cachedSun == nil
+        async let freshSun = needsSun ? DailyHoroscopeService.fetch(sign: sun, date: day, timeout: 9) : nil
+        if reading?.isPublished != true {
+            let fresh = await DailyHoroscopeService.fetch(sign: requestedSign, date: day, timeout: 9)
+            guard isCurrent() else { return }
+            if let fresh { reading = fresh }
+            else if reading?.isPublished != true { reading = generalReading(sign: requestedSign) }
         }
-        guard key == readingKey, profile == ProfileStore.shared.profile, !Task.isCancelled else { return }
-        loadFinished = true
+        guard isCurrent() else { return }
         recordShownReading()
+        // The other lenses (Moon, Rising) are fetched as soon as Today opens, not when their tab is
+        // tapped, so switching to either shows the reading at once (as on Android).
+        let others = Set((choice?.options ?? []).compactMap(\.sign)).subtracting([requestedSign, sun])
+        for other in others where DailyHoroscopeService.cached(sign: other, date: day) == nil {
+            Task { _ = await DailyHoroscopeService.fetch(sign: other, date: day, timeout: 9) }
+        }
+        let refreshedSun = await freshSun
+        guard isCurrent() else { return }
+        if let refreshedSun { sunReading = (day, sun, refreshedSun) }
+        loadFinished = true
         // The widget, preload and existing morning reminder follow the same saved choice.
-        WidgetBridge.save(profile: profile, sign: requestedSign, reading: reading, dateKey: today)
+        WidgetBridge.save(profile: profile, sign: requestedSign, reading: reading, picks: dailyPicks, dateKey: day)
         await DailyReminders.reschedule(profile: profile)
-        guard key == readingKey, profile == ProfileStore.shared.profile, !Task.isCancelled else { return }
-        // Phase and illumination are the same everywhere on Earth; rise and set need a real
-        // horizon and are not shown without one.
-        moon = Sky.shared.moon(
-            latitude: profile.latitude ?? 0,
-            longitude: profile.longitude ?? 0,
-            zoneId: TimeZone.current.identifier,
-            epochMs: Int64(Date().timeIntervalSince1970 * 1000),
-            placeLabel: ""
-        )
+        guard isCurrent() else { return }
         if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
             let tomorrowKey = DailyHoroscopeService.dateKey(tomorrow)
             if DailyHoroscopeService.cached(sign: requestedSign, date: tomorrowKey) == nil {
                 _ = await DailyHoroscopeService.fetch(sign: requestedSign, date: tomorrowKey)
-                guard !Task.isCancelled, key == readingKey, profile == ProfileStore.shared.profile else { return }
+                guard isCurrent() else { return }
                 await DailyReminders.reschedule(profile: profile)
             }
         }
+    }
+
+    private func generalReading(sign: String) -> DailyReading {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = moonZone
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: today) ?? today
+        let ordinal = calendar.ordinality(of: .day, in: .year, for: today) ?? 1
+        let fallback = MoonDayReadings.shared.fallback(sign: sign,
+            atMs: Int64(noon.timeIntervalSince1970 * 1_000), dayOfYear: Int32(ordinal))
+        return DailyReading(guidanceHeadline: fallback.headline, text: fallback.text, why: fallback.why, todo: fallback.todo)
     }
 }
 
@@ -352,6 +462,8 @@ struct Avatar: View {
 /// The streak on Today: a small flame and the days kept, in a hairline capsule.
 struct StreakMark: View {
     let days: Int
+    let recoverable: Int
+    let needsRestoreCheck: Bool
 
     var body: some View {
         HStack(spacing: 5) {
@@ -359,9 +471,9 @@ struct StreakMark: View {
                 .symbolVariant(days > 1 ? .fill : .none)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.gold)
-            Text("\(days)")
+            Text(needsRestoreCheck ? "Check restore" : recoverable > 0 ? "Restore \(recoverable)" : "\(days)")
                 .textStyle(.todayBody.size(15).weight(.semibold))
-                .foregroundStyle(.ink)
+                .foregroundStyle(needsRestoreCheck || recoverable > 0 ? Color.gold : Color.ink)
                 .contentTransition(.numericText())
         }
         .padding(.horizontal, 12)
@@ -369,7 +481,8 @@ struct StreakMark: View {
         .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 1))
         .contentShape(Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(days == 1 ? "1 day streak" : "\(days) day streak")
+        .accessibilityLabel(needsRestoreCheck ? "Check your streak restore" : recoverable > 0 ? "Restore your \(recoverable) day streak"
+            : days == 1 ? "1 day streak" : "\(days) day streak")
         .accessibilityHint("Opens Days in tune")
     }
 }

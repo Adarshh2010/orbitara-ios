@@ -22,6 +22,21 @@ Command line:
 xcodebuild -project Orbitara.xcodeproj -scheme Orbitara -destination 'generic/platform=iOS Simulator' build
 ```
 
+Before a Release build, TestFlight archive or App Store archive, build the optimized core:
+
+```bash
+bash scripts/build-core.sh release
+xcodebuild -project Orbitara.xcodeproj -scheme Orbitara -configuration Release -destination 'generic/platform=iOS Simulator' build
+```
+
+Both targets check the prebuilt core's configuration, source revision and binary hashes.
+Release rejects a Debug or unrecorded core. Reusing the Release core in Debug is allowed.
+`build-core.sh` records the named Gradle configuration after its source checks and validates
+the complete staged copy before replacing the previous generated framework. A build command
+does not launch an emulator or publish an app.
+`Config/SharedCoreInputs.xcfilelist` declares the checker’s exact read inputs for both targets;
+keep it aligned with the supported framework libraries when adding another Apple platform.
+
 ## Setup
 
 | | |
@@ -87,7 +102,7 @@ asset tokens, never literals. Reader-facing copy follows the Android banned-word
 ## Before launch
 
 - [ ] Export a 1024 px master of the app icon (the current one is the 512 px Play icon scaled up).
-- [ ] Bundle the full font families (Cormorant italic and weights, DM Sans weights).
+- [x] Bundle variable font weights and Cormorant's drawn italic (see the typography verification in `docs/qa/`).
 - [ ] Set the development team in Signing & Capabilities.
 
 ## Authentication email and checks

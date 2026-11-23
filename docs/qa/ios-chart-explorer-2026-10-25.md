@@ -1,5 +1,8 @@
 # iOS continuation — birth-chart readers
 
+Update, 7 November: the fixed action area described below has been replaced by
+[inline actions beneath the wheel in Profile and Birth chart](ios-inline-chart-actions-2026-11-07.md).
+
 Emulator work remains cancelled. This pass adds code and uses local fixtures, shared tests and generic-target builds. No chart service, paid model request, real question, purchase, share or deployment was executed.
 
 ## Added

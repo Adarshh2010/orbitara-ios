@@ -166,7 +166,8 @@ nonisolated enum StudioRaster {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.translateBy(x: 0, y: 800); context.scaleBy(x: 1, y: -1)
         let bodies = chart.planets.map { WheelBody(name: $0.name, longitude: $0.longitude, isRetrograde: $0.retrograde, house: $0.house ?? 0) }
-        VectorNatalWheel.draw(context, layout: WheelLayout(bodies: bodies, ascendant: chart.ascendant, center: CGPoint(x: 400, y: 400), radius: 340), stock: stock, font: font)
+        VectorNatalWheel.draw(context, layout: WheelLayout(bodies: bodies, ascendant: chart.ascendant, aspects: chart.wheelLines,
+            center: CGPoint(x: 400, y: 400), radius: 340), stock: stock, font: font)
         return context.makeImage().map { UIImage(cgImage: $0) }
     }
 }

@@ -171,12 +171,19 @@ final class PushService: NSObject, UIApplicationDelegate, MessagingDelegate, UNU
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let remote = notification.request.trigger is UNPushNotificationTrigger
+        let id = notification.request.identifier
+        if !remote, id.hasPrefix(DailyLoopReceipt.prefix) { return [] }
         let attribution = NotificationAttribution(userInfo: notification.request.content.userInfo,
             requestIdentifier: notification.request.identifier, remote: remote)
+        let deliveredAt = notification.date
         return await MainActor.run {
             guard ProfileStore.shared.profile != nil,
                   !remote || (AuthService.shared.isSignedIn && !Self.lifecycle.requiresRevocation) else { return [] }
+            if !remote, DailyReminders.isDaily(id),
+               (DailyLoopRuntime.record?.settings.mode != .reminders ||
+                !DailyReminders.matchesLegacyOwner(id, owner: AuthService.shared.accountKey)) { return [] }
             if let attribution {
+                if remote { DailyLoopRuntime.observeCampaign(attribution, deliveredAt: deliveredAt) }
                 Telemetry.shared.notification(attribution, kind: .received, owner: AuthService.shared.accountKey)
             }
             return [.banner, .sound, .list]
@@ -186,14 +193,29 @@ final class PushService: NSObject, UIApplicationDelegate, MessagingDelegate, UNU
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let remote = response.notification.request.trigger is UNPushNotificationTrigger
+        let request = response.notification.request
+        if !remote, request.identifier.hasPrefix(DailyLoopReceipt.prefix) {
+            let id = request.identifier
+            let date = response.notification.date
+            if let receipt = DailyLoopReceipt.decode(request.content.userInfo, id: id) {
+                await MainActor.run { DailyLoopRuntime.open(receipt, id: id, deliveredAt: date) }
+            }
+            return
+        }
         let payload = PushPayload(userInfo: response.notification.request.content.userInfo,
                                   requestIdentifier: response.notification.request.identifier)
         let attribution = NotificationAttribution(userInfo: response.notification.request.content.userInfo,
             requestIdentifier: response.notification.request.identifier, remote: remote)
+        let id = request.identifier
+        let deliveredAt = response.notification.date
         await MainActor.run {
             guard !remote || (AuthService.shared.isSignedIn && !Self.lifecycle.requiresRevocation) else { return }
+            if !remote, DailyReminders.isDaily(id),
+               (DailyLoopRuntime.record?.settings.mode != .reminders ||
+                !DailyReminders.matchesLegacyOwner(id, owner: AuthService.shared.accountKey)) { return }
             AppRouter.shared.open(payload.destination)
             if let attribution, ProfileStore.shared.profile != nil {
+                if remote { DailyLoopRuntime.observeCampaign(attribution, deliveredAt: deliveredAt) }
                 Telemetry.shared.notification(attribution, kind: .opened, owner: AuthService.shared.accountKey)
             }
         }

@@ -10,18 +10,35 @@ struct RootView: View {
         Group {
             if RemoteConfigStore.shared.current.maintenance {
                 MaintenanceView()
+            } else if AuthService.shared.deletingAccount != nil, !AuthService.shared.isSignedIn {
+                // Firebase can remove the user before the erasure reply arrives. Do not let
+                // a new guest draft begin while the previous account's cleanup is unfinished.
+                ProgressView("Deleting your account…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.canvas.ignoresSafeArea())
+            } else if AuthService.shared.showsBlockedCredential, let blocked = AuthService.shared.blockedCredential {
+                CachedCredentialRecoveryView(blocked: blocked)
             } else if let profile = profiles.profile {
                 MainTabView(profile: profile)
                     .transition(.opacity)
-            } else if profiles.needsRecovery, profiles.authenticationKind != .signup {
+            } else if !profiles.canEnterOnboarding {
                 ProfileRecoveryView()
             } else {
                 OnboardingFlow()
+                    .id(profiles.onboardingScope)
                     .transition(.opacity)
             }
         }
-        .transaction { if profiles.needsRecovery || displayedOwner != AuthService.shared.accountKey { $0.animation = nil } }
+        .transaction {
+            if profiles.needsRecovery || displayedOwner != AuthService.shared.accountKey ||
+                AuthService.shared.deletingAccount != nil || AuthService.shared.showsBlockedCredential { $0.animation = nil }
+        }
         .onChange(of: AuthService.shared.accountKey) { displayedOwner = AuthService.shared.accountKey }
+        .task(id: AuthService.shared.blockedCredential?.identity.key) {
+            // Also clear old widget/live content when a maintenance page covers recovery.
+            guard !Task.isCancelled, let blocked = AuthService.shared.blockedCredential else { return }
+            AuthService.shared.clearBlockedCredentialPresentation(blocked)
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: profiles.profile == nil)
     }
 }

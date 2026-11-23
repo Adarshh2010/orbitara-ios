@@ -20,15 +20,17 @@ enum WidgetBridge {
     private static let key = "orbitara.widget.snapshot"
 
     /// Hands today's reading to the widgets and asks them to redraw.
-    static func save(profile: UserProfile, sign: String, reading: DailyReading?, dateKey: String) {
+    static func save(profile: UserProfile, sign: String, reading: DailyReading?, picks: DailyReading?, dateKey: String) {
+        let published = reading?.isPublished == true ? reading : nil
+        let publishedPicks = picks?.isPublished == true ? picks : nil
         var snapshot = WidgetSnapshot()
         snapshot.name = profile.name.split(separator: " ").first.map(String.init) ?? ""
         snapshot.sign = sign
         snapshot.dateKey = dateKey
-        snapshot.headline = reading.map { TodayText.sentenceCase($0.headline) } ?? ""
-        snapshot.mood = reading?.mood ?? ""
-        snapshot.luckyColor = reading?.luckyColor ?? ""
-        snapshot.luckyNumber = reading?.luckyNumber ?? 0
+        snapshot.headline = published.map { TodayText.sentenceCase($0.headline) } ?? ""
+        snapshot.mood = publishedPicks?.mood ?? ""
+        snapshot.luckyColor = publishedPicks?.luckyColor ?? ""
+        snapshot.luckyNumber = publishedPicks?.luckyNumber ?? 0
         snapshot.latitude = profile.latitude
         snapshot.longitude = profile.longitude
         guard let defaults = UserDefaults(suiteName: group), let data = try? JSONEncoder().encode(snapshot) else { return }

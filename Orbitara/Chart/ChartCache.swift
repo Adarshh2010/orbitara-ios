@@ -1,12 +1,13 @@
 import Foundation
+import Observation
 
 /// Concurrent readers share a worker. Every publication/write is still owned by its UID epoch.
-@MainActor final class ChartCache {
+@MainActor @Observable final class ChartCache {
     private struct Flight { let ticket: UUID; let work: Task<WorkerResult, Never> }
     private struct WorkerResult: Sendable { let chart: ChartSnapshot?; let cached: Bool; let invalid: Bool }
     private var memory: [String: ChartSnapshot] = [:]
-    private var flights: [String: Flight] = [:]
-    private var epochs: [String: UUID] = [:]
+    @ObservationIgnored private var flights: [String: Flight] = [:]
+    @ObservationIgnored private var epochs: [String: UUID] = [:]
     private let account: () -> String
     private let storage: ChartCacheStorage
     private let key: @Sendable (ChartBirthInput) -> String?
@@ -16,6 +17,11 @@ import Foundation
          validate: @escaping @Sendable (ChartBirthInput, ChartSnapshot) -> Bool,
          calculate: @escaping @Sendable (ChartBirthInput) async -> ChartSnapshot?) {
         self.account = account; self.storage = storage; self.key = key; self.validate = validate; self.calculate = calculate
+    }
+    /// A synchronous lookup for views. Reading this observes newly published chart results.
+    func current(_ input: ChartBirthInput, owner: String) -> ChartSnapshot? {
+        guard owner == account(), let fingerprint = key(input) else { return nil }
+        return memory[ChartCacheStorage.digest(Data(owner.utf8)) + "|" + fingerprint]
     }
     func load(_ input: ChartBirthInput, owner: String) async -> ChartSnapshot? {
         guard owner == account(), !Task.isCancelled else { return nil }

@@ -1,19 +1,16 @@
+import OrbitaraCore
 import SwiftUI
 
 /// Ask's language preference; daily content and menus remain in English, as on Android.
 enum ReadingPreferences {
     static let key = "orbitara.ask.language"
-    static let languages = ["English", "Hinglish", "Hindi", "Spanish", "French", "German", "Portuguese"]
+    static let languages = FeaturedQuestions.shared.languages
 
     static var language: String {
         if let saved = UserDefaults.standard.string(forKey: key), languages.contains(saved) { return saved }
-        let inIndia = Locale.current.region?.identifier == "IN"
-            || ["Asia/Kolkata", "Asia/Calcutta"].contains(TimeZone.current.identifier)
-        let regional = defaultLanguage(country: inIndia ? "IN" : Locale.current.region?.identifier,
-                                       phoneLanguage: Locale.current.language.languageCode?.identifier)
-        let initial = ProfileStore.shared.profile == nil && languages.contains(regional) ? regional : "English"
-        UserDefaults.standard.set(initial, forKey: key)
-        return initial
+        let region = TimeZone.current.identifier == "Asia/Kolkata" ? "IN" : Locale.current.region?.identifier
+        let fallback = defaultLanguage(country: region, phoneLanguage: Locale.current.language.languageCode?.identifier)
+        return languages.contains(fallback) ? fallback : "English"
     }
 
     /// The language a reader starts with before they pick one (Android: AskLanguageDefault):

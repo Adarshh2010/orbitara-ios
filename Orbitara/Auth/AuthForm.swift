@@ -10,6 +10,7 @@ struct AuthForm<Fields: View>: View {
     let subtitle: String
     let primaryTitle: String
     let isSignup: Bool
+    @Binding var agreed: Bool
     let isLoading: Bool
     let error: String?
     var notice: String?
@@ -23,7 +24,6 @@ struct AuthForm<Fields: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var focusedBanner: Banner?
     /// Sign-up needs the Terms and Privacy tick (they name the third-party reading service, App Review 5.1.2(i)).
-    @State private var agreed = false
     private var canContinue: Bool { !isLoading && (!isSignup || agreed) }
     private enum Banner: Hashable { case error, notice }
 
@@ -132,7 +132,6 @@ struct AuthForm<Fields: View>: View {
                     GoogleButton(enabled: canContinue, action: onGoogle)
                 }
                 if !isSignup {
-                    // Apple and Google can open a new account from here too, so the agreement is named.
                     Text("By continuing you agree to the [Terms](https://myorbitara.app/terms.html) and [Privacy Policy](https://myorbitara.app/privacy.html).")
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)

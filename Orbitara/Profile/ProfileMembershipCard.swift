@@ -19,7 +19,7 @@ struct ProfileMembershipCard: View {
                         Image(systemName: "chevron.right").foregroundStyle(.inkSecondary)
                     }
                 }
-                Text(isPro ? "Your membership, all in one place." : "15 questions each day. Deep Readings. Your complete birth chart.")
+                Text(isPro ? "Your membership, all in one place." : ProBenefits.membershipSummary)
                     .textStyle(.todayBody.size(14, lineHeight: 22)).foregroundStyle(.inkSecondary)
                 Text(isPro ? "Manage plan" : "Explore Pro")
                     .textStyle(.todayCaption).foregroundStyle(.gold)

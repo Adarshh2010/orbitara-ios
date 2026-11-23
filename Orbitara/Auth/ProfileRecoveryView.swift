@@ -16,15 +16,18 @@ struct ProfileRecoveryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Eyebrow("ORBITARA")
-                Text(phase == .unconfirmed ? "Check your account" : phase == .localUnavailable ? "Let's find your chart" : "Your chart is on its way")
+                Text(title(phase))
                     .textStyle(.heroHeadline.size(36, lineHeight: 42)).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 Text(message(phase)).textStyle(.todayBody).foregroundStyle(.inkSecondary).accessibilityFocused($focusesMessage)
                 if let email = AuthService.shared.email { Text(email).textStyle(.todayCaption).foregroundStyle(.inkSecondary) }
                 if automatic || profiles.authenticationKind != nil {
                     ProgressView("Loading your account…").frame(minHeight: 44)
-                } else if phase == .failed {
+                } else if phase == .failed || phase == .profileMissing {
                     PrimaryPill("Try loading my chart again") {
                         Task { _ = await ProfileRecoveryCoordinator.shared.recover(expected: lease) }
+                    }
+                    if let support = URL(string: "mailto:support@myorbitara.app") {
+                        Link("Contact support", destination: support).frame(minHeight: 44)
                     }
                 } else if phase == .unconfirmed {
                     PrimaryPill("Continue with this account") {
@@ -51,7 +54,7 @@ struct ProfileRecoveryView: View {
             guard automatic else { return }
             _ = await ProfileRecoveryCoordinator.shared.recover(expected: lease)
         }
-        .onChange(of: phase) { focusesMessage = [.failed, .unconfirmed, .localUnavailable].contains(phase) }
+        .onChange(of: phase) { focusesMessage = [.failed, .unconfirmed, .profileMissing, .localUnavailable].contains(phase) }
         .onChange(of: lease) { error = nil; showsLogin = false }
         .fullScreenCover(isPresented: $showsLogin) {
             AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false }, onNeedsProfile: { showsLogin = false })
@@ -63,10 +66,19 @@ struct ProfileRecoveryView: View {
             }
         } message: { Text("Your current saved profile cannot be read. Starting again removes that local copy.") }
     }
+    private func title(_ phase: ProfileRecoveryPhase) -> String {
+        switch phase {
+        case .unconfirmed: "Check your account"
+        case .profileMissing, .failed: "Couldn’t load your saved chart"
+        case .localUnavailable: "Let's find your chart"
+        default: "Your chart is on its way"
+        }
+    }
     private func message(_ phase: ProfileRecoveryPhase) -> String {
         switch phase {
         case .unconfirmed: "Sign-in didn't finish as expected. You can load the account shown here, or sign out and try another account."
-        case .failed: "You're signed in, but we couldn't load your chart. Your cloud copy has been kept. Check your connection and try again."
+        case .failed: "We couldn’t restore the birth details for this account. Check your connection and try again, or contact support if the problem continues."
+        case .profileMissing: "We couldn’t find birth details for this account. If you used another sign-in method before, sign out and try that method. If this is the right account, contact support for help finding your profile."
         case .localUnavailable: "Your saved profile couldn't be opened. Try again, or log in to restore your account."
         default: "We're loading the birth details saved to this account."
         }

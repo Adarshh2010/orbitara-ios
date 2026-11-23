@@ -15,10 +15,14 @@ final class AppRouter {
     var askSendNow = false
     /// The Ask topic tab to open on, when the question came from a topic.
     var askTopic: String?
+    private(set) var askDraftID: UUID?
     var homeSection: String?
     var wellnessPage: String?
     var explorePage: String?
     var skyEventID: String?
+    var birthChartPoint: String?
+    var dailyLoopStory: DailyLoopContent.Destination?
+    var dailyLoopReadID: String?
     var inviteRequested = false
 
     @discardableResult
@@ -43,8 +47,13 @@ final class AppRouter {
         case .compatibility: explorePage = "compatibility"; tab = .explore
         case .year2027: explorePage = "year2027"; tab = .explore
         case .birthChart: explorePage = "birthChart"; tab = .explore
+        case .bigThree(let point): birthChartPoint = point; explorePage = "birthChart"; tab = .explore
+        case .chartStudio: explorePage = "chartStudio"; tab = .explore
         case .numerology: explorePage = "numerology"; tab = .explore
-        case .skyEvent(let id): explorePage = nil; wellnessPage = nil; skyEventID = id; tab = .explore
+        case .sky: explorePage = "sky"; tab = .explore
+        case .skyEvents: explorePage = "events"; tab = .explore
+        case .skyEvent(let id): skyEventID = id; tab = .explore
+        case .read(let id): dailyLoopReadID = id; tab = .explore
         case .invite(let code):
             if let code { ReferralStore.shared.capture(code) }
             inviteRequested = true
@@ -53,7 +62,26 @@ final class AppRouter {
             askSendNow = false
             askTopic = nil
             askPrefill = question
+            askDraftID = question == nil ? nil : UUID()
             tab = .ask
+        }
+    }
+
+    func openDailyLoop(_ destination: DailyLoopContent.Destination) {
+        switch destination {
+        case .today: open(.home)
+        case .tarot: open(.tarot)
+        case .journal: open(.journal)
+        case .compatibility:
+            open(.explore)
+            explorePage = "dailyMatch"
+        case .skyEvent(let id): open(.skyEvent(id))
+        case .ask(let question): open(.ask(question))
+        case .sky: open(.sky)
+        case .read(let id): open(.read(id))
+        case .signStory:
+            open(.explore)
+            dailyLoopStory = destination
         }
     }
 
@@ -67,22 +95,27 @@ final class AppRouter {
         }
         #if DEBUG
         if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology", "sky", "events", "reads"].contains(page) {
-            explorePage = page
+            explorePage = page == "compatibility" && UserDefaults.standard.string(forKey: "orbitaraCompatRead") != nil
+                ? "yourPerson" : page
             tab = .explore
         }
         #endif
     }
 
-    /// An identity transition must never carry an automatic paid action to the next reader.
+    /// Questions prepared by one reader are cleared when the account changes.
     func cancelAutomaticSend() {
+        askPrefill = nil
         askSendNow = false
         askTopic = nil
+        askDraftID = nil
     }
 
     private func clearPendingNavigation() {
         cancelAutomaticSend()
-        askPrefill = nil; homeSection = nil; wellnessPage = nil; explorePage = nil
-        skyEventID = nil; inviteRequested = false
+        homeSection = nil; wellnessPage = nil; explorePage = nil
+        skyEventID = nil; birthChartPoint = nil; inviteRequested = false
+        dailyLoopStory = nil
+        dailyLoopReadID = nil
     }
 
     func resetForSignOut() {
@@ -94,7 +127,24 @@ final class AppRouter {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { askPrefill = String(trimmed.prefix(6000)) }
         askSendNow = false
+        askDraftID = nil
         tab = .ask
+    }
+
+    func ask(_ question: String, topic: String) {
+        open(.ask(question))
+        askTopic = topic
+    }
+
+    /// A suggested question that requires confirmation before replacing any text in Ask.
+    func askDraft(_ question: String) {
+        askDraft(question, topic: "Growth")
+    }
+
+    func askDraft(_ question: String, topic: String) {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ask(String(trimmed.prefix(6000)), topic: topic)
     }
 
     /// Opens Ask on [topic] and sends [question] at once (Android: autoSubmitQuestion).
@@ -102,6 +152,7 @@ final class AppRouter {
         askPrefill = String(question.prefix(300))
         askSendNow = true
         askTopic = topic
+        askDraftID = nil
         tab = .ask
     }
 }

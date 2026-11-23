@@ -14,6 +14,21 @@ final class PurchaseService {
         case success, cancelled, failure(String)
     }
 
+    enum RestoreOutcome: Equatable {
+        case restored(isPro: Bool, syncing: Bool)
+        case noPurchases, cancelled, failure(String)
+
+        var message: String? {
+            switch self {
+            case .restored(_, true): "The store found your purchases. Your account is still syncing."
+            case .restored: "Your purchases have been restored."
+            case .noPurchases: "No Orbitara purchases were found for this Apple Account."
+            case .cancelled: nil
+            case .failure(let message): message
+            }
+        }
+    }
+
     /// The entitlement names Android (PREMIUM_ENTITLEMENT_ID) and the server accept for Pro.
     static let proEntitlements = ["pro", "Astrocat Pro"]
     /// The server's NATAL_CHART_ENTITLEMENT_ID default.
@@ -38,13 +53,17 @@ final class PurchaseService {
     var isPro: Bool { hasCurrentAccount && proEntitled }
     var hasNatalChartAccess: Bool { hasCurrentAccount && natalEntitled }
     private(set) var packages: [Package] = []
+    private(set) var excludedFreeTrialPlans = false
+    /// True once Apple confirms this Apple Account can still start the yearly plan's free trial.
+    /// Apple applies the trial by itself at checkout; the paywall only names it when it is sure.
+    private(set) var annualTrialEligible = false
     private(set) var loadingPackages = false
     private(set) var loadFailed = false
     private(set) var questionPackages: [String: Package] = [:]
     private(set) var productPackages: [String: Package] = [:]
     private(set) var checkoutInProgress = false
     private var generation = UUID()
-    private var pendingQuestion: PendingQuestion?
+    @ObservationIgnored private let questionCheckout = QuestionCheckout.live()
     private var pendingProducts: [String: PendingProduct] = [:]
 
     struct PendingProduct: Codable {
@@ -62,11 +81,11 @@ final class PurchaseService {
 
     /// Forget device retry metadata only after Firebase confirms account deletion.
     func clearAccount(uid: String) {
-        UserDefaults.standard.removeObject(forKey: Self.pendingKey(uid))
+        UserDefaults.standard.removeObject(forKey: QuestionCheckout.legacyKey(uid))
+        questionCheckout.eraseAccount(owner: uid)
         for product in OneTimeProduct.allCases {
             UserDefaults.standard.removeObject(forKey: productKey(uid, product))
         }
-        if pendingQuestion?.uid == uid { pendingQuestion = nil }
         pendingProducts = pendingProducts.filter { $0.value.uid != uid }
     }
 
@@ -243,25 +262,13 @@ final class PurchaseService {
         }
     }
 
-    struct PendingQuestion: Codable {
-        let uid: String
-        let previousBalance: Int
-        let questions: Int
-    }
+    typealias QuestionOutcome = QuestionCheckout.Outcome
 
-    enum QuestionOutcome {
-        case delivered, pending, cancelled, failure(String)
-    }
-
-    var pendingQuestionCount: Int {
-        pendingQuestion?.uid == AuthService.shared.accountKey ? pendingQuestion?.questions ?? 0 : 0
-    }
-
-    private static func pendingKey(_ uid: String) -> String { "orbitara.questionPurchase.pending." + uid }
+    var questionCheckoutStatus: QuestionCheckout.Status { questionCheckout.status(owner: AuthService.shared.accountKey) }
+    var hasPendingQuestionPurchase: Bool { questionCheckout.needsCheck(owner: AuthService.shared.accountKey) }
 
     private func loadPendingQuestion() {
-        pendingQuestion = UserDefaults.standard.data(forKey: Self.pendingKey(AuthService.shared.accountKey))
-            .flatMap { try? JSONDecoder().decode(PendingQuestion.self, from: $0) }
+        questionCheckout.reload(owner: AuthService.shared.accountKey)
     }
 
     private var boundUser: String?
@@ -300,7 +307,6 @@ final class PurchaseService {
         generation = UUID()
         let hadBoundUser = boundUser != nil
         boundUser = nil
-        pendingQuestion = nil
         pendingProducts = [:]
         proEntitled = false
         natalEntitled = false
@@ -355,88 +361,154 @@ final class PurchaseService {
             }
         }
         // A failed load keeps what an earlier one found.
+        // Only the yearly plan may carry a free trial; a trial found on another plan keeps that
+        // plan off the paywall rather than starting an offer the page never mentioned.
+        let paidPlans = plans.filter { $0.packageType == .annual || $0.storeProduct.introductoryDiscount?.paymentMode != .freeTrial }
+        let excludedTrials = paidPlans.count != plans.count
         if offerings != nil || !products.isEmpty { productPackages = products }
         if offerings != nil || !questions.isEmpty { questionPackages = questions }
-        if offerings != nil || !plans.isEmpty {
-            packages = plans.sorted { (order.firstIndex(of: $0.packageType) ?? 9) < (order.firstIndex(of: $1.packageType) ?? 9) }
+        if offerings != nil || !paidPlans.isEmpty || excludedTrials {
+            packages = paidPlans.sorted { (order.firstIndex(of: $0.packageType) ?? 9) < (order.firstIndex(of: $1.packageType) ?? 9) }
+            excludedFreeTrialPlans = excludedTrials
+        }
+        if let annual = packages.first(where: { $0.packageType == .annual })?.storeProduct,
+           annual.introductoryDiscount?.paymentMode == .freeTrial {
+            let eligibility = await Purchases.shared.checkTrialOrIntroDiscountEligibility(product: annual)
+            annualTrialEligible = eligibility == .eligible
+        } else {
+            annualTrialEligible = false
         }
         loadFailed = packages.isEmpty
     }
 
-    /// A completed store receipt stays pending until the server shows its questions.
+    /// Recovery is durable before StoreKit opens, and stays pending until server delivery.
     func purchaseQuestions(_ pack: QuestionPack) async -> QuestionOutcome {
         guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured, AuthService.shared.isSignedIn else { return .failure("Sign in before buying questions.") }
-        guard !AccountState.shared.isPremium else { return .failure("Your Pro plan already includes questions.") }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }
-        loadPendingQuestion()
-        guard pendingQuestion == nil else { return .pending }
         guard let package = questionPackages[pack.rawValue] else { return .failure("This pack is unavailable right now. Please try again shortly.") }
         checkoutInProgress = true
         defer { checkoutInProgress = false }
         let uid = AuthService.shared.accountKey
+        let lease = ProfileStore.shared.lease
         await bind(uid: uid)
-        guard boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else { return .failure("Couldn’t connect to your account. Please try again.") }
-        guard await AccountState.shared.refresh(), uid == AuthService.shared.accountKey, let before = AccountState.shared.walletQuestions else {
-            return .failure("Couldn’t check your balance. Please try again when you’re online.")
-        }
-        guard !AccountState.shared.isPremium else { return .failure("Your Pro plan already includes questions.") }
-        do {
-            Telemetry.checkout(package.storeProduct, surface: .credits, completed: false, owner: uid)
-            let result = try await buy(package)
-            if result.userCancelled { Telemetry.shared.record(.purchaseFailed(.credits, reason: .cancelled), owner: uid); return .cancelled }
-            Telemetry.checkout(package.storeProduct, surface: .credits, completed: true, owner: uid)
-            let receipt = PendingQuestion(uid: uid, previousBalance: before, questions: pack.questions)
-            if let data = try? JSONEncoder().encode(receipt) {
-                UserDefaults.standard.set(data, forKey: Self.pendingKey(uid))
-            }
-            guard uid == AuthService.shared.accountKey else { return .pending }
-            pendingQuestion = receipt
-            apply(result.customerInfo)
-            return await checkPendingQuestions() ? .delivered : .pending
-        } catch {
-            if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError { Telemetry.shared.record(.purchaseFailed(.credits, reason: .cancelled), owner: uid); return .cancelled }
-            Telemetry.shared.record(.purchaseFailed(.credits, reason: .store), owner: uid)
-            Telemetry.shared.report(.purchase, .store, owner: uid)
-            return .failure("Couldn’t confirm the purchase. Check your balance before trying again.")
-        }
+        let current = { self.boundUser == uid && Purchases.shared.appUserID == uid &&
+            AuthService.shared.isSignedIn && ProfileStore.shared.isCurrent(lease) }
+        guard current() else { return .failure("Couldn’t connect to your account. Please try again.") }
+        var before: Set<String>?
+        let outcome = await questionCheckout.purchase(owner: uid, product: pack, isCurrent: current,
+            balance: {
+                guard await AccountState.shared.refresh() else { return nil }
+                let snapshot = await self.questionSnapshot(product: pack)
+                before = snapshot?.transactions
+                return snapshot
+            }, open: {
+                do {
+                    Telemetry.checkout(package.storeProduct, surface: .credits, completed: false, owner: uid)
+                    let result = try await self.buy(package)
+                    if result.userCancelled {
+                        Telemetry.shared.record(.purchaseFailed(.credits, reason: .cancelled), owner: uid)
+                        return .cancelled
+                    }
+                    Telemetry.checkout(package.storeProduct, surface: .credits, completed: true, owner: uid)
+                    if current() { self.apply(result.customerInfo) }
+                    return .paid
+                } catch {
+                    if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError {
+                        Telemetry.shared.record(.purchaseFailed(.credits, reason: .cancelled), owner: uid)
+                        return .cancelled
+                    }
+                    Telemetry.shared.record(.purchaseFailed(.credits, reason: .store), owner: uid)
+                    Telemetry.shared.report(.purchase, .store, owner: uid)
+                    // The App Store said no and recorded nothing for this pack: no charge, so the
+                    // checkout is released. Anything ambiguous stays pending.
+                    if let declined = Self.storeDeclined(error), let before,
+                       let now = await self.storeTransactions(pack.rawValue), now.subtracting(before).isEmpty {
+                        return .rejected(declined)
+                    }
+                    throw error
+                }
+            }, reconcile: {
+                await self.reconcileQuestionSnapshot(product: pack, before: before)
+            })
+        if outcome == .delivered { Telemetry.shared.record(.unlocked(.credits), owner: uid) }
+        return outcome
     }
 
     /// Safe to retry: /sync-purchases credits each store transaction only once.
     @discardableResult
     func checkPendingQuestions() async -> Bool {
-        loadPendingQuestion()
+        guard isConfigured, AuthService.shared.isSignedIn else { return false }
         let uid = AuthService.shared.accountKey
-        guard await AccountState.shared.syncPurchases(), uid == AuthService.shared.accountKey else { return false }
-        guard let receipt = pendingQuestion, receipt.uid == uid else { return true }
-        guard let balance = AccountState.shared.walletQuestions,
-              balance >= receipt.previousBalance + receipt.questions else { return false }
-        UserDefaults.standard.removeObject(forKey: Self.pendingKey(uid))
-        pendingQuestion = nil
-        Telemetry.shared.record(.unlocked(.credits), owner: uid)
-        return true
+        let lease = ProfileStore.shared.lease
+        loadPendingQuestion()
+        let hadPending = questionCheckout.receipt(owner: uid) != nil
+        let receipt = questionCheckout.receipt(owner: uid)
+        let confirmed = await questionCheckout.check(owner: uid,
+            isCurrent: { AuthService.shared.isSignedIn && ProfileStore.shared.isCurrent(lease) },
+            reconcile: {
+                if let receipt {
+                    return await self.reconcileQuestionSnapshot(
+                        product: receipt.product, before: receipt.legacyCompleted ? nil : receipt.previousTransactions
+                    )
+                }
+                guard await AccountState.shared.syncPurchases() else { return nil }
+                return AccountState.shared.walletQuestions.map { QuestionCheckout.Snapshot(balance: $0, transactions: []) }
+            })
+        if confirmed, hadPending { Telemetry.shared.record(.unlocked(.credits), owner: uid) }
+        return confirmed
     }
 
-    func purchase(_ package: Package) async -> Outcome {
+    private func questionSnapshot(product: QuestionPack) async -> QuestionCheckout.Snapshot? {
+        let lease = ProfileStore.shared.lease
+        guard hasCurrentAccount, let info = try? await Purchases.shared.customerInfo(fetchPolicy: .fetchCurrent),
+              hasCurrentAccount, ProfileStore.shared.isCurrent(lease), let balance = AccountState.shared.walletQuestions else { return nil }
+        let transactions = Set(info.nonSubscriptions.filter { $0.productIdentifier == product.rawValue }.map(\.transactionIdentifier))
+        return QuestionCheckout.Snapshot(balance: balance, transactions: transactions)
+    }
+
+    private func reconcileQuestionSnapshot(product: QuestionPack, before: Set<String>?) async -> QuestionCheckout.Snapshot? {
+        let lease = ProfileStore.shared.lease
+        guard let transactions = await storeTransactions(product.rawValue), ProfileStore.shared.isCurrent(lease) else { return nil }
+        let candidates = before.map {
+            transactions.subtracting($0).filter { !$0.isEmpty && $0.utf8.count <= 256 }.sorted().prefix(32)
+        }
+        let probe: [String: Any]? = if let candidates, !candidates.isEmpty {
+            ["productId": product.rawValue, "transactionIds": Array(candidates)]
+        } else { nil }
+        guard let result = await AccountState.shared.reconcilePurchases(questionPurchase: probe),
+              ProfileStore.shared.isCurrent(lease), let balance = AccountState.shared.walletQuestions else { return nil }
+        return QuestionCheckout.Snapshot(balance: balance, transactions: transactions,
+            purchaseConfirmed: result["questionPurchaseConfirmed"] as? Bool)
+    }
+
+    func purchase(_ package: Package, expected session: ProfileSessionLease) async -> Outcome {
         guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured else { return .failure("The store is unavailable. Please reopen Orbitara and try again.") }
-        guard AuthService.shared.isSignedIn else { return .failure("Sign in before purchasing Pro.") }
+        guard ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn else {
+            return .failure("Sign in before purchasing Pro.")
+        }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }
         checkoutInProgress = true
         defer { checkoutInProgress = false }
         let uid = AuthService.shared.accountKey
         await bind(uid: uid)
-        guard boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else {
+        guard !Task.isCancelled, ProfileStore.shared.isCurrent(session),
+              boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else {
             return .failure("Couldn’t connect to your account. Please try again.")
         }
+        guard !AccountState.shared.isPremium else { return .failure("Orbitara Pro is already active on your account.") }
         do {
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: false, owner: uid)
             let result = try await buy(package)
             if result.userCancelled { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
-            guard uid == AuthService.shared.accountKey else { return .failure("Your account changed. Sign back in to check your purchase.") }
+            guard ProfileStore.shared.isCurrent(session), boundUser == uid, Purchases.shared.appUserID == uid else {
+                return .failure("Your account changed. Sign back in to check your purchase.")
+            }
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: true, owner: uid)
             apply(result.customerInfo)
             await AccountState.shared.syncPurchases()
+            guard ProfileStore.shared.isCurrent(session) else { return .cancelled }
             // The server's word counts too: it reads the same purchase under any entitlement name.
             let active = AccountState.shared.isPremium
             if active { Telemetry.shared.record(.unlocked(.subscription), owner: uid) }
@@ -445,34 +517,46 @@ final class PurchaseService {
             if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             Telemetry.shared.record(.purchaseFailed(.subscription, reason: .store), owner: uid)
             Telemetry.shared.report(.purchase, .store, owner: uid)
-            return .failure("The purchase didn't go through. You haven't been charged.")
+            return .failure("Couldn't confirm the purchase. Check your subscription in Settings or use Restore before trying again.")
         }
     }
 
-    func restore() async -> Outcome {
+    func managementURL(expected session: ProfileSessionLease) async -> URL? {
+        guard isConfigured, ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn else { return nil }
+        await bind(uid: session.owner)
+        guard !Task.isCancelled, ProfileStore.shared.isCurrent(session), hasCurrentAccount,
+              let info = try? await Purchases.shared.customerInfo(),
+              ProfileStore.shared.isCurrent(session), hasCurrentAccount,
+              let url = info.managementURL, url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    func restore(expected session: ProfileSessionLease) async -> RestoreOutcome {
         guard isConfigured else { return .failure("The store is unavailable. Please reopen Orbitara and try again.") }
-        guard AuthService.shared.isSignedIn else { return .failure("Sign in before restoring purchases.") }
+        guard ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn else {
+            return .failure("Sign in before restoring purchases.")
+        }
         guard !checkoutInProgress else { return .failure("A checkout is already open.") }
         checkoutInProgress = true
         defer { checkoutInProgress = false }
         let uid = AuthService.shared.accountKey
         await bind(uid: uid)
-        guard boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else {
+        guard !Task.isCancelled, ProfileStore.shared.isCurrent(session),
+              boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else {
             return .failure("Couldn’t connect to your account. Please try again.")
         }
         do {
             let info = try await Purchases.shared.restorePurchases()
-            guard uid == AuthService.shared.accountKey else { return .failure("Your account changed. Sign back in to restore purchases.") }
+            guard ProfileStore.shared.isCurrent(session), boundUser == uid, Purchases.shared.appUserID == uid else {
+                return .cancelled
+            }
             apply(info)
-            await AccountState.shared.syncPurchases()
-            let account = AccountState.shared
-            let pro = account.isPremium
-            let reports = hasNatalChartAccess || account.natalChartUnlocked || account.forecast2027Unlocked
-            Telemetry.shared.record(.restored(succeeded: pro || reports, entitlements: info.entitlements.active.count), owner: uid)
-            if pro { return .success }
-            return .failure(reports
-                ? "Your reports are restored. No Orbitara Pro subscription was found for this Apple Account."
-                : "No Orbitara purchases were found for this Apple Account.")
+            let synced = await AccountState.shared.syncPurchases()
+            guard ProfileStore.shared.isCurrent(session) else { return .cancelled }
+            let found = !info.entitlements.active.isEmpty || !info.activeSubscriptions.isEmpty || !info.nonSubscriptions.isEmpty
+            Telemetry.shared.record(.restored(succeeded: found, entitlements: info.entitlements.active.count), owner: uid)
+            guard found else { return .noPurchases }
+            return .restored(isPro: AccountState.shared.isPremium, syncing: !synced)
         } catch {
             Telemetry.shared.record(.restored(succeeded: false, entitlements: 0), owner: uid)
             Telemetry.shared.report(.restore, .store, owner: uid)

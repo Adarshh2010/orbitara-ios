@@ -5,7 +5,7 @@ nonisolated struct ProfileIdentity: Equatable, Sendable {
     let isGuest: Bool
     static let local = ProfileIdentity(key: "local", isGuest: true)
 }
-nonisolated struct ProfileSessionLease: Equatable, Sendable {
+nonisolated struct ProfileSessionLease: Hashable, Sendable {
     let owner: String
     let epoch: UUID
 }
@@ -17,11 +17,11 @@ nonisolated struct ProfileAuthenticationAttempt: Equatable, Sendable {
     let recordRevision: UUID
 }
 nonisolated enum ProfileRecoveryPhase: Equatable, Sendable {
-    case none, waiting, loading, failed, unconfirmed, needsProfile, localUnavailable
+    case none, waiting, loading, failed, unconfirmed, needsProfile, profileMissing, localUnavailable
 }
 @MainActor enum ProfileReadResult {
     case profile(UserProfile), missing, failed, accountChanged
 }
 nonisolated enum ProfileRecoveryOutcome: Equatable, Sendable {
-    case restored, missing, failed, accountChanged, unconfirmed
+    case restored, needsProfile, missing, failed, accountChanged, unconfirmed
 }

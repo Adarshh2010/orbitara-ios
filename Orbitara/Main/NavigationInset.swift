@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
 
-// The floating dock (and Ask's composer above it) is space SwiftUI reserves outside each tab's
+// The tab bar (and Ask's composer above it) is space SwiftUI reserves outside each tab's
 // NavigationStack. SwiftUI does not pass that space into the UIKit navigation controller inside
 // the stack, so its pages, pushed or not, would lay out as if the screen ended at the bottom edge:
 // a page's own bottom bar slid under the dock, and the last rows of a list could not scroll clear
 // of it. These two modifiers measure the space outside the stack and give it to the navigation
-// controller, so every page in it ends exactly above the dock.
+// controller, so each page ends above any visible bar. When a full page hides the tab bar, the
+// measured extra inset drops back to zero; the home indicator keeps its normal system space.
 
 private struct NavigationBottomInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0

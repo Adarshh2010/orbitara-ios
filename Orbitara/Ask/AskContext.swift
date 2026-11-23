@@ -3,7 +3,20 @@ import OrbitaraCore
 
 /// Supplies facts from the shared engine. Missing birth details never become invented placements.
 enum AskContext {
-    static func build(_ profile: UserProfile) -> String {
+    struct Prepared {
+        let text: String
+        let hasNatalChart: Bool
+        let epochMs: Int64
+        let siderealAscendant: Double?
+
+        func includingTransits() async -> String {
+            let transits = await AskTransitContext.shared.lines(epochMs: epochMs, ascendant: siderealAscendant)
+            return String((text + "\n\n" + transits).prefix(12_000))
+        }
+    }
+
+    static func build(_ profile: UserProfile) -> Prepared {
+        let now = Date.now
         var lines = [
             "Verified User Profile:",
             "Name: \(profile.name)",
@@ -13,22 +26,36 @@ enum AskContext {
             "Gender: \(profile.gender)",
             "Core focus: \(profile.coreFocus)",
             "Profession: \(profile.professionalStatus)",
-            "Today: \(ISO8601DateFormatter().string(from: .now))",
+            "Today: \(ISO8601DateFormatter().string(from: now))",
         ]
         if (0 ... 10).contains(profile.lifeScore) { lines.append("Self-rated life score: \(profile.lifeScore)/10") }
         let normalizedTime = BirthClock.shared.normalize(raw: profile.birthTime)
         let time = normalizedTime?.split(separator: ":") ?? []
+        var hasNatalChart = false
+        var siderealAscendant: Double?
         if let year = Int32(profile.birthYear),
+           let month = Int32(exactly: profile.birthMonth), let day = Int32(exactly: profile.birthDay),
            time.count == 2, let hour = Int(time[0]), let minute = Int(time[1]),
            (0 ... 23).contains(hour), (0 ... 59).contains(minute),
            let zone = profile.timeZoneId, TimeZone(identifier: zone) != nil,
            let lat = profile.latitude, let lon = profile.longitude,
-           let chart = Sky.shared.castNatal(year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay),
-                                            time24: normalizedTime!, zoneId: zone, latitude: lat, longitude: lon) {
-            let western = Sky.shared.westernView(chart: chart, year: year, month: Int32(profile.birthMonth), day: Int32(profile.birthDay))
+           (-90 ... 90).contains(lat), (-180 ... 180).contains(lon),
+           let normalizedTime,
+           let chart = Sky.shared.castNatal(year: year, month: month, day: day,
+                                            time24: normalizedTime, zoneId: zone, latitude: lat, longitude: lon) {
+            let western = Sky.shared.westernView(chart: chart, year: year, month: month, day: day)
+            hasNatalChart = !western.planets.isEmpty
+            siderealAscendant = chart.getPlanet(name: "Ascendant")?.longitude
             lines.append("Verified Natal Chart (Western tropical zodiac):")
             for planet in western.planets {
                 lines.append("\(planet.name): \(planet.rasiName), longitude \(planet.longitude), house \(planet.house), retrograde \(planet.isRetrograde)")
+            }
+            let dasha = VimshottariDasha.shared.askContext(chart: chart, year: year, month: month, day: day,
+                todayKey: DailyHoroscopeService.dateKey(now))
+            if dasha.isEmpty {
+                lines.append("Verified Vimshottari dasha periods are unavailable. Do not infer them.")
+            } else {
+                lines.append(dasha)
             }
         } else {
             lines.append("A verified natal chart is unavailable because exact birth time, coordinates or time zone are missing. Do not invent houses, rising sign, Moon placement or dasha periods.")
@@ -46,12 +73,54 @@ enum AskContext {
             }
         }
         let engine = PlanetaryTransitEngine.shared
-        let jd = engine.julianDay(epochMs: Int64(Date().timeIntervalSince1970 * 1000))
+        let epochMs = Int64(now.timeIntervalSince1970 * 1000)
+        let jd = engine.julianDay(epochMs: epochMs)
         let positions = engine.tropicalLongitudes(jd: jd)
         lines.append("Sky now (tropical longitudes, degrees):")
         for name in engine.WESTERN_BODIES {
             if let value = positions[name] { lines.append("\(name): \(value.doubleValue)") }
         }
-        return String(lines.joined(separator: "\n").prefix(12_000))
+        return Prepared(text: lines.joined(separator: "\n"), hasNatalChart: hasNatalChart, epochMs: epochMs,
+                        siderealAscendant: siderealAscendant)
+    }
+}
+
+/// Keeps the shared ephemeris scans off the main actor and serializes access to its transit caches.
+private actor AskTransitContext {
+    static let shared = AskTransitContext()
+
+    func lines(epochMs: Int64, ascendant: Double?) -> String {
+        guard !Task.isCancelled else { return "" }
+        let engine = PlanetaryTransitEngine.shared
+        let ascendantSign = ascendant.flatMap { longitude in
+            longitude.isFinite && longitude != 0 ? Int(norm360(longitude) / 30) : nil
+        }
+        let ordinals = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"]
+        func house(_ sign: Int32) -> String {
+            guard let ascendantSign, (0..<12).contains(sign) else { return "" }
+            return ", your \(ordinals[(Int(sign) - ascendantSign + 12) % 12]) house"
+        }
+
+        let stays = engine.signStays(names: ["Jupiter", "Saturn"], atMs: epochMs, horizonDays: 1100,
+                                    lookbackDays: 1100, stepDays: 4)
+        let current = stays.map { stay in
+            var line = "\(stay.planet) in \(stay.rashiName)" + house(stay.rashiIndex)
+            if stay.isRetrograde { line += ", currently retrograde" }
+            if let entered = stay.enteredOn { line += ", since \(entered)" }
+            if let exit = stay.leavesOn {
+                line += stay.leavesWhileRetrograde ? ", briefly dips back out around \(exit) then returns" : ", leaves around \(exit)"
+            }
+            return line + "."
+        }
+        guard !Task.isCancelled else { return "" }
+        let ahead = engine.ingressesAhead(years: 10, atMs: epochMs, stepDays: 5).map { ingress in
+            let month = ingress.on.description().prefix(7)
+            let direction = ingress.retrograde ? " (moving backwards, a short return)" : ""
+            return "\(month): \(ingress.planet) enters \(ingress.rashiName)" + house(ingress.rashiIndex) + direction
+        }
+        let basis = ascendantSign == nil ? "Personal transit houses are unavailable." : "Houses are whole-sign from the sidereal birth ascendant."
+        return (["Transit windows (computed, sidereal Lahiri). \(basis)"] + current
+                + ["", "Jupiter and Saturn ahead (computed sidereal sign changes, next 10 years):"] + ahead)
+            .joined(separator: "\n")
     }
 }

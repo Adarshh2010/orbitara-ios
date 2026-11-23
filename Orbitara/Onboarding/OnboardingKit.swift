@@ -200,6 +200,11 @@ struct ConfirmCard: View {
 
 /// The Sun sign for a birthday, on the Android app's boundaries (data/ZodiacData.kt).
 enum SunSign {
+    static func name(profile: UserProfile) -> String {
+        ChartCacheBridge.shared.current(ChartBirthInput(profile), owner: AuthService.shared.accountKey)?.sun
+            ?? name(month: profile.birthMonth, day: profile.birthDay)
+    }
+
     static func name(month: Int, day: Int) -> String {
         let index: Int = switch (month, day) {
         case (3, 21...), (4, ...19): 0

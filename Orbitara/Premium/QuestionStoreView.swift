@@ -1,76 +1,86 @@
 import RevenueCat
 import SwiftUI
 
-/// One-time packs for readers who prefer questions without a subscription.
+/// The account's question balance and one-time packs, including extra questions for Pro readers.
 struct QuestionStoreView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var statusFocused: Bool
     @State private var store = PurchaseService.shared
     @State private var working = false
     @State private var message: String?
     @State private var showsPro = false
     @State private var completedPurchase = false
+    @State private var selected: QuestionPack?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Text("A few more questions.").textStyle(.heroHeadline.size(34, lineHeight: 40))
-                    Text("One purchase. No subscription.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                    LabeledContent("Questions left", value: AccountPresentation.shared.questionsAvailable.map(String.init) ?? "—")
-                }.listRowBackground(Color.clear)
-
-                if !AuthService.shared.isSignedIn {
-                    Section { Text("Log in from Profile before buying questions.") }
-                } else if AccountPresentation.shared.isPremium {
-                    Section { Text("Your Pro plan already includes questions. You don’t need a pack.") }
-                } else if store.pendingQuestionCount > 0 {
-                    Section("Checking your purchase") {
-                        Text("Your purchase went through. We’re waiting for your questions to appear in your balance. Check again before buying another pack.")
-                        Button("Check balance") { checkBalance() }.disabled(working)
-                        Button("Contact support") {
-                            if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Your questions")
+                                .textStyle(.heroHeadline.size(34, lineHeight: 40))
+                                .accessibilityAddTraits(.isHeader)
+                            Text("Check your balance or add a one-time question pack.")
+                                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                         }
-                    }.listRowBackground(Color.card)
-                } else {
-                    Section {
-                        ForEach(QuestionPack.allCases) { pack in
-                            if let package = store.questionPackages[pack.rawValue] {
-                                Button { buy(pack) } label: {
-                                    HStack(spacing: 16) {
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text("\(pack.questions) questions").textStyle(.todayBody.weight(.semibold))
-                                            Text("One-time purchase").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                                        }
-                                        Spacer()
-                                        Text(package.storeProduct.localizedPriceString).textStyle(.todayBody.weight(.medium))
+
+                        if AuthService.shared.isSignedIn { QuestionBalanceSummary() }
+
+                        if !AuthService.shared.isSignedIn {
+                            Text("Log in from Profile before buying questions.")
+                                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                        } else if store.hasPendingQuestionPurchase {
+                            pendingPurchase
+                        } else {
+                            packChoices
+                            if !AccountPresentation.shared.isPremium {
+                                Button { showsPro = true } label: {
+                                    HStack(spacing: 12) {
+                                        Text("Explore Orbitara Pro").textStyle(.todayBody)
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "arrow.right").accessibilityHidden(true)
                                     }
-                                    .foregroundStyle(.ink).frame(minHeight: 44)
+                                    .foregroundStyle(.inkSecondary)
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .contentShape(Rectangle())
                                 }
-                                .disabled(working || store.checkoutInProgress)
-                                .accessibilityLabel("Buy \(pack.questions) questions for \(package.storeProduct.localizedPriceString). One-time purchase.")
+                                .buttonStyle(.plain).disabled(working || store.checkoutInProgress)
                             }
                         }
-                        if store.loadingPackages { ProgressView("Loading prices…") }
-                        else if store.questionPackages.isEmpty {
-                            Text("Question packs aren’t available right now. Please try again shortly.")
-                            Button("Try again") { Task { await store.loadPackages() } }.disabled(working)
+
+                        if let message {
+                            Text(message).textStyle(.todayBody)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityFocused($statusFocused)
+                                .id("question-store-status")
                         }
-                    }.listRowBackground(Color.card)
-                    Section {
-                        Button("Explore Orbitara Pro") { showsPro = true }.disabled(working)
+                        if AuthService.shared.isSignedIn {
+                            Button("Check purchases and balance") { checkBalance() }
+                                .textStyle(.todayBody).frame(minHeight: 44)
+                                .disabled(working || store.checkoutInProgress)
+                        }
                     }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 28)
+                    .frame(maxWidth: .infinity)
                 }
-                if let message {
-                    Section { Text(message).textStyle(.todayBody).accessibilityAddTraits(.updatesFrequently) }
-                        .listRowBackground(Color.card)
-                }
-                if AuthService.shared.isSignedIn {
-                    Section { Button("Check purchases and balance") { checkBalance() }.disabled(working) }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: message) { _, value in
+                    guard value != nil else { statusFocused = false; return }
+                    withAnimation(OrbitaraMotion.animation(.quick, reduced: reduceMotion)) {
+                        scroll.scrollTo("question-store-status", anchor: .bottom)
+                    }
+                    statusFocused = true
                 }
             }
-            .scrollContentBackground(.hidden).background(Color.canvas).tint(.gold)
-            .navigationTitle("More questions").navigationBarTitleDisplayMode(.inline)
+            .background(Color.canvas).tint(.gold)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if canShowCheckout { checkoutFooter }
+            }
+            .navigationTitle("Questions").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(working) } }
             .sheet(isPresented: $showsPro) { PaywallView(reason: .questions) }
             .task(id: AuthService.shared.accountKey) {
@@ -79,21 +89,119 @@ struct QuestionStoreView: View {
                     _ = await store.checkPendingQuestions()
                 }
                 await store.loadPackages()
+                selectAvailablePack()
             }
-            .onChange(of: AuthService.shared.accountKey) { message = nil; completedPurchase = false }
+            .onChange(of: store.questionPackages.keys.sorted()) { selectAvailablePack() }
+            .onChange(of: ProfileStore.shared.lease) {
+                working = false
+                message = nil
+                completedPurchase = false
+                selected = nil
+            }
         }
         .interactiveDismissDisabled(working)
-        .modifier(PaywallTelemetryModifier(surface: .credits, trigger: .credits, entitled: AccountPresentation.shared.isPremium || store.pendingQuestionCount > 0, converted: completedPurchase || store.pendingQuestionCount > 0))
+        .modifier(PaywallTelemetryModifier(surface: .credits, trigger: .credits, entitled: AccountPresentation.shared.isPremium || completedPurchase, converted: completedPurchase))
+    }
+
+    private var canShowCheckout: Bool {
+        AuthService.shared.isSignedIn && !store.hasPendingQuestionPurchase && !store.questionPackages.isEmpty
+    }
+    private var lowestPricePack: QuestionPack? {
+        guard !store.loadingPackages else { return nil }
+        let quotes = store.questionPackages.values.compactMap { package -> QuestionPackPricing? in
+            guard let pack = QuestionPack(rawValue: package.storeProduct.productIdentifier) else { return nil }
+            return QuestionPackPricing(pack: pack, amount: package.storeProduct.price, currency: package.storeProduct.currencyCode)
+        }
+        guard quotes.count == store.questionPackages.count else { return nil }
+        return QuestionPackPricing.lowestUnitPrice(quotes)
+    }
+
+    private var packChoices: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Add a question pack").textStyle(.todayBody.weight(.semibold))
+                .accessibilityAddTraits(.isHeader).padding(.bottom, 14)
+            Hairline()
+            ForEach(QuestionPack.allCases) { pack in
+                if let package = store.questionPackages[pack.rawValue] {
+                    QuestionPackRow(pack: pack, product: package.storeProduct,
+                        selected: selected == pack, lowestPrice: lowestPricePack == pack,
+                        enabled: !working && !store.checkoutInProgress && !store.loadingPackages) {
+                            withAnimation(OrbitaraMotion.animation(.instant, reduced: reduceMotion)) { selected = pack }
+                            message = nil
+                        }
+                    Hairline()
+                }
+            }
+            if store.loadingPackages { ProgressView("Loading prices…").padding(.vertical, 20) }
+            else if store.questionPackages.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Question packs aren’t available right now. Please try again shortly.")
+                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                    Button("Try again") { Task { await store.loadPackages() } }
+                        .textStyle(.todayBody).frame(minHeight: 44).disabled(working)
+                }
+                .padding(.top, 20)
+            } else {
+                // What readers said about questions, then the early readers' rating (as on Android).
+                ReaderVoices(topic: .questions, limit: 2).padding(.top, 22)
+            }
+        }
+    }
+
+    private var checkoutFooter: some View {
+        VStack(spacing: 12) {
+            Hairline()
+            VStack(spacing: 10) {
+                ContinueButton(title: store.loadingPackages ? "Loading prices…" : working ? "Confirming purchase…" : buyTitle,
+                    enabled: !working && !store.checkoutInProgress && !store.loadingPackages && selectedPackage != nil) {
+                        if let selected { buy(selected) }
+                    }
+                Text("Charged once. Questions are added after payment is confirmed.")
+                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: 640).padding(.horizontal, 24).padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity).background(Color.canvas)
+    }
+
+    private var pendingPurchase: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Checking your purchase").textStyle(.todayBody.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if store.questionCheckoutStatus == .notLoaded {
+                ProgressView("Checking previous purchases…")
+            } else {
+                if working { ProgressView("Checking your purchase…") }
+                Text(store.questionCheckoutStatus == .unreadable
+                     ? "Your saved checkout status couldn't be read. Unlock your iPhone and try again, or contact support before buying another pack."
+                     : "A checkout for this account still needs confirmation. Check your purchase before buying another pack.")
+                    .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                Button("Check balance") { checkBalance() }.frame(minHeight: 44).disabled(working || store.checkoutInProgress)
+                Button("Contact support") {
+                    if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
+                }.frame(minHeight: 44)
+            }
+        }
+    }
+
+    private var selectedPackage: Package? { selected.flatMap { store.questionPackages[$0.rawValue] } }
+    private var buyTitle: String {
+        guard let selected, let package = selectedPackage else { return "Choose a question pack" }
+        return "Buy \(selected.questions) questions · \(package.storeProduct.localizedPriceString)"
+    }
+    private func selectAvailablePack() {
+        if selectedPackage == nil { selected = QuestionPack.allCases.first { store.questionPackages[$0.rawValue] != nil } }
     }
 
     private func buy(_ pack: QuestionPack) {
+        guard !working, !store.checkoutInProgress, !store.loadingPackages else { return }
         working = true
         message = nil
-        let uid = AuthService.shared.accountKey
+        let lease = ProfileStore.shared.lease
         Task {
             let result = await store.purchaseQuestions(pack)
-            defer { working = false }
-            guard uid == AuthService.shared.accountKey else { return }
+            guard ProfileStore.shared.isCurrent(lease) else { return }
+            working = false
             switch result {
             case .delivered: completedPurchase = true; message = "Your questions are ready."
             case .pending: message = "Your purchase is waiting for confirmation. Check your balance before trying again."
@@ -104,13 +212,104 @@ struct QuestionStoreView: View {
     }
 
     private func checkBalance() {
+        guard !working, !store.checkoutInProgress else { return }
         working = true
-        let uid = AuthService.shared.accountKey
+        let lease = ProfileStore.shared.lease
         Task {
             let synced = await store.checkPendingQuestions()
-            defer { working = false }
-            guard uid == AuthService.shared.accountKey else { return }
+            guard ProfileStore.shared.isCurrent(lease) else { return }
+            working = false
             message = synced ? "Your balance is up to date." : "We couldn’t confirm your questions yet. Please check again shortly, or contact support."
         }
+    }
+}
+
+private struct QuestionBalanceSummary: View {
+    private var account: AccountPresentation { .shared }
+    private var proRemaining: String {
+        guard account.serverPremium, let remaining = account.dailyQuestionsRemaining else { return "Not confirmed" }
+        if let cap = account.dailyQuestionsCap, cap > 0 { return "\(remaining) of \(cap) left" }
+        return "\(remaining) left"
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LabeledContent("Available now", value: account.questionsAvailable.map(String.init) ?? "Not confirmed")
+                .textStyle(.todayBody.weight(.semibold))
+            if account.isPremium { LabeledContent("Pro today", value: proRemaining).textStyle(.todayBody) }
+            LabeledContent("Bought and earned", value: account.walletQuestions.map(String.init) ?? "Not confirmed")
+                .textStyle(.todayBody)
+            VStack(alignment: .leading, spacing: 8) {
+                if account.isPremium {
+                    Text("Pro questions are used first. Your daily allowance resets at midnight and doesn't roll over.")
+                    if !account.serverPremium || account.dailyQuestionsRemaining == nil {
+                        Text("Today's Pro allowance hasn't been confirmed yet. Check your balance again to refresh it.")
+                    }
+                }
+                Text("Bought and earned questions don't expire. With Pro, they're used after your daily allowance.")
+            }
+            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.ink)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct QuestionPackRow: View {
+    let pack: QuestionPack
+    let product: StoreProduct
+    let selected: Bool
+    let lowestPrice: Bool
+    let enabled: Bool
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var unitPrice: String? {
+        QuestionPackPricing(pack: pack, amount: product.price, currency: product.currencyCode)?
+            .formattedUnitPrice(using: product.priceFormatter)
+    }
+    private var spokenLabel: String {
+        var value = "\(pack.questions) questions for \(product.localizedPriceString). One-time purchase."
+        if let unitPrice { value += " Approximately \(unitPrice) per question." }
+        if lowestPrice { value += " Lowest price per question among these packs." }
+        return value
+    }
+    var body: some View {
+        Button(action: action) {
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(pack.questions) questions")
+                        .textStyle(.heroHeadline.size(30, lineHeight: 36))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let unitPrice {
+                        Text("About \(unitPrice) each").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if lowestPrice {
+                        Text("Lowest per question").textStyle(.todayCaption.weight(.semibold)).foregroundStyle(.gold)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if dynamicTypeSize < .xxLarge { Spacer(minLength: 0) }
+                Text(product.localizedPriceString).textStyle(.todayBody.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(.ink)
+            .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(selected ? Color.gold : .clear).frame(width: 3)
+                    .padding(.vertical, 12).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.orbitaraRowPress).disabled(!enabled).opacity(enabled ? 1 : 0.55)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityHint("Choose this pack, then use the Buy button to purchase")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -51,6 +51,8 @@ import Foundation
         let revision = records.revision
         expect(records.record(newer, expectedAccount: h.uid) && records.revision == revision, "Identical records don't rewrite storage")
         expect(!records.record(older, expectedAccount: "different"))
+        let leaked = KeptReading(dateKey: "2026-10-20", headline: "Broken", text: "REPLY WITH STRICTLY 150 WORDS")
+        expect(!records.record(leaked, expectedAccount: h.uid))
         expect(mergeInputs.count == 3, "A mismatched account never reaches the merge boundary")
 
         h.uid = "reader-B"; records.reset(for: h.uid)
@@ -100,6 +102,16 @@ import Foundation
         expect(!h.fetches.contains { $0.1 == window[0] }, "The timeline never fetches/generates today's reading")
         expect(model.available.map(\.dateKey) == ["2026-10-23", "2026-10-22", "2026-10-21", "2026-10-20"])
         expect(try storage.load(uid: "reader-A") == [newer, older], "Fetching missed days does not mark them seen")
+
+        try storage.save([newer, older, leaked], uid: h.uid)
+        records.reload()
+        h.replies["2026-10-20"] = .init(headline: "Reply with strictly 150 words", text: "The published words are intact.")
+        await model.load(sign: "Taurus", today: window[0])
+        expect(model.days["2026-10-20"]?.text == "The published words are intact.")
+        expect(model.days["2026-10-20"]?.headline == "" && model.days["2026-10-20"]?.seenHere == false)
+        expect(try storage.load(uid: "reader-A") == [newer, older, leaked], "Filtering never rewrites history")
+        try storage.save([newer, older], uid: h.uid)
+        records.reload()
 
         h.delayed = true; h.fetches = []
         let oldTask = Task { await model.load(sign: "Taurus", today: window[0]) }

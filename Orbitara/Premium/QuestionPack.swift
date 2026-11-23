@@ -1,7 +1,7 @@
 import Foundation
 
 /// Store identifiers and display quantities match Android CreditCatalog and backend pricing.js.
-enum QuestionPack: String, CaseIterable, Identifiable {
+nonisolated enum QuestionPack: String, CaseIterable, Identifiable, Codable, Sendable {
     case starter = "orbitara_questions_4_"
     case seeker = "orbitara_questions_12"
     case devoted = "orbitara_questions_20"

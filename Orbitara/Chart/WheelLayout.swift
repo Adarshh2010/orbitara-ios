@@ -7,6 +7,11 @@ nonisolated struct WheelBody: Equatable, Sendable {
     var longitude: Double
     var isRetrograde = false
     var house = 0
+
+    var isPlottable: Bool {
+        longitude.isFinite && longitude != 0 &&
+            !["ascendant", "descendant", "midheaven", "mc", "imum coeli", "ic"].contains(name.lowercased())
+    }
 }
 
 nonisolated enum ZodiacNames {
@@ -15,28 +20,9 @@ nonisolated enum ZodiacNames {
 
 nonisolated func norm360(_ d: Double) -> Double { ((d.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360) }
 
-/// Aspects as the Android app's AspectEngine finds them, conjunctions aside (the wheel does not
-/// draw them). To move into the shared Kotlin core with the rest of the chart logic.
-nonisolated enum WheelAspect: CaseIterable, Sendable {
-    case conjunction, sextile, square, trine, opposition
-
-    var angle: Double {
-        switch self {
-        case .conjunction: 0
-        case .sextile: 60
-        case .square: 90
-        case .trine: 120
-        case .opposition: 180
-        }
-    }
-
-    var maxOrb: Double {
-        switch self {
-        case .conjunction, .trine, .opposition: 8
-        case .sextile: 6
-        case .square: 7
-        }
-    }
+/// Line treatments only. The shared chart engine supplies the aspect and its orb limit.
+nonisolated enum WheelAspect: String, Sendable {
+    case sextile, square, trine, opposition
 }
 
 nonisolated struct WheelLayout: Equatable, Sendable {
@@ -53,6 +39,7 @@ nonisolated struct WheelLayout: Equatable, Sendable {
         let b: String
         let type: WheelAspect
         let orb: Double
+        let maxOrb: Double
     }
 
     // Proportions, as fractions of the outer radius.
@@ -75,16 +62,14 @@ nonisolated struct WheelLayout: Equatable, Sendable {
     let placed: [Placed]
     let aspects: [Aspect]
 
-    init(bodies: [WheelBody], ascendant: Double?, center: CGPoint, radius: CGFloat) {
+    init(bodies: [WheelBody], ascendant: Double?, aspects: [Aspect], center: CGPoint, radius: CGFloat) {
         self.center = center
         self.radius = radius
-        self.ascendant = ascendant.map(norm360)
+        self.ascendant = ascendant.flatMap { $0.isFinite ? norm360($0) : nil }
         orientation = self.ascendant ?? 0
         firstHouseSign = self.ascendant.map { min(max(Int($0 / 30), 0), 11) }
 
-        let chartBodies = bodies.filter {
-            $0.longitude.isFinite && $0.longitude != 0 && !["ascendant", "descendant", "midheaven", "mc", "imum coeli", "ic"].contains($0.name.lowercased())
-        }
+        let chartBodies = bodies.filter(\.isPlottable)
         // Spread crowded glyphs apart, keeping their order: each too-close pair is nudged apart
         // symmetrically until nothing overlaps.
         let sorted = chartBodies.sorted { norm360($0.longitude) < norm360($1.longitude) }
@@ -117,26 +102,7 @@ nonisolated struct WheelLayout: Equatable, Sendable {
             Placed(body: body, longitude: norm360(body.longitude), displayLongitude: pos[i], glyph: point(radius * Self.rPlanet, pos[i]), hitRadius: radius * 0.075)
         }
 
-        var found: [Aspect] = []
-        let named = chartBodies.filter { !$0.name.isEmpty }
-        for i in named.indices {
-            for j in (i + 1) ..< named.count {
-                let p1 = named[i], p2 = named[j]
-                var diff = abs(p1.longitude - p2.longitude)
-                if diff > 180 { diff = 360 - diff }
-                for type in WheelAspect.allCases {
-                    let orb = abs(diff - type.angle)
-                    if orb <= type.maxOrb {
-                        let pair = Set([p1.name.lowercased(), p2.name.lowercased()])
-                        if type != .conjunction, pair != ["rahu", "ketu"] {
-                            found.append(Aspect(a: p1.name, b: p2.name, type: type, orb: orb))
-                        }
-                        break
-                    }
-                }
-            }
-        }
-        aspects = found.sorted { $0.orb < $1.orb }
+        self.aspects = aspects
     }
 
     /// Screen angle (radians) for an ecliptic longitude.

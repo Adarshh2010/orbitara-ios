@@ -2,7 +2,7 @@ import Foundation
 
 /// An unfinished profile is usable only by its owner, or as an unclaimed device guest draft.
 struct OnboardingDraft: Codable {
-    var step: OnboardingFlow.Step
+    var step: OnboardingStep
     var profile: UserProfile
     var aboutStage: Int
     var owner: String? = nil

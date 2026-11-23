@@ -120,6 +120,7 @@ struct ChartRevealFacts {
     struct UTC { let year, month, day, hour, minute: Int }
 
     var knownTime = false
+    var exactMoment = false
     var birthDay: (year: Int, month: Int, day: Int)?
     var dateLabel = ""
     var timeLabel: String?
@@ -163,21 +164,21 @@ struct ChartRevealFacts {
     /// Builds the facts from the profile and, once it exists, the cast (sidereal) chart.
     static func make(profile: UserProfile, chart: NatalChartData?) -> ChartRevealFacts {
         var f = ChartRevealFacts()
-        let parts = profile.birthTime.split(separator: ":").compactMap { Int($0) }
+        let parts = BirthClock.shared.normalize(raw: profile.birthTime)?.split(separator: ":").compactMap { Int($0) } ?? []
         let hasTime = parts.count == 2 && (0 ... 23).contains(parts[0]) && (0 ... 59).contains(parts[1])
         f.knownTime = hasTime
         let hour = hasTime ? parts[0] : 12
         let minute = hasTime ? parts[1] : 0
         let year = Int(profile.birthYear) ?? 0
-        let zone = TimeZone(identifier: profile.timeZoneId ?? "") ?? .current
+        let zone = profile.timeZoneId.flatMap(TimeZone.init(identifier:))
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
+        calendar.timeZone = zone ?? .gmt
         f.placeLabel = profile.birthPlace.trimmingCharacters(in: .whitespaces)
         f.placeShort = profile.birthPlace.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        f.latitude = profile.latitude.flatMap { $0.isFinite ? $0 : nil }
-        f.longitude = profile.longitude.flatMap { $0.isFinite ? $0 : nil }
+        f.latitude = profile.latitude.flatMap { (-90...90).contains($0) ? $0 : nil }
+        f.longitude = profile.longitude.flatMap { (-180...180).contains($0) ? $0 : nil }
 
-        guard year > 0, (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay),
+        guard profile.hasValidBirthDate,
               let local = calendar.date(from: DateComponents(year: year, month: profile.birthMonth, day: profile.birthDay, hour: hour, minute: minute))
         else { return f }
         f.birthDay = (year, profile.birthMonth, profile.birthDay)
@@ -192,7 +193,8 @@ struct ChartRevealFacts {
             f.timeLabel = labels.string(from: local)
         }
 
-        if f.latitude != nil, f.longitude != nil {
+        if let zone, f.latitude != nil, f.longitude != nil {
+            f.exactMoment = hasTime
             let seconds = zone.secondsFromGMT(for: local)
             f.utcOffset = String(format: "%@%02d:%02d", seconds < 0 ? "-" : "+", abs(seconds) / 3600, abs(seconds) % 3600 / 60)
             var utcCalendar = Calendar(identifier: .gregorian)
@@ -226,18 +228,36 @@ struct ChartRevealFacts {
         }
         func placement(_ point: RevealPoint, _ tropical: Double?, _ sidereal: Double?) -> RevealPlacement? {
             guard let tropical else { return nil }
-            return RevealPlacement(point: point, longitude: tropical, westernSign: ChartMath.signOf(tropical), vedicSign: sidereal.map(ChartMath.signOf))
+            return RevealPlacement(point: point, longitude: tropical, westernSign: ChartMath.signOf(tropical), vedicSign: sidereal.map { ChartMath.signOf($0) })
         }
-        let chartAsc = f.latitude != nil ? real(western, "Ascendant") : nil
-        let ascTropical = hasTime ? (chartAsc ?? f.ascendantComputed) : nil
+        let chartAsc = f.exactMoment ? real(western, "Ascendant") : nil
+        let ascTropical = f.exactMoment ? (chartAsc ?? f.ascendantComputed) : nil
         f.ascendantTropical = ascTropical
-        let ascSidereal = hasTime ? (real(chart, "Ascendant") ?? ascTropical.flatMap { t in f.ayanamsa.map { ChartMath.norm360(t - $0) } }) : nil
+        let ascSidereal = f.exactMoment ? (real(chart, "Ascendant") ?? ascTropical.flatMap { t in f.ayanamsa.map { ChartMath.norm360(t - $0) } }) : nil
         if let chartAsc, let computed = f.ascendantComputed {
             f.ascendantFormulaAgrees = ChartMath.separation(chartAsc, computed) <= 1
         }
+        func confirmed(_ point: RevealPoint) -> RevealPlacement? {
+            let tropical = real(western, point.label)
+            let sidereal = real(chart, point.label)
+            if f.exactMoment { return placement(point, tropical, sidereal) }
+            guard zone != nil, let interval = calendar.dateInterval(of: .day, for: local) else { return nil }
+            let engine = PlanetaryTransitEngine.shared
+            let startJD = engine.julianDay(epochMs: Int64(interval.start.timeIntervalSince1970 * 1000))
+            let endJD = engine.julianDay(epochMs: Int64(interval.end.timeIntervalSince1970 * 1000) - 1)
+            guard let start = engine.tropicalLongitudeOf(name: point.label, jd: startJD)?.doubleValue,
+                  let end = engine.tropicalLongitudeOf(name: point.label, jd: endJD)?.doubleValue else { return nil }
+            func stable(_ value: Double?, _ first: Double, _ last: Double) -> Double? {
+                guard let value, ChartMath.signIndex(value) == ChartMath.signIndex(first),
+                      ChartMath.signIndex(value) == ChartMath.signIndex(last) else { return nil }
+                return value
+            }
+            return placement(point, stable(tropical, start, end),
+                stable(sidereal, start - engine.ayanamsaAt(jd: startJD), end - engine.ayanamsaAt(jd: endJD)))
+        }
         f.rising = placement(.rising, ascTropical, ascSidereal)
-        f.moon = placement(.moon, real(western, "Moon"), real(chart, "Moon"))
-        f.sun = placement(.sun, real(western, "Sun"), real(chart, "Sun"))
+        f.moon = confirmed(.moon)
+        f.sun = confirmed(.sun)
         return f
     }
 }
@@ -341,8 +361,8 @@ enum RevealLedgers {
         let epsLine = LedgerLine(label: "ε = 23.4393 − 0.0000004 · D", value: deg(eps, 4), at: 800)
         guard f.knownTime, let asc = f.ascendantTropical, let lat = f.latitude else {
             var lines = [epsLine]
-            if let s = f.sun { lines.append(LedgerLine(label: "Sun, on the ecliptic", value: deg(s.longitude, 2), at: 3000)) }
-            if let m = f.moon { lines.append(LedgerLine(label: "Moon, at noon", value: deg(m.longitude, 2), at: 3250)) }
+            if let s = f.sun { lines.append(LedgerLine(label: "Sun sign across the birth date", value: s.sign, at: 3000)) }
+            if let m = f.moon { lines.append(LedgerLine(label: "Moon sign across the birth date", value: m.sign, at: 3250)) }
             return lines
         }
         var lines = [epsLine, LedgerLine(label: "φ, latitude", value: signed(lat, 4) + "°", at: 1600)]

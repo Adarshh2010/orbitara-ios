@@ -14,6 +14,14 @@ nonisolated struct DailyReadingChoice: Decodable, Sendable {
     let options: [Option]
 }
 
+nonisolated struct ReadingBasisGuideData: Decodable, Identifiable, Sendable {
+    struct Section: Decodable, Sendable { let title: String; let body: String }
+    let title: String
+    let sections: [Section]
+    let guideID: String
+    var id: String { title }
+}
+
 /// A device preference, as on Android. Birth details and account information are not stored here.
 @MainActor @Observable final class DailyReadingSelectionStore {
     private let defaults: UserDefaults

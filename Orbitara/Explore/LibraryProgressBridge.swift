@@ -17,8 +17,10 @@ enum LibraryReadingBridge {
         return (try? JSONDecoder().decode(Set<String>.self, from: Data(raw.utf8))) ?? []
     }
     static func placements(profile: UserProfile?, chart: ChartSnapshot?) -> [String: String] {
-        guard let profile else { return [:] }
-        var result = ["Sun": SunSign.name(month: profile.birthMonth, day: profile.birthDay)]
+        guard let profile, let year = Int(profile.birthYear),
+              LibraryReadingPolicy.shared.dayNumber(date: String(format: "%04d-%02d-%02d",
+                  year, profile.birthMonth, profile.birthDay)) != nil else { return [:] }
+        var result = ["Sun": chart?.sun ?? SunSign.name(profile: profile)]
         guard let chart, !chart.timeUnknown,
               profile.timeZoneId.flatMap(TimeZone.init(identifier:)) != nil else { return result }
         for planet in chart.planets where planet.longitude.isFinite {

@@ -30,13 +30,16 @@ import Foundation
         let live = AccountState()
         live.reset(for: "reader-A")
         live.apply(["isPremium": false, "natalChartUnlocked": false, "forecast2027Unlocked": false,
-            "questions": 7, "questionsAvailable": 10, "compatibilityReportsRemaining": 2, "compatibilityUsed": 1])
+            "questions": 7, "questionsAvailable": 10, "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 3, "compatibilityReportsRemaining": 2, "compatibilityUsed": 1])
         var allowed = true
         let previews = AdminPreviewStore(account: { AuthService.shared.accountKey }, allowed: { allowed })
         let display = AccountPresentation(live: live, previews: previews)
         precondition(!display.isPremium && display.walletQuestions == 7 && display.questionsAvailable == 10)
+        precondition(display.dailyQuestionsCap == 10 && display.dailyQuestionsRemaining == 3)
         precondition(previews.set(AdminPreview(pro: true, natal: true, forecast: true, reports: 5, questions: 100, streak: 30)))
         precondition(display.isPremium && display.natalChartUnlocked && display.forecast2027Unlocked && display.compatibilityReportsAvailable == 5 && display.questionsAvailable == 100)
+        precondition(display.dailyQuestionsCap == nil && display.dailyQuestionsRemaining == nil,
+                     "Preview cannot mix live daily allowances into its synthetic balance")
         precondition(!live.isPremium && !live.natalChartUnlocked && !live.forecast2027Unlocked && live.walletQuestions == 7 && live.compatibilityReportsAvailable == 1,
                      "Presentation preview changed verified account state")
         live.apply(["isPremium": false, "questions": 12, "questionsAvailable": 14, "compatibilityReportsRemaining": 3])

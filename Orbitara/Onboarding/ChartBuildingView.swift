@@ -9,23 +9,36 @@ struct ChartBuildingView: View {
     let profile: UserProfile
     let onNext: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var facts: ChartRevealFacts?
     @State private var focusLine: ReaderFocus.Line?
     @State private var revealed = false
+    @State private var failed = false
+    @State private var attempt = 0
     @State private var reviewOpportunity: ReviewOpportunity?
 
     var body: some View {
         ZStack {
             Color.canvas.ignoresSafeArea()
-            if let facts {
+            if failed {
+                VStack(spacing: 16) {
+                    Text("Your chart couldn’t be prepared").textStyle(.heroHeadline)
+                    Text("Go back to check your birth details, or continue and open your chart from Profile.")
+                        .textStyle(.todayBody)
+                    Button("Try again") { attempt += 1 }.frame(minHeight: 44)
+                    Button("Continue without a chart", action: onNext).frame(minHeight: 44)
+                }
+                .multilineTextAlignment(.center)
+                .padding(28)
+            } else if let facts {
                 if revealed {
                     BigThreeRevealView(facts: facts, onComplete: onNext, focusLine: focusLine)
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .identity : .opacity)
                 } else {
                     ChartRevealFilm(facts: facts) {
-                        withAnimation(.easeInOut(duration: 0.6)) { revealed = true }
+                        withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { revealed = true }
                     }
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }
@@ -37,8 +50,11 @@ struct ChartBuildingView: View {
             reviewOpportunity = ReviewOpportunity(owner: AuthService.shared.accountKey, trigger: "chart_reveal")
         }
         .quietReviewOpportunity($reviewOpportunity) { revealed }
-        .task(id: profile) {
-            let cast = Self.cast(profile)
+        .task(id: attempt) {
+            failed = false
+            facts = nil
+            revealed = false
+            guard let cast = Self.cast(profile) else { failed = true; return }
             facts = cast.facts
             focusLine = cast.focus
         }
@@ -46,19 +62,19 @@ struct ChartBuildingView: View {
 
     /// The chart is cast for local noon when the birth time is unknown, as Android does. The same
     /// chart gives the line for what the reader said is on their mind.
-    private static func cast(_ profile: UserProfile) -> (facts: ChartRevealFacts, focus: ReaderFocus.Line?) {
-        var chart: NatalChartData?
-        if let year = Int32(profile.birthYear), (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) {
-            chart = Sky.shared.castNatal(
+    private static func cast(_ profile: UserProfile) -> (facts: ChartRevealFacts, focus: ReaderFocus.Line?)? {
+        guard profile.hasValidBirthDate, let year = Int32(profile.birthYear), !profile.mayAddBirthPlace,
+              let zone = profile.timeZoneId, let latitude = profile.latitude, let longitude = profile.longitude,
+              let chart = Sky.shared.castNatal(
                 year: year,
                 month: Int32(profile.birthMonth),
                 day: Int32(profile.birthDay),
-                time24: profile.birthTime.isEmpty ? "12:00" : profile.birthTime,
-                zoneId: profile.timeZoneId ?? TimeZone.current.identifier,
-                latitude: profile.latitude ?? 0,
-                longitude: profile.longitude ?? 0
-            )
-        }
-        return (ChartRevealFacts.make(profile: profile, chart: chart), ReaderFocus.line(profile: profile, chart: chart))
+                time24: profile.mayAddBirthTime ? "12:00" : profile.birthTime,
+                zoneId: zone,
+                latitude: latitude,
+                longitude: longitude
+              ) else { return nil }
+        let facts = ChartRevealFacts.make(profile: profile, chart: chart)
+        return (facts, facts.exactMoment ? ReaderFocus.line(profile: profile, chart: chart) : nil)
     }
 }

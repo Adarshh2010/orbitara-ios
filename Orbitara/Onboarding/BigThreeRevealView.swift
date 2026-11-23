@@ -26,9 +26,6 @@ struct BigThreeReading {
 
     /// Degrees from a sign edge inside which a 10-minute birth-time change can move the Rising sign.
     static let risingEdgeDeg = 2.0
-    /// Largest distance the Moon covers in half a day.
-    private static let moonHalfDayDeg = 7.7
-
     let chapters: [Chapter]
 
     init(facts: ChartRevealFacts) {
@@ -47,7 +44,7 @@ struct BigThreeReading {
         let place = f.placeShort.isEmpty ? "your birthplace" : f.placeShort
         switch point {
         case .rising: return f.timeLabel.map { "The sign rising in the east at \($0) over \(place)." } ?? "The sign rising in the east at the minute you were born."
-        case .moon: return f.timeLabel.map { "Where the Moon stood on the Sun’s path at \($0)." } ?? "Where the Moon stood on the Sun’s path at noon on \(f.dateLabel)."
+        case .moon: return f.timeLabel.map { "Where the Moon stood on the Sun’s path at \($0)." } ?? "The Moon’s path through the signs on \(f.dateLabel)."
         case .sun: return "The Sun’s place on its yearly path on \(f.dateLabel)."
         }
     }
@@ -63,10 +60,8 @@ struct BigThreeReading {
     private static func chapter(_ f: ChartRevealFacts, _ point: RevealPoint) -> Chapter {
         guard let p = f.placement(point), point != .rising || f.knownTime else {
             return Chapter(point: point, role: role(point), sign: nil, degree: nil, mechanism: mechanism(f, point),
-                           lead: point == .rising ? "Your Rising sign needs a birth time." : "This placement isn’t available yet.",
-                           summary: point == .rising
-                               ? "The rising sign changes about every two hours, so a date alone can’t name it. Add your birth time in Profile and it will be calculated from your horizon."
-                               : "You can come back to it from Profile once your chart is cast.",
+                           lead: point == .rising && !f.knownTime ? "Your Rising sign needs a birth time." : "Your \(point.label) sign isn’t confirmed yet.",
+                           summary: "Add or confirm your birth time and place in Profile to complete this part of the chart.",
                            details: [], notes: [])
         }
         let sign = p.sign
@@ -96,15 +91,10 @@ struct BigThreeReading {
         if point == .rising, ChartMath.distanceToSignEdge(p.longitude) < risingEdgeDeg {
             notes.append("Close to a sign edge. A 10-minute birth-time difference would change this.")
         }
-        if point == .moon, !f.knownTime {
-            if ChartMath.distanceToSignEdge(p.longitude) < moonHalfDayDeg {
-                let neighbour = ChartMath.signs[(p.signIndex + (ChartMath.degreeInSign(p.longitude) < 15 ? 11 : 1)) % 12]
-                notes.append("Cast for noon. The Moon moves about 13° a day, so your birth time could make this \(neighbour).")
-            } else {
-                notes.append("Cast for noon. The Moon stays in \(sign) for any time on that day.")
-            }
+        if !f.exactMoment {
+            notes.append("\(point.label) stays in \(sign) throughout the birth date. A birth time gives its exact degree.")
         }
-        return Chapter(point: point, role: role(point), sign: sign, degree: p.degreeLabel, mechanism: mechanism(f, point),
+        return Chapter(point: point, role: role(point), sign: sign, degree: f.exactMoment ? p.degreeLabel : nil, mechanism: mechanism(f, point),
                        lead: reading?.line ?? library?.essence ?? "", summary: reading?.body ?? library?.inDailyLife ?? "",
                        details: details, notes: notes)
     }
@@ -157,14 +147,14 @@ struct BigThreeRevealView: View {
 
                     ForEach(Array(reading.chapters.enumerated()), id: \.offset) { index, chapter in
                         if index > 0 {
-                            Rectangle().fill(Color.separator).frame(height: 0.7).padding(.horizontal, 24).padding(.vertical, 28)
+                            Rectangle().fill(Color.lineSeparator).frame(height: 0.7).padding(.horizontal, 24).padding(.vertical, 28)
                         }
                         BigThreeChapterView(chapter: chapter, index: index)
                     }
                     .padding(.top, 28)
 
                     if let focusLine {
-                        Rectangle().fill(Color.separator).frame(height: 0.7).padding(.horizontal, 24).padding(.vertical, 28)
+                        Rectangle().fill(Color.lineSeparator).frame(height: 0.7).padding(.horizontal, 24).padding(.vertical, 28)
                         FocusPlacementView(line: focusLine)
                     }
 

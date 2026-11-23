@@ -53,7 +53,7 @@ struct SkyNowPage: View {
                     Text(body.displayName)
                         .textStyle(.todayBody.size(16).weight(.medium))
                     Spacer()
-                    if body.isRetrograde { Mark(text: "Rx") }
+                    if body.showsRetrograde { Mark(text: "Rx") }
                     Text("\(body.sign)  \(body.degree)°")
                         .textStyle(.todayBody.size(15))
                         .foregroundStyle(.inkSecondary)
@@ -66,7 +66,7 @@ struct SkyNowPage: View {
             }
             .padding(.vertical, 4)
         }
-        .accessibilityLabel("\(body.displayName) in \(body.sign), \(body.degree) degrees" + (body.isRetrograde ? ", retrograde" : ""))
+        .accessibilityLabel("\(body.displayName) in \(body.sign), \(body.degree) degrees" + (body.showsRetrograde ? ", retrograde" : ""))
     }
 }
 
@@ -91,17 +91,16 @@ private struct SignScale: View {
                 tick.addLine(to: CGPoint(x: x, y: y + 2.5))
                 context.stroke(tick, with: .color(.hairline), lineWidth: 0.8)
             }
-            let x = size.width * shown
+            let x = size.width * (reduceMotion ? fraction : shown)
             var travelled = Path()
             travelled.move(to: CGPoint(x: 0, y: y))
             travelled.addLine(to: CGPoint(x: x, y: y))
             context.stroke(travelled, with: .color(Color.gold.opacity(0.55)), lineWidth: 1.2)
             context.fill(Path(ellipseIn: CGRect(x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2)), with: .color(.gold))
         }
-        .onAppear {
-            if reduceMotion { shown = fraction } else { withAnimation(.easeOut(duration: 1.1)) { shown = fraction } }
+        .onChange(of: fraction, initial: true) { _, value in
+            withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { shown = value }
         }
-        .onChange(of: fraction) { _, value in withAnimation(.easeInOut(duration: 0.6)) { shown = value } }
         .accessibilityHidden(true)
     }
 }
@@ -122,23 +121,25 @@ struct PlanetPage: View {
                         Text(body.symbol).textStyle(.ritual.size(44, lineHeight: 48))
                         Text("\(body.displayName) in \(body.sign)")
                             .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
-                        Text("\(body.degree)° \(body.sign)" + (body.isRetrograde ? " · retrograde" : ""))
+                        Text("\(body.degree)° \(body.sign)" + (body.showsRetrograde ? " · retrograde" : ""))
                             .textStyle(.todayCaption)
                             .foregroundStyle(.inkSecondary)
                     }
                     .foregroundStyle(.ink)
                     .padding(.vertical, 8)
                     Text(WesternSky.story(body))
-                        .textStyle(.todayBody)
+                        .textStyle(.todayReading)
                         .foregroundStyle(.ink)
                 }
                 Section {
-                    if let house = userSign.flatMap({ WesternSky.house(from: $0, to: body.sign) }) {
-                        LabeledContent("Your house", value: WesternSky.ordinal(house))
+                    if let line = WesternSky.forYouLine(body: body.displayName, sign: body.sign, userSign: userSign) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("From your Sun sign").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                            Text(line).textStyle(.todayBody.size(15))
+                        }
                     }
-                    if sky.ascendant != nil, WesternSky.visible.contains(body.id) {
-                        LabeledContent(sky.upNow.contains(body.id) ? "Up now" : "Below the horizon",
-                                       value: sky.upNow.contains(body.id) ? "Look for it now" : "Not visible from here")
+                    if let city = sky.horizonLabel, sky.upNow.contains(body.id) {
+                        LabeledContent("Above the horizon", value: "Near \(city)")
                     }
                     if let astronomy = WesternSky.astronomy(body.id) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -150,6 +151,9 @@ struct PlanetPage: View {
                     Text("Tracked from the real sky, minute by minute.")
                 }
                 Section {
+                    if let id = Readables.shared.planetId(planet: body.id), let guide = Readables.shared.get(id: id) {
+                        NavigationLink("The story of \(guide.shortName) · \(guide.minutes) min read", value: ExploreRoute.read(id))
+                    }
                     Button("Ask about \(body.displayName)") {
                         onAsk("What does \(body.displayName) in \(body.sign) mean for me right now?")
                     }
@@ -234,7 +238,10 @@ struct EventPage: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(event.type.label.uppercased() + " · " + (event.statusLabel ?? SkyDates.display(event)))
+                    let eventDates = SkyDates.display(event)
+                    let status = event.isUpcoming ? SkyDates.when(event) : "Past event"
+                    let type = event.type.label.uppercased()
+                    Text(status == eventDates ? type : "\(type) · \(status)")
                         .textStyle(.todayCaption.size(11).weight(.medium).tracking(1.2))
                         .foregroundStyle(.gold)
                     Text(event.title)
@@ -243,13 +250,10 @@ struct EventPage: View {
                     if !event.subtitle.isEmpty {
                         Text(event.subtitle).textStyle(.todayBody.size(15)).foregroundStyle(.inkSecondary)
                     }
-                    Text(SkyDates.display(event)).textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                    if let start = event.startEpochMs?.int64Value {
-                        Text("\(event.endEpochMs == nil ? "Peak" : "Starts") \(SkyLiveSnapshot.date(start).formatted(date: .abbreviated, time: .shortened))")
-                            .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    }
-                    if let end = event.endEpochMs?.int64Value {
-                        Text("Ends \(SkyLiveSnapshot.date(end).formatted(date: .abbreviated, time: .shortened))")
+                    Text(eventDates).textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                    if let time = SkyDates.preciseEventTime(event) {
+                        let label = event.type == .equinox ? "Occurs at" : "Peak at"
+                        Text("\(label) \(time.formatted(date: .omitted, time: .shortened))")
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     }
                 }
@@ -270,7 +274,7 @@ struct EventPage: View {
                 if let profile = ProfileStore.shared.profile {
                     let chart = chartModel.current(for: profile).map(CastChart.init)
                     let sun = chart?.sun ?? ((1...12).contains(profile.birthMonth) && (1...31).contains(profile.birthDay)
-                        ? SunSign.name(month: profile.birthMonth, day: profile.birthDay) : nil)
+                        ? SunSign.name(profile: profile) : nil)
                     if let personal = RetrogradeGuide.shared.forYou(guide: guide, event: event, sun: sun, rising: chart?.rising) {
                         Section("For you") { Text(personal).textStyle(.todayReading).foregroundStyle(.ink) }
                     }
@@ -285,13 +289,16 @@ struct EventPage: View {
                     ForEach(guide.inLife, id: \.self) { Text($0).textStyle(.todayBody).foregroundStyle(.ink) }
                 }
                 Section("The rhythm") { Text(guide.rhythm).textStyle(.todayReading).foregroundStyle(.ink) }
+                Section {
+                    NavigationLink("Understanding retrogrades", value: ExploreRoute.read(Readables.shared.RETROGRADE))
+                    if let id = Readables.shared.planetId(planet: guide.planet) {
+                        NavigationLink("The story of \(guide.planet)", value: ExploreRoute.read(id))
+                    }
+                }
             }
             Section {
                 Button("Ask how it affects you") {
-                    let timing = event.isActive ? "is happening now"
-                        : event.isUpcoming ? "is coming on \(SkyDates.display(event))"
-                        : "was on \(SkyDates.display(event))"
-                    onAsk("The \(event.title) \(timing). How does this \(event.type.label.lowercased()) affect me, based on my birth chart? What should I keep in mind?")
+                    onAsk("\(event.title) (\(SkyDates.display(event))). How might this event relate to my birth chart, and what should I keep in mind?")
                 }
                 .textStyle(.todayBody.weight(.semibold))
             }

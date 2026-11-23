@@ -6,7 +6,6 @@ import SwiftUI
 /// tradition, and a way to ask what it means for the reader. Rise and set only with a real horizon.
 struct MoonCardView: View {
     let sky: LocalMoonSky?
-    let hasLocalHorizon: Bool
     var onAsk: (String) -> Void = { _ in }
     var onHistory: () -> Void = {}
 
@@ -74,13 +73,17 @@ struct MoonCardView: View {
 
         SkyLiveControl(target: "moon").padding(.top, 14)
 
-        if hasLocalHorizon, sky.moonrise != nil || sky.moonset != nil {
+        if !sky.placeLabel.isEmpty, sky.moonrise != nil || sky.moonset != nil {
             Hairline().padding(.top, 18)
             HStack {
                 riseSet("Moonrise", sky.moonrise)
                 riseSet("Moonset", sky.moonset)
             }
             .padding(.top, 14)
+            Text("Estimated near \(sky.placeLabel)")
+                .textStyle(.todayCaption)
+                .foregroundStyle(.inkSecondary)
+                .padding(.top, 8)
         }
     }
 
@@ -157,6 +160,7 @@ struct MoonCardView: View {
 struct MoonPhaseDisc: View {
     let fraction: Double
     let waxing: Bool
+    var animated = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Double = 0
@@ -164,13 +168,9 @@ struct MoonPhaseDisc: View {
     private static let photo: UIImage? = Bundle.main.path(forResource: "real_moon_hd", ofType: "webp").flatMap(UIImage.init(contentsOfFile:))
 
     var body: some View {
-        PhaseShadowedMoon(fraction: shown, waxing: waxing, photo: Self.photo)
-            .onAppear {
-                if reduceMotion {
-                    shown = fraction
-                } else {
-                    withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1.7)) { shown = fraction }
-                }
+        PhaseShadowedMoon(fraction: reduceMotion || !animated ? fraction : shown, waxing: waxing, photo: Self.photo)
+            .onChange(of: fraction, initial: true) { _, value in
+                withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion || !animated)) { shown = value }
             }
             .accessibilityHidden(true)
     }

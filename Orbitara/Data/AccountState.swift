@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import Observation
 
 /// What the server says this account has (Android: BackendApiClient.applyAccountState): Pro or
@@ -21,6 +22,10 @@ final class AccountState {
     var questionsAvailable: Int? { isCurrent ? storedQuestionsAvailable : nil }
     private var storedWalletQuestions: Int?
     var walletQuestions: Int? { isCurrent ? storedWalletQuestions : nil }
+    private var storedDailyQuestionsCap: Int?
+    var dailyQuestionsCap: Int? { isCurrent ? storedDailyQuestionsCap : nil }
+    private var storedDailyQuestionsRemaining: Int?
+    var dailyQuestionsRemaining: Int? { isCurrent ? storedDailyQuestionsRemaining : nil }
     private var storedCompatibilityReportsAvailable: Int?
     var compatibilityReportsAvailable: Int? { isCurrent ? storedCompatibilityReportsAvailable : nil }
     private var storedCompatibilityReportsGranted: Int?
@@ -47,14 +52,20 @@ final class AccountState {
     /// Reconciles receipts on the shared backend; the client never grants its own questions.
     @discardableResult
     func syncPurchases() async -> Bool {
-        let account = AuthService.shared.accountKey
+        await reconcilePurchases() != nil
+    }
+
+    func reconcilePurchases(questionPurchase: [String: Any]? = nil) async -> [String: Any]? {
+        let lease = ProfileStore.shared.lease
+        var body: [String: Any] = [:]
+        if let questionPurchase { body["questionPurchase"] = questionPurchase }
         guard AuthService.shared.isSignedIn,
-              let response = await BackendClient.send("sync-purchases", method: "POST", json: [:], expectedAccount: account),
+              let response = await BackendClient.send("sync-purchases", method: "POST", json: body, expectedAccount: lease.owner),
               response.status == 200,
               let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
-              account == AuthService.shared.accountKey else { return false }
+              ProfileStore.shared.isCurrent(lease) else { return nil }
         apply(json)
-        return true
+        return json
     }
 
     func apply(_ json: [String: Any]) {
@@ -62,13 +73,24 @@ final class AccountState {
         storedServerPremium = json["isPremium"] as? Bool ?? false
         storedNatalChartUnlocked = json["natalChartUnlocked"] as? Bool ?? false
         storedForecast2027Unlocked = json["forecast2027Unlocked"] as? Bool ?? false
-        let questions = max(0, (json["questions"] as? Int) ?? (json["credits"] as? Int) ?? 0)
+        let questions = count(json["questions"]) ?? count(json["credits"])
         storedWalletQuestions = questions
-        storedQuestionsAvailable = max(0, (json["questionsAvailable"] as? Int) ?? questions)
+        storedQuestionsAvailable = count(json["questionsAvailable"]) ?? questions
+        storedDailyQuestionsCap = count(json["dailyQuestionsCap"])
+        storedDailyQuestionsRemaining = count(json["dailyQuestionsRemaining"])
+        if let cap = storedDailyQuestionsCap, let remaining = storedDailyQuestionsRemaining, remaining > cap {
+            storedDailyQuestionsRemaining = nil
+        }
         storedCompatibilityReportsAvailable = max(0, (json["compatibilityReportsRemaining"] as? Int ?? 0)
             - (json["compatibilityUsed"] as? Int ?? 0))
         storedCompatibilityReportsGranted = max(0, json["compatibilityReportsRemaining"] as? Int ?? 0)
         storedReferralBonusesPaid = max(0, json["referralBonusesPaid"] as? Int ?? 0)
+    }
+
+    private func count(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let value = Int(exactly: number.doubleValue) else { return nil }
+        return max(0, value)
     }
 
     /// Forgets the numbers when another account signs in, so nobody sees someone else's.
@@ -80,6 +102,8 @@ final class AccountState {
         storedForecast2027Unlocked = false
         storedQuestionsAvailable = nil
         storedWalletQuestions = nil
+        storedDailyQuestionsCap = nil
+        storedDailyQuestionsRemaining = nil
         storedCompatibilityReportsAvailable = nil
         storedCompatibilityReportsGranted = nil
         storedReferralBonusesPaid = nil

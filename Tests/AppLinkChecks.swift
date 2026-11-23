@@ -6,6 +6,16 @@ enum AppLinkChecks {
         func parse(_ raw: String) -> AppLink? { URL(string: raw).flatMap(AppLink.parse) }
         precondition(parse("orbitara://today") == .home)
         precondition(parse("orbitara://moon") == .moon)
+        precondition(parse("orbitara://sky") == .sky)
+        precondition(parse("orbitara://celestial") == .skyEvents)
+        precondition(parse("orbitara://sky?event=full_2026-10-26") == .skyEvent("full_2026-10-26"))
+        precondition(parse("orbitara://read?id=planet_jupiter") == .read("planet_jupiter"))
+        precondition(parse("orbitara://natal?bigthree=Moon") == .bigThree("moon"))
+        precondition(parse("orbitara://natal/pdf") == .chartStudio)
+        precondition(parse("orbitara://compatibility/report") == .compatibility)
+        precondition(parse("orbitara://moon#section") == nil)
+        precondition(parse("orbitara://read?id=x&id=y") == nil)
+        precondition(parse("orbitara://ask?question=Work%20+%20home") == .ask("Work + home"))
         precondition(parse("orbitara://sky-event?id=full_2026-10-26") == .skyEvent("full_2026-10-26"))
         for raw in ["orbitara://sky-event", "orbitara://sky-event?id=", "orbitara://sky-event?id=x%2Fy", "orbitara://sky-event?id=x&id=y", "orbitara://sky-event?id=x&send=true", "orbitara://sky-event?id=" + String(repeating: "a", count: 81)] { precondition(parse(raw) == nil) }
         precondition(parse("orbitara://journal") == .journal)

@@ -7,30 +7,36 @@ import SwiftUI
 /// reader read as picked for them; a shuffling wall of topics read as a menu anyone gets.
 struct QuestionCardView: View {
     let profile: UserProfile
-    var isPremium = false
+    let date: Date
+    let timeZone: TimeZone
+    let isPremium: Bool
 
     @Environment(AppRouter.self) private var router
-
-    private var dayOfYear: Int { Calendar.current.ordinality(of: .day, in: .year, for: .now) ?? 1 }
     @Environment(\.scenePhase) private var scenePhase
     /// A new order whenever Today appears or the app comes back, so one topic never leads every time.
     @State private var shuffle = UInt64.random(in: 0 ... .max)
 
-    private var age: Int? {
-        guard let year = Int(profile.birthYear) else { return nil }
-        let a = Calendar.current.component(.year, from: .now) - year
-        return (10 ... 110).contains(a) ? a : nil
+    private func age(on day: DateComponents) -> KotlinInt? {
+        guard let year = day.year, let month = day.month, let dayOfMonth = day.day,
+              let birthMonth = Int32(exactly: profile.birthMonth), let birthDay = Int32(exactly: profile.birthDay) else { return nil }
+        return MomentEngine.shared.ageOn(year: Int32(year), month: Int32(month), day: Int32(dayOfMonth),
+            birthYear: Int32(profile.birthYear).map { KotlinInt(int: $0) },
+            birthMonth: birthMonth, birthDay: birthDay)
     }
 
     private var questions: [RecommendedQuestions.QuestionCard] {
-        RecommendedQuestions.shared.forToday(
-            dayOfYear: Int32(dayOfYear),
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // A different set every time Today opens, not only a new order (as on Android): each
+        // topic picks afresh from its whole pool by this visit's seed instead of by the date.
+        return RecommendedQuestions.shared.forToday(
+            dayOfYear: Int32(shuffle % 999_999) + 1,
             isPremium: isPremium,
             recentCategories: [],
             count: 8,
             gender: profile.gender,
             goal: profile.coreFocus,
-            age: age.map { KotlinInt(int: Int32($0)) }
+            age: age(on: calendar.dateComponents([.year, .month, .day], from: date))
         )
     }
 
@@ -47,6 +53,7 @@ struct QuestionCardView: View {
             Text("Ask about today")
                 .textStyle(.heroHeadline.size(30, lineHeight: 35))
                 .foregroundStyle(.ink)
+                .accessibilityAddTraits(.isHeader)
 
             if let featured {
                 VStack(alignment: .leading, spacing: 10) {
@@ -62,6 +69,7 @@ struct QuestionCardView: View {
                 PrimaryPill("Ask this") {
                     router.send(featured.question, topic: featured.category.askTab)
                 }
+                .accessibilityLabel("Ask this. \(featured.question)")
                 .padding(.top, 18)
             }
 
@@ -80,7 +88,7 @@ struct QuestionCardView: View {
                             .padding(.vertical, 16)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.orbitaraRowPress)
                     .accessibilityLabel("Ask: \(card.question)")
                 }
             }
@@ -97,15 +105,16 @@ struct QuestionCardView: View {
                         .font(.system(size: 15, weight: .medium))
                 }
                 .foregroundStyle(.gold)
-                .padding(.top, 16)
-                .padding(.bottom, 2)
+                .padding(.top, 8)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.orbitaraRowPress)
         }
-    }
-}
         .onAppear { shuffle = .random(in: 0 ... .max) }
+        .onChange(of: router.tab) { _, tab in
+            if tab == .home { shuffle = .random(in: 0 ... .max) }
+        }
         .onChange(of: scenePhase) { if scenePhase == .active { shuffle = .random(in: 0 ... .max) } }
     }
 }
@@ -117,3 +126,5 @@ private struct SeededGenerator: RandomNumberGenerator {
     mutating func next() -> UInt64 {
         state ^= state << 13; state ^= state >> 7; state ^= state << 17
         return state
+    }
+}

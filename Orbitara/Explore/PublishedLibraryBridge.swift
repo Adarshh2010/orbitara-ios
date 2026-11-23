@@ -4,10 +4,24 @@ import OrbitaraCore
 extension PublishedLibraryStore {
     static let shared = PublishedLibraryStore(cache: PublishedLibraryCache(file:
         URL.cachesDirectory.appendingPathComponent("OrbitaraEditorial", isDirectory: true).appendingPathComponent("published.json")),
-        fetch: { await PublicLibraryService.fetch() }, apply: { raw in
-            guard let pages = PublishedLibraryParser.shared.parse(raw: raw) else { return .invalid }
-            return Readables.shared.replaceEditorial(pages: pages) ? .changed : .unchanged
-        })
+        fetch: { await PublicLibraryService.fetch() }, apply: { PublishedLibraryBridge.apply($0) })
+}
+
+@MainActor enum PublishedLibraryBridge {
+    private(set) static var editorialOrder: [String] = []
+
+    static func apply(_ raw: String) -> LibraryFeedApplication {
+        guard let pages = PublishedLibraryParser.shared.parse(raw: raw) else { return .invalid }
+        let changed = Readables.shared.replaceEditorial(pages: pages)
+        let editorial = Readables.shared.editorialIds()
+        var seen = Set<String>()
+        let order = pages.map(\.id).filter { editorial.contains($0) && seen.insert($0).inserted }
+        if changed || order != editorialOrder {
+            editorialOrder = order
+            return .changed
+        }
+        return .unchanged
+    }
 }
 
 /// Public, bounded GET. Does not call Auth/idToken or create an anonymous reader account.

@@ -381,12 +381,15 @@ struct RevealPainter {
             guard let placement else { continue }
             let d = M.window(ms, 3000 + Double(i) * 250, 650)
             guard d > 0 else { continue }
-            var p = revealRingPoint(center, radius, ry, placement.longitude, rotation)
+            let longitude = facts.exactMoment ? placement.longitude : Double(placement.signIndex) * 30 + 15
+            var p = revealRingPoint(center, radius, ry, longitude, rotation)
             p.y += (1 - M.easeOut(d)) * -40
             let r = 3.2 * M.settle(d)
             circle(ctx, p, r + 1.5, .canvas)
             if i == 0 { circle(ctx, p, r, Color.gold.opacity(M.ease(d))) } else { circle(ctx, p, r, Color.ink.opacity(M.ease(d)), stroke: 1.1) }
-            Self.label(ctx, "\(i == 0 ? "Sun" : "Moon") \(ChartMath.fixed(placement.longitude, 1))°", .ink,
+            let name = i == 0 ? "Sun" : "Moon"
+            let label = facts.exactMoment ? "\(name) \(ChartMath.fixed(placement.longitude, 1))°" : "\(name) in \(placement.sign)"
+            Self.label(ctx, label, .ink,
                        CGPoint(x: p.x, y: p.y + (i == 0 ? -14 : 14)), M.ease(M.window(ms, 3400 + Double(i) * 250, 400)))
         }
     }
@@ -438,7 +441,8 @@ struct RevealPainter {
         for (i, point) in RevealPoint.allCases.enumerated() {
             guard let placement = facts.placement(point), point != .rising || facts.knownTime else { continue }
             let l = lift(i)
-            let on = revealRingPoint(center, radius, ry, placement.longitude, rotation)
+            let longitude = facts.exactMoment ? placement.longitude : Double(placement.signIndex) * 30 + 15
+            let on = revealRingPoint(center, radius, ry, longitude, rotation)
             let dx = on.x - center.x, dy = on.y - center.y
             let len = max(sqrt(dx * dx + dy * dy), 1)
             let dir = CGPoint(x: dx / len, y: dy / len)
@@ -569,13 +573,14 @@ struct RevealResolveLedger: View {
                         .font(OrbitaraFont.sans(11)).tracking(1.2)
                         .foregroundStyle(Color.gold)
                         .frame(width: 64, alignment: .leading)
-                    if let p = facts.placement(point), point != .rising || facts.knownTime {
+                    if let p = facts.placement(point) {
                         let lon = ChartMath.fixed(p.longitude, 2)
                         ZStack(alignment: .trailing) {
                             Text("\(lon)° → ⌊\(lon) ÷ 30⌋ = \(p.signIndex)")
                                 .font(RevealInputs.font).foregroundStyle(Color.inkSecondary)
-                                .opacity(complete ? 0 : 1 - swap)
-                            Text("\(p.sign)   \(p.degreeLabel)")
+                                .opacity(complete || !facts.exactMoment ? 0 : 1 - swap)
+                            .accessibilityHidden(true)
+                            Text(facts.exactMoment ? "\(p.sign)   \(p.degreeLabel)" : p.sign)
                                 .font(OrbitaraFont.sans(15).monospacedDigit()).foregroundStyle(Color.ink)
                                 .opacity(swap)
                                 .offset(y: (1 - swap) * 4)
@@ -583,7 +588,7 @@ struct RevealResolveLedger: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     } else {
-                        Text(point == .rising ? "needs a birth time" : "not available")
+                        Text(point == .rising && !facts.knownTime ? "needs a birth time" : "not confirmed")
                             .font(RevealInputs.font).foregroundStyle(Color.inkSecondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -603,9 +608,9 @@ private func revealCopy(_ stage: RevealStage, _ f: ChartRevealFacts) -> [(String
         : [("Then, how far the sky had turned.", 300), ("Without a birth time, this angle stays open.", 1900)]
     case .horizon: f.knownTime && f.ascendantTropical != nil
         ? [("Where your horizon met the Sun’s path.", 300), ("Counted from the March equinox, as Western astrology does.", 4100)]
-        : [("The Sun’s path, and where the Sun and Moon stood.", 300), ("No horizon without a birth time, so no Rising sign.", 3000)]
-    case .resolve: [("Twelve parts of 30°. Three are yours.", 300),
-                    (f.knownTime ? "The first impression is only part of your story." : "Your Sun and Moon, measured. Rising waits for a birth time.", 4300)]
+        : [("The Sun’s path across the sky.", 300), ("Rising needs a confirmed birth time and place.", 3000)]
+    case .resolve: [("The signs your birth details can establish.", 300),
+                    (f.exactMoment ? "The first impression is only part of your story." : "An exact birth time can complete this reading.", 4300)]
     }
 }
 
@@ -685,7 +690,9 @@ struct ChartRevealFilm: View {
                                     .foregroundStyle(Color.inkSecondary)
                                     .frame(minWidth: 48, minHeight: 48)
                                     .opacity(skipReady && !finished ? 1 : 0)
-                                    .animation(.easeOut(duration: 0.3), value: skipReady)
+                                    .allowsHitTesting(skipReady && !finished)
+                                    .accessibilityHidden(!skipReady || finished)
+                                    .animation(OrbitaraMotion.animation(.standard, reduced: reduceMotion), value: skipReady)
                             }
                         }
                         Color.clear.frame(height: Self.band + Self.ruleHeight + side + 8)
@@ -728,17 +735,17 @@ struct ChartRevealFilm: View {
                                 .padding(.bottom, 18)
                         }
                     }
-                    .animation(.easeInOut(duration: 0.4), value: stage)
+                    .animation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion), value: stage)
                 }
             }
         }
         .background(Color.canvas.ignoresSafeArea())
-        .task {
+        .task(id: reduceMotion) {
             guard !reduceMotion else { return }
-            try? await Task.sleep(for: .seconds(RevealMotion.skipVisibleAfter))
+            do { try await Task.sleep(for: .seconds(RevealMotion.skipVisibleAfter)) } catch { return }
             skipReady = true
         }
-        .task {
+        .task(id: reduceMotion) {
             guard !reduceMotion else { return }
             // A light tick as each 30° sector of the ring settles.
             let resolveStart = RevealStage.totalMs(knownTime: facts.knownTime) - RevealStage.resolve.durationMs(knownTime: facts.knownTime)

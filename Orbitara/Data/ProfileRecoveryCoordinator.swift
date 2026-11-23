@@ -19,7 +19,12 @@ import Foundation
         }
         flight?.work.cancel()
         guard let lease = profiles.beginRecovery() else {
-            return profiles.recoveryPhase == .unconfirmed ? .unconfirmed : .accountChanged
+            switch profiles.recoveryPhase {
+            case .none where profiles.profile != nil: return .restored
+            case .needsProfile: return .needsProfile
+            case .unconfirmed: return .unconfirmed
+            default: return .accountChanged
+            }
         }
         let id = UUID()
         let work = Task { @MainActor in
@@ -31,8 +36,9 @@ import Foundation
                 guard self.profiles.applyRecovered(value, lease: lease) else { return .accountChanged }
                 return .restored
             case .missing:
-                self.missing()
-                return self.profiles.recoveryMissing(lease) ? .missing : .accountChanged
+                let result = self.profiles.recoveryMissing(lease)
+                if result == .missing { self.missing() }
+                return result
             case .failed:
                 self.profiles.recoveryFailed(lease)
                 return .failed

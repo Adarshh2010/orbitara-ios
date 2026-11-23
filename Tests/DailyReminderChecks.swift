@@ -3,6 +3,39 @@ import UserNotifications
 
 @MainActor final class AuthService { static let shared = AuthService(); var accountKey = "reader-A" }
 @MainActor final class ProfileStore { static let shared = ProfileStore(); var profile: UserProfile? }
+@MainActor final class BudgetFiles: DailyLoopOwnedPersistence {
+    var bytes: Data?
+    func read(owner: String) throws -> Data? { bytes }
+    func write(_ data: Data, owner: String) throws { bytes = data }
+    func remove(owner: String) throws { bytes = nil }
+}
+@MainActor enum DailyLoopRuntime {
+    private static let epoch = UUID()
+    static let files = BudgetFiles()
+    static var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    static var available = true
+    static var deliveryLedger = makeLedger()
+    static func makeLedger() -> DailyLoopDeliveryLedger {
+        DailyLoopDeliveryLedger(storage: files, available: { available }, clock: { clock })
+    }
+    static var session: ProfileSessionLease? {
+        .init(owner: AuthService.shared.accountKey, epoch: epoch)
+    }
+    static var settings = DailyLoopSettings()
+    static var record: DailyLoopSettingsStore.Record? {
+        .init(owner: AuthService.shared.accountKey, settings: settings, revision: epoch)
+    }
+    static func requests(expected record: DailyLoopSettingsStore.Record, now: Date, ticket: UUID,
+                         reserved: [String: Date]) async -> [DailyLoopQueuedRequest] {
+        let fire = now.addingTimeInterval(3600)
+        let limit = DailyLoopDeliveryLimit(calendar: .current, cap: record.settings.frequency.cap)
+        guard limit.allows(fire, occupied: reserved.values) else { return [] }
+        let request = UNNotificationRequest(identifier: DailyLoopReceipt.prefix + ticket.uuidString,
+            content: UNMutableNotificationContent(), trigger: nil)
+        return [DailyLoopQueuedRequest(request: request, fire: fire, limit: limit, observed: [:])]
+    }
+}
+enum DailyLoopReceipt { static let prefix = "orbitara.contextual." }
 @MainActor final class DailyReadingSelectionStore { static let shared = DailyReadingSelectionStore(); var saved: String? }
 @MainActor enum DailyReadingChoiceBridge {
     static func sign(profile: UserProfile) async -> String? { preconditionFailure("System selection adapter must not run in host checks") }
@@ -139,6 +172,75 @@ enum JournalPrompts { static func forDate(_ date: Date) -> String { "A reflectio
         ProfileStore.shared.profile = nil
         await DailyReminders.reschedule(profile: b, now: now)
         precondition(h.requests.isEmpty && h.pendingContinuation == nil && h.addContinuation == nil)
-        print("Daily reminder checks passed: real scheduler/content objects with fake delivery, saved reading-basis content, account/plan-specific IDs, late sign/add/pending callbacks, stale views, permission denial and cancellation. No system notification was scheduled or removed.")
+        ProfileStore.shared.profile = b
+        await DailyReminders.reschedule(profile: b, now: now)
+        let fixedPlan = Set(h.requests.keys)
+        precondition(!fixedPlan.isEmpty)
+        DailyLoopRuntime.settings.mode = .contextual
+        await DailyReminders.reschedule(profile: b, now: now)
+        precondition(h.requests.count == 1 && h.requests.keys.allSatisfy { $0.hasPrefix(DailyLoopReceipt.prefix) })
+        DailyLoopRuntime.settings.mode = .reminders
+        await DailyReminders.reschedule(profile: b, now: now)
+        precondition(!h.requests.isEmpty && h.requests.keys.allSatisfy { $0.hasPrefix("orbitara.daily.") })
+        h.pauseNextAdd = true
+        let staleFixed = Task { await DailyReminders.reschedule(profile: b, now: now) }
+        await h.wait { h.addContinuation != nil }
+        DailyLoopRuntime.settings.mode = .off
+        await DailyReminders.reschedule(profile: b, now: now)
+        h.addContinuation!.resume(); h.addContinuation = nil
+        await staleFixed.value
+        precondition(h.requests.isEmpty, "Off must remove the fixed plan and discard a late add")
+        DailyLoopRuntime.files.bytes = nil
+        DailyLoopRuntime.settings.mode = .contextual
+        DailyLoopRuntime.settings.frequency = .minimal
+        await DailyReminders.reschedule(profile: b, now: now)
+        let dismissed = h.requests.keys.first!
+        let fire = DailyLoopRuntime.deliveryLedger.reservations()![DailyLoopDeliveryLedger.fingerprint(dismissed)]!
+        h.requests.removeAll()
+        DailyLoopRuntime.clock = fire.addingTimeInterval(1)
+        DailyLoopRuntime.deliveryLedger = DailyLoopRuntime.makeLedger()
+        await DailyReminders.reschedule(profile: b, now: DailyLoopRuntime.clock)
+        precondition(h.requests.isEmpty, "A delivered-and-dismissed request still occupies its slot after restart")
+
+        let ledger = DailyLoopRuntime.deliveryLedger
+        let later = DailyLoopRuntime.clock.addingTimeInterval(3600)
+        let pendingKey = DailyLoopDeliveryLedger.fingerprint("pending")
+        precondition(ledger.reserve(id: "pending", fire: later))
+        let oldSnapshot = ledger.awaitingCancellation()
+        ledger.cancel(["pending"], except: [])
+        ledger.confirmCancellations(oldSnapshot, pending: [])
+        precondition(ledger.reservations()?[pendingKey] == later, "A list started before cancellation cannot confirm it")
+        let requested = ledger.awaitingCancellation()
+        ledger.confirmCancellations(requested, pending: ["pending"])
+        precondition(ledger.reservations()?[pendingKey] == later)
+        ledger.confirmCancellations(requested, pending: [])
+        precondition(ledger.reservations()?[pendingKey] == nil)
+
+        precondition(ledger.reserve(id: "near", fire: DailyLoopRuntime.clock.addingTimeInterval(60)))
+        ledger.cancel(["near"], except: [])
+        ledger.confirmCancellations(ledger.awaitingCancellation(), pending: [])
+        precondition(ledger.reservations()?[DailyLoopDeliveryLedger.fingerprint("near")] != nil, "A near-trigger cancellation remains reserved")
+        DailyLoopRuntime.files.bytes = nil
+        let pushedAt = DailyLoopRuntime.clock
+        let plannedTime = pushedAt.addingTimeInterval(3 * 3600)
+        let one = DailyLoopDeliveryLimit(calendar: .current, cap: 1)
+        precondition(one.allows(plannedTime, occupied: []))
+        precondition(ledger.observe(["campaign.fixture": pushedAt]))
+        precondition(!ledger.observe(["campaign.fixture": pushedAt]))
+        precondition(!ledger.reserve(id: "planned", fire: plannedTime, limit: one), "A push observed after planning uses the slot")
+        precondition(ledger.reserve(id: "tomorrow", fire: plannedTime.addingTimeInterval(86400), limit: one))
+        precondition(ledger.reserve(id: "adding", fire: later))
+        ledger.cancelAll(except: ["adding"])
+        ledger.confirmCancellations(ledger.awaitingCancellation(), pending: [])
+        precondition(ledger.reservations()?[DailyLoopDeliveryLedger.fingerprint("adding")] == later)
+        DailyLoopRuntime.available = false
+        precondition(ledger.reservations() == nil && !ledger.reserve(id: "locked", fire: later))
+        let previousAdds = h.adds
+        await DailyReminders.reschedule(profile: b, now: DailyLoopRuntime.clock)
+        precondition(h.adds == previousAdds, "An unavailable budget must prevent personalized requests")
+        DailyLoopRuntime.available = true
+        DailyLoopRuntime.files.bytes = Data("unknown".utf8)
+        precondition(ledger.reservations() == nil && !ledger.reserve(id: "corrupt", fire: later))
+        print("Daily reminder checks passed: reading basis, mode changes, account and callback races, permission gates, dismissed delivery after restart, cancellation confirmation, in-flight adds, campaign budget and unavailable storage. Delivery was faked.")
     }
 }

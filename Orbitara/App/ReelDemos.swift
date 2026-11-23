@@ -7,6 +7,16 @@ import Foundation
 /// `-orbitaraAskDemo retro`. Debug builds only.
 extension AskDemo {
     static let reels: [String: Demo] = [
+        "consultation": Demo(
+            question: "Do you see me marrying my ex?",
+            answer: """
+            I’d give a reunion time before reading it as a marriage prospect. Your Venus in Aquarius makes room for friendship inside a relationship. I’d start by looking at whether you two still enjoy talking about ordinary things when the subject isn’t the breakup.
+
+            If you reconnect, the conversation that matters is what each of you would do differently this time. One warm evening can bring back the affection. What you build in the weeks after it will tell you more about a future together.
+            [[ORBITARA_META]]
+            {"followUps":["What helps me tell if we’re ready to try again?","What does Venus in Aquarius say about the partner I need?"],"basis":{"label":"Western birth chart","evidence":[{"title":"Venus in Aquarius","detail":"Friendship and room for individuality within a relationship"}]}}
+            """,
+            category: "Love"),
         "retro": Demo(
             question: "My ex texted me out of nowhere. Should I reply?",
             answer: """

@@ -19,7 +19,7 @@ nonisolated enum TelemetryValue: Codable, Equatable, Sendable {
 }
 
 nonisolated enum TelemetryScreen: String, CaseIterable { case home, ask, journal, explore, profile, onboarding, chart, compatibility, tarot, palm, orba, sound, reports, chartStudio, readingHistory, streak, invite, privacy }
-nonisolated enum TelemetryFeature: String, CaseIterable { case dailyCard = "daily_card", chart = "chart_viewed", tarot, compatibility, journal, palmistry, moon, orba, sound, skyLive = "sky_live" }
+nonisolated enum TelemetryFeature: String, CaseIterable { case dailyCard = "daily_card", chart = "chart_viewed", tarot, compatibility, journal, palmistry, moon, orba, sound, skyLive = "sky_live", askDeepReading = "ask_read_deeper" }
 nonisolated enum TelemetryReading: String, CaseIterable { case ask, chart, match }
 nonisolated enum TelemetryProvider: String, CaseIterable { case email, google, apple }
 nonisolated enum TelemetrySurface: String, CaseIterable {

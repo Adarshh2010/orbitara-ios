@@ -11,15 +11,19 @@ struct BirthPlaceView: View {
     @State private var query = ""
     @State private var search = PlaceSearch()
     @State private var resolving = false
+    @State private var resolutionMessage: String?
     @FocusState private var searching: Bool
 
 
-    private var confirmed: Bool { !profile.birthPlace.isEmpty && profile.latitude != nil }
+    private var confirmed: Bool { !profile.mayAddBirthPlace }
 
     var body: some View {
         OnboardingQuestion(eyebrow: "Place of arrival", headline: "Where were you born?") {
             VStack(spacing: 16) {
                 searchField
+                if let resolutionMessage {
+                    Text(resolutionMessage).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
                 if confirmed, !searching {
                     confirmedPlace
                 } else if query.trimmingCharacters(in: .whitespaces).count >= 2 {
@@ -30,7 +34,7 @@ struct BirthPlaceView: View {
         } button: {
             ContinueButton(enabled: confirmed && !resolving, action: onNext)
         }
-        .onChange(of: query) { _, q in search.update(q) }
+        .onChange(of: query) { _, q in resolutionMessage = nil; search.update(q) }
     }
 
     private var searchField: some View {
@@ -133,12 +137,17 @@ struct BirthPlaceView: View {
 
     private func resolve(_ request: MKLocalSearch.Request, display: String) async {
         resolving = true
+        resolutionMessage = nil
         defer { resolving = false }
-        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return }
+        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first,
+              CLLocationCoordinate2DIsValid(item.placemark.coordinate), let zone = item.timeZone else {
+            resolutionMessage = "We couldn’t confirm this place and its time zone. Try a nearby city."
+            return
+        }
         profile.birthPlace = display
         profile.latitude = item.placemark.coordinate.latitude
         profile.longitude = item.placemark.coordinate.longitude
-        profile.timeZoneId = item.timeZone?.identifier
+        profile.timeZoneId = zone.identifier
         searching = false
         query = ""
     }

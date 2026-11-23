@@ -3,7 +3,7 @@ import Observation
 
 /// Where the reader's profile lives on this device (Android: UserManager.saveProfile/loadProfile).
 ///
-/// The root view shows onboarding while this is empty and the main app once it holds a profile.
+/// The root view uses the profile and recovery phase to open the app, recovery, or onboarding.
 @MainActor @Observable
 final class ProfileStore {
     static let shared = ProfileStore()
@@ -13,11 +13,13 @@ final class ProfileStore {
     private var storedOwner = ""
     private var recordRevision = UUID()
     private(set) var sessionEpoch = UUID()
+    private(set) var onboardingScope = UUID()
     private var phaseOwner = ""
     private var phase: ProfileRecoveryPhase = .none
     private var authentication: ProfileAuthenticationAttempt?
     private var loadFailed = false
     private static let profileKey = "orbitara.profile"
+    private static let pendingSignupPrefix = "orbitara.pendingNewProfile."
     private let defaults: UserDefaults
     private let identity: @MainActor () -> ProfileIdentity
 
@@ -27,7 +29,11 @@ final class ProfileStore {
     }
     var authenticationKind: ProfileAuthenticationKind? { authentication?.kind }
     var recoveryPhase: ProfileRecoveryPhase { phaseOwner == identity().key ? phase : .none }
-    var needsRecovery: Bool { [.waiting, .loading, .failed, .unconfirmed, .localUnavailable].contains(recoveryPhase) }
+    var needsRecovery: Bool { [.waiting, .loading, .failed, .unconfirmed, .profileMissing, .localUnavailable].contains(recoveryPhase) }
+    var canEnterOnboarding: Bool {
+        if authenticationKind == .signup { return true }
+        return identity().isGuest ? !needsRecovery : recoveryPhase == .needsProfile
+    }
     var lease: ProfileSessionLease { .init(owner: identity().key, epoch: sessionEpoch) }
     func isCurrent(_ lease: ProfileSessionLease) -> Bool { lease.owner == identity().key && lease.epoch == sessionEpoch }
 
@@ -41,11 +47,12 @@ final class ProfileStore {
         storedProfile = nil; storedOwner = ""; loadFailed = false
         if let preview = DebugLaunch.homeProfile { storedProfile = preview; storedOwner = current.key }
         else if let bytes = defaults.data(forKey: Self.profileKey) {
-            if let record = try? JSONDecoder().decode(Record.self, from: bytes), record.schema == 1, !record.owner.isEmpty {
+            if let record = try? JSONDecoder().decode(Record.self, from: bytes), record.schema == 1,
+               !record.owner.isEmpty, record.profile.hasValidBirthDate {
                 storedProfile = record.profile; storedOwner = record.owner
             } else if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
                       object["schema"] == nil, object["name"] is String, object["birthDay"] is Int,
-                      let legacy = try? JSONDecoder().decode(UserProfile.self, from: bytes) {
+                      let legacy = try? JSONDecoder().decode(UserProfile.self, from: bytes), legacy.hasValidBirthDate {
                 // The old single installation profile is claimed once by its current session.
                 storedProfile = legacy; storedOwner = current.key
                 _ = writeRecord(legacy, owner: current.key)
@@ -63,9 +70,10 @@ final class ProfileStore {
     func save(_ profile: UserProfile, backup: Bool = true, expectedAccount: String? = nil, expectedLease: ProfileSessionLease? = nil) -> Bool {
         let current = identity()
         guard expectedAccount == nil || expectedAccount == current.key,
-              expectedLease.map(isCurrent) ?? true,
+              expectedLease.map({ isCurrent($0) }) ?? true,
               !loadFailed, [.none, .needsProfile].contains(recoveryPhase) else { return false }
         guard writeRecord(profile, owner: current.key) else { return false }
+        clearPendingSignup(owner: current.key)
         phaseOwner = current.key; phase = .none
         if backup, let committed = storedProfile {
             let ticket = lease
@@ -77,7 +85,7 @@ final class ProfileStore {
         return true
     }
     private func writeRecord(_ value: UserProfile, owner: String) -> Bool {
-        guard !owner.isEmpty else { return false }
+        guard !owner.isEmpty, value.hasValidBirthDate else { return false }
         var normalized = value
         normalized.name = normalizeDisplayName(value.name)
         if normalized.avatarId.isEmpty { normalized.avatarId = AvatarCatalogBridge.randomID(normalized.gender) }
@@ -91,6 +99,8 @@ final class ProfileStore {
     func identityChanged(from previous: ProfileIdentity, to next: ProfileIdentity) {
         guard previous != next else { return }
         sessionEpoch = UUID()
+        let guestSignup = authentication?.kind == .signup && authentication?.initialIdentity.isGuest == true
+        if !(previous.isGuest && next.isGuest) && !guestSignup { onboardingScope = UUID() }
         if previous.isGuest, next.isGuest, storedOwner == previous.key, let value = storedProfile {
             _ = writeRecord(value, owner: next.key)
         }
@@ -105,6 +115,7 @@ final class ProfileStore {
         authentication = attempt
         return attempt
     }
+    func isAuthenticationCurrent(_ attempt: ProfileAuthenticationAttempt) -> Bool { authentication == attempt }
     @discardableResult
     func finishAuthentication(_ attempt: ProfileAuthenticationAttempt, succeeded: Bool, createdAccount: Bool = false) -> Bool {
         guard authentication == attempt else { return false }
@@ -118,29 +129,60 @@ final class ProfileStore {
                recordRevision == attempt.recordRevision, let value = storedProfile {
                 _ = writeRecord(value, owner: current.key)
             }
-            phase = storedOwner == current.key && storedProfile != nil ? .none : .needsProfile
-        } else { phase = .waiting }
+            if storedOwner == current.key && storedProfile != nil {
+                clearPendingSignup(owner: current.key)
+                phase = .none
+            } else {
+                defaults.set(true, forKey: Self.pendingSignupPrefix + current.key)
+                phase = .needsProfile
+            }
+        } else if storedOwner == current.key && storedProfile != nil {
+            clearPendingSignup(owner: current.key)
+            phase = .none
+        } else {
+            phase = .waiting
+        }
         return true
     }
     func allowCurrentAccountRecovery() {
         guard !identity().isGuest else { return }
+        onboardingScope = UUID()
         phaseOwner = identity().key; phase = .waiting
     }
     func beginRecovery() -> ProfileSessionLease? {
-        guard !identity().isGuest, authentication == nil, [.waiting, .loading, .failed].contains(recoveryPhase) else { return nil }
+        guard !identity().isGuest, authentication == nil, [.waiting, .loading, .failed, .profileMissing].contains(recoveryPhase) else { return nil }
         phaseOwner = identity().key; phase = .loading
         return lease
     }
     @discardableResult func applyRecovered(_ value: UserProfile, lease: ProfileSessionLease) -> Bool {
         guard isCurrent(lease), recoveryPhase == .loading, writeRecord(value, owner: lease.owner) else { return false }
+        clearPendingSignup(owner: lease.owner)
         phase = .none
         return true
     }
-    @discardableResult func recoveryMissing(_ lease: ProfileSessionLease) -> Bool {
-        guard isCurrent(lease), recoveryPhase == .loading else { return false }
-        defaults.removeObject(forKey: Self.profileKey)
-        storedProfile = nil; storedOwner = ""; recordRevision = UUID(); loadFailed = false; phase = .needsProfile
-        return true
+    func recoveryMissing(_ lease: ProfileSessionLease) -> ProfileRecoveryOutcome {
+        guard isCurrent(lease), recoveryPhase == .loading else { return .accountChanged }
+        if storedOwner == lease.owner, let storedProfile {
+            clearPendingSignup(owner: lease.owner)
+            phase = .none
+            // The same account still owns this device copy. Both cloud sources were empty,
+            // so it is safe to back up the known profile rather than ask for a new one.
+            Task {
+                guard self.isCurrent(lease), self.profile == storedProfile else { return }
+                await CloudBackup.sync(storedProfile, expectedAccount: lease.owner)
+            }
+            return .restored
+        }
+        if defaults.bool(forKey: Self.pendingSignupPrefix + lease.owner) {
+            phase = .needsProfile
+            return .needsProfile
+        }
+        phase = .profileMissing
+        return .missing
+    }
+
+    func clearPendingSignup(owner: String) {
+        defaults.removeObject(forKey: Self.pendingSignupPrefix + owner)
     }
     func recoveryFailed(_ lease: ProfileSessionLease) {
         guard isCurrent(lease) else { return }
@@ -163,7 +205,7 @@ final class ProfileStore {
 
     /// Merge the editor's allowed changes, preserving newer portraits, preferences and details.
     func saveEdits(_ draft: UserProfile, original: UserProfile, expectedAccount: String) throws {
-        guard expectedAccount == AuthService.shared.accountKey else { throw EditError.accountChanged }
+        guard expectedAccount == identity().key else { throw EditError.accountChanged }
         guard var latest = profile,
               latest.birthDay == original.birthDay, latest.birthMonth == original.birthMonth,
               latest.birthYear == original.birthYear else { throw EditError.profileChanged }
@@ -210,14 +252,15 @@ final class ProfileStore {
     /// Signing out, or deleting the account: back to onboarding.
     func clear() {
         defaults.removeObject(forKey: Self.profileKey)
-        storedProfile = nil; storedOwner = ""; recordRevision = UUID(); sessionEpoch = UUID(); loadFailed = false
-        phaseOwner = identity().key; phase = identity().isGuest ? .none : .needsProfile
+        storedProfile = nil; storedOwner = ""; recordRevision = UUID(); sessionEpoch = UUID(); onboardingScope = UUID(); loadFailed = false
+        authentication = nil
+        phaseOwner = identity().key; phase = identity().isGuest ? .none : .waiting
     }
 
     /// Apply to the latest profile, so an older picker cannot undo an edited name/birth detail.
     @discardableResult
     func updateAvatar(_ id: String, expectedAccount: String) -> Bool {
-        guard expectedAccount == AuthService.shared.accountKey, AvatarCatalogBridge.contains(id),
+        guard expectedAccount == identity().key, AvatarCatalogBridge.contains(id),
               var latest = profile else { return false }
         latest.avatarId = id
         // Android's avatar is device-local; its Firestore backup allowlist has no avatar field.

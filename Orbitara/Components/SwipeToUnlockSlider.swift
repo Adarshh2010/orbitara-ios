@@ -10,6 +10,7 @@ struct SwipeToUnlockSlider: View {
     var trackHeight: CGFloat = 60
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var offset: CGFloat = 0
     @State private var completed = false
     @State private var trackWidth: CGFloat = 0
@@ -64,7 +65,7 @@ struct SwipeToUnlockSlider: View {
                 Image(systemName: nearEnd ? "checkmark" : "chevron.right")
                     .font(.system(size: nearEnd ? 20 : 17, weight: .medium))
                     .foregroundStyle(Color(red: 0.08, green: 0.06, blue: 0.12))
-                    .contentTransition(.symbolEffect(.replace))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             }
             .frame(width: thumb, height: thumb)
             .padding(.leading, inset)
@@ -75,13 +76,27 @@ struct SwipeToUnlockSlider: View {
         .frame(maxWidth: .infinity)
         .background(dark ? Color(red: 0x28 / 255, green: 0x20 / 255, blue: 0x3E / 255).opacity(0x35 / 255) : Color(red: 0xED / 255, green: 0xE6 / 255, blue: 0xDA / 255).opacity(0.9), in: Capsule())
         .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10), lineWidth: 0.5))
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { trackWidth = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+            trackWidth = width
+            let travel = max(width - thumb - inset * 2, 0)
+            offset = completed ? travel : min(offset, travel)
+        }
         .sensoryFeedback(.success, trigger: successTick)
-        .animation(.easeOut(duration: 0.12), value: nearEnd)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: nearEnd)
         .accessibilityElement()
         .accessibilityLabel(text)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { complete() }
+        .task(id: completed) {
+            guard completed else { return }
+            if !reduceMotion {
+                do { try await Task.sleep(for: .milliseconds(420)) }
+                catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            onUnlock()
+        }
+        .onDisappear { completed = false; offset = 0 }
     }
 
     private var drag: some Gesture {
@@ -95,7 +110,7 @@ struct SwipeToUnlockSlider: View {
                 if offset >= maxDrag * 0.75 {
                     complete()
                 } else {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 1)) { offset = 0 }
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 1)) { offset = 0 }
                 }
             }
     }
@@ -103,9 +118,7 @@ struct SwipeToUnlockSlider: View {
     private func complete() {
         guard !completed else { return }
         completed = true
-        withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.16)) { offset = maxDrag }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.16)) { offset = maxDrag }
         successTick += 1
-        // Let the reader see the tick.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { onUnlock() }
     }
 }

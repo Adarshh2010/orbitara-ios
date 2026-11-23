@@ -15,15 +15,11 @@ struct OrbitalProgress: View {
     }
 
     var body: some View {
-        OrbitalArc(progress: shown ?? target, steps: steps)
+        OrbitalArc(progress: reduceMotion ? target : shown ?? target, steps: steps)
             .frame(height: 22)
             .onAppear { shown = target }
             .onChange(of: target) { _, new in
-                if reduceMotion {
-                    shown = new
-                } else {
-                    withAnimation(.spring(response: 0.7, dampingFraction: 0.85)) { shown = new }
-                }
+                withAnimation(OrbitaraMotion.animation(.deliberate, reduced: reduceMotion)) { shown = new }
             }
             .accessibilityElement()
             .accessibilityLabel("Step \(step + 1) of \(steps)")

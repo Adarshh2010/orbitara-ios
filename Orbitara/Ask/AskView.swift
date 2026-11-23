@@ -28,7 +28,6 @@ struct AskView: View {
     private struct PresentedInput { let kind: InputSheet; let lease: ProfileSessionLease; let requestID: UUID? }
     @State private var inputSheet: InputSheet?
     @State private var presentedInput: PresentedInput?
-    @State private var libraryInsertsDraft = false
     private var showsLibrary: Bool {
         get { inputSheet == .library }
         nonmutating set { if newValue { inputSheet = .library } else if inputSheet == .library { inputSheet = nil } }
@@ -44,6 +43,7 @@ struct AskView: View {
     @State private var saveError: String?
     @State private var reportTarget: AnswerReportTarget?
     @State private var recoveryToRemove: ProfileSessionLease?
+    @State private var draftToReplace: UUID?
     @State private var showsLogin = false
     @State private var showsQuestions = false
     @State private var paywall: PaywallView.Reason?
@@ -84,7 +84,7 @@ struct AskView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     AskEraserButton(model: model)
                     Button {
-                        libraryInsertsDraft = false
+                        composing = false
                         showsLibrary = true
                     } label: {
                         Image(systemName: "books.vertical")
@@ -99,15 +99,14 @@ struct AskView: View {
                     case .library:
                         AskLibrary(category: model.category, isPremium: model.isPremium, day: questionDay,
                                    questionLanguage: questionLanguage) { question, category in
-                            model.setCategory(category)
+                            guard router.tab == .ask, scenePhase == .active else { return }
                             showsLibrary = false
-                            if libraryInsertsDraft { model.draft = question; composing = true }
-                            else { model.submit(profile: profile, question: question) }
+                            router.askDraft(question, topic: category)
                         }
                     case .voice:
                         VoiceInputSheet { words in
-                            guard !model.isBusy else { return }
-                            model.draft = words; composing = true
+                            guard model.canStartQuestion, router.tab == .ask, scenePhase == .active else { return }
+                            router.askDraft(words, topic: model.category)
                         }
                     case .person:
                         let requestID = model.personRequestID
@@ -125,6 +124,18 @@ struct AskView: View {
             .alert("Couldn’t save reading", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
                 Button("OK", role: .cancel) { saveError = nil }
             } message: { Text(saveError ?? "Please try again.") }
+            .alert("Replace your Ask draft?", isPresented: Binding(
+                get: { draftToReplace != nil && draftToReplace == router.askDraftID && router.tab == .ask },
+                set: { if !$0 { draftToReplace = nil } }), presenting: draftToReplace) { id in
+                Button("Keep current draft", role: .cancel) {
+                    if router.askDraftID == id { router.cancelAutomaticSend() }
+                }
+                Button("Use new question") {
+                    if router.askDraftID == id { consumePrefill(replacingDraft: true) }
+                }
+            } message: { _ in
+                Text("Keep what you were writing or replace it with the suggested question.")
+            }
             .confirmationDialog("Remove this Ask recovery?", isPresented: Binding(
                 get: { recoveryToRemove != nil }, set: { if !$0 { recoveryToRemove = nil } }),
                 titleVisibility: .visible, presenting: recoveryToRemove) { lease in
@@ -155,39 +166,9 @@ struct AskView: View {
                              showsLogin = false
                          })
             }
-            .task(id: ProfileStore.shared.lease) {
-                let account = AuthService.shared.accountKey
-                let lease = ProfileStore.shared.lease
-                showsVoice = false
-                showsLibrary = false
-                showsPerson = false
-                offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil
-                recoveryToRemove = nil
-                model.reset(for: AuthService.shared.accountKey)
-                // Open on the topic the reader said matters most to them.
-                if model.messages.isEmpty, router.askTopic == nil {
-                    let goal = RecommendedQuestions.shared.categoryForGoal(goal: profile.coreFocus)
-                    model.setCategory(AskQuestionBank.shared.tabFor(category: goal.askTab))
-                }
-                questionDay = Self.localQuestionDay()
-                #if DEBUG
-                if let demo = DebugLaunch.askDemo.flatMap({ AskDemo.all[$0] ?? AskDemo.reels[$0] }) {
-                    model.showDemo(question: demo.question, answer: demo.answer, category: demo.category, live: DebugLaunch.live)
-                }
-                if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); showsVoice = true } }
-                // Presentation check (`-orbitaraAskSheet library` or `voice`): opens the real sheet.
-                if let sheet = UserDefaults.standard.string(forKey: "orbitaraAskSheet") {
-                    Task {
-                        try? await Task.sleep(for: .seconds(5))
-                        if sheet == "library" { showsLibrary = true } else { showsVoice = true }
-                    }
-                }
-                #endif
-                await model.refreshAccount()
-                guard !Task.isCancelled, account == AuthService.shared.accountKey, lease == ProfileStore.shared.lease else { return }
-                consumePrefill()
-            }
+            .task(id: ProfileStore.shared.lease) { await leaseChanged() }
             .onChange(of: router.askPrefill) { consumePrefill() }
+            .onChange(of: router.askDraftID) { consumePrefill() }
             .onChange(of: model.personRequestID) { presentPersonIfNeeded() }
             .onChange(of: model.canStartQuestion) { if model.canStartQuestion { consumePrefill() } }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
@@ -207,20 +188,7 @@ struct AskView: View {
                     consumePrefill(); presentPersonIfNeeded()
                 }
             }
-            .task(id: model.completedReading) {
-                guard let completed = model.completedReading,
-                      let moment = EngagementStore.shared.recordReading(owner: completed.owner, requestID: completed.requestID) else { return }
-                guard router.tab == .ask, scenePhase == .active else { return }
-                milestoneLine = moment.line
-                guard moment.invite else { return }
-                do { try await Task.sleep(for: .seconds(1.8)) } catch { return }
-                guard !Task.isCancelled, model.completedReading == completed, completed.owner == AuthService.shared.accountKey,
-                      router.tab == .ask, scenePhase == .active, !model.isBusy, !composing,
-                      !showsLibrary, !showsVoice, !showsPerson, !showsLogin, !showsQuestions, !showsInvite, paywall == nil,
-                      saveError == nil, reportTarget == nil, presentationSurface.available, !PurchaseService.shared.checkoutInProgress,
-                      InvitationStore.shared.claimHighPoint() else { return }
-                offeredInviteOwner = completed.owner; showsInvite = true
-            }
+            .task(id: model.completedReading) { await readingDidComplete() }
             .task(id: milestoneLine) {
                 guard milestoneLine != nil else { return }
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -235,6 +203,25 @@ struct AskView: View {
         .measuresNavigationInset()
         // Outside the navigation stack, so it sits above the app's dock rather than behind it.
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+    }
+
+    private func readingDidComplete() async {
+        guard let completed = model.completedReading,
+              let moment = EngagementStore.shared.recordReading(owner: completed.owner, requestID: completed.requestID) else { return }
+        guard router.tab == .ask, scenePhase == .active else { return }
+        milestoneLine = moment.line
+        guard moment.invite else { return }
+        do { try await Task.sleep(for: .seconds(1.8)) } catch { return }
+        guard !Task.isCancelled, model.completedReading == completed,
+              completed.owner == AuthService.shared.accountKey else { return }
+        guard router.tab == .ask, scenePhase == .active, !model.isBusy, !composing,
+              model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard inputSheet == nil, presentedInput == nil, !showsLogin, !showsQuestions, !showsInvite,
+              paywall == nil, saveError == nil, reportTarget == nil else { return }
+        guard presentationSurface.available, !PurchaseService.shared.checkoutInProgress,
+              InvitationStore.shared.claimHighPoint() else { return }
+        offeredInviteOwner = completed.owner
+        showsInvite = true
     }
 
     private var topics: some View {
@@ -309,8 +296,17 @@ struct AskView: View {
                 .padding(24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: model.messages.count) { scroll.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: model.isLoading) { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.messages.last?.id) { previous, _ in
+                if previous == nil, DebugLaunch.askDemo != nil, !DebugLaunch.live { return }
+                guard let last = model.messages.last else { return }
+                if last.isUser { scroll.scrollTo("bottom", anchor: .bottom) }
+                else { scroll.scrollTo(last.id, anchor: .top) }
+            }
+            .onChange(of: model.isLoading) { _, loading in
+                if loading || model.messages.last?.isUser == true {
+                    scroll.scrollTo("bottom", anchor: .bottom)
+                }
+            }
             .onChange(of: model.isResolvingPerson) { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.personRequestID) { scroll.scrollTo("bottom", anchor: .bottom) }
         }
@@ -364,7 +360,7 @@ struct AskView: View {
             HStack(spacing: 10) {
                 Image(systemName: "circle.circle")
                     .font(.system(size: 16))
-                    .foregroundStyle(notice.kind == .allowance || notice.kind == .signIn ? Color.gold : Color.inkMuted)
+                    .foregroundStyle(notice.kind == .allowance || notice.kind == .dailyCap || notice.kind == .signIn ? Color.gold : Color.inkMuted)
                 Text(notice.title)
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 19, lineHeight: 24, tracking: 0))
                     .foregroundStyle(.ink)
@@ -375,9 +371,17 @@ struct AskView: View {
                 .padding(.top, 8)
             switch notice.kind {
             case .retry:
-                SecondaryPill(title: "Try again", action: model.retry)
-                    .disabled(model.isBusy)
-                    .padding(.top, 16)
+                if let retryAt = notice.retryAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        let seconds = max(0, Int(ceil(retryAt.timeIntervalSince(clock.date))))
+                        SecondaryPill(title: seconds > 0 ? "Try again in \(seconds)s" : "Try again", action: model.retry)
+                            .disabled(seconds > 0 || model.isBusy)
+                    }.padding(.top, 16)
+                } else {
+                    SecondaryPill(title: "Try again", action: model.retry)
+                        .disabled(model.isBusy)
+                        .padding(.top, 16)
+                }
             case .signIn:
                 SecondaryPill(title: "Log In") { showsLogin = true }
                     .padding(.top, 16)
@@ -387,8 +391,10 @@ struct AskView: View {
                 }
                 .padding(.top, 16)
                 if notice.title == "You're out of questions", !model.isPremium {
-                    SecondaryPill(title: "Buy a question pack") { showsQuestions = true }.padding(.top, 10)
+                    SecondaryPill(title: "Add questions") { showsQuestions = true }.padding(.top, 10)
                 }
+            case .dailyCap:
+                PrimaryPill("Add questions") { showsQuestions = true }.padding(.top, 16)
             case .configuration:
                 EmptyView()
             case .person:
@@ -452,7 +458,7 @@ struct AskView: View {
                 if model.category != "Intimacy" || (profile.isAdult && !intimacyAll) {
                     Button {
                         if model.category == "Intimacy" { intimacyAll = true }
-                        else { libraryInsertsDraft = false; showsLibrary = true }
+                        else { showsLibrary = true }
                     } label: {
                         Text("See all questions")
                             .font(OrbitaraFont.sans(15, .medium))
@@ -470,6 +476,7 @@ struct AskView: View {
     /// Android's capsule: ideas, words, then voice for an empty draft or Send for written words.
     private var composer: some View {
         VStack(spacing: 8) {
+            composerSuggestions
             if model.isPremium {
                 Toggle("Deep reading", isOn: $model.deepAnalysis)
                     .textStyle(.todayCaption).tint(.gold)
@@ -479,7 +486,6 @@ struct AskView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Button {
                     composing = false
-                    libraryInsertsDraft = true
                     showsLibrary = true
                 } label: {
                     Image(systemName: "safari").frame(width: 44, height: 44)
@@ -521,6 +527,61 @@ struct AskView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    @ViewBuilder private var composerSuggestions: some View {
+        let suggestions = suggestedDrafts
+        if !suggestions.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(suggestions, id: \.question) { suggestion in
+                    Button {
+                        guard composing, model.canStartQuestion else { return }
+                        model.setCategory(suggestion.category)
+                        model.draft = suggestion.question
+                    } label: {
+                        HStack {
+                            Text(suggestion.question)
+                                .textStyle(.todayCaption)
+                                .foregroundStyle(.ink)
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrow.up.left").foregroundStyle(.inkMuted)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Fills your Ask draft")
+                }
+            }
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.hairline, lineWidth: 0.8))
+        }
+    }
+
+    private var suggestedDrafts: [ComposerSuggestion] {
+        let typed = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard composing, model.canStartQuestion, typed.count >= 3 else { return [] }
+        var topicsByQuestion: [String: String] = [:]
+        var pool: [String] = []
+        for topic in AskQuestionBank.shared.topics where !topic.isPro || model.isPremium {
+            let questions = FeaturedQuestions.shared.discovery(topic: topic, personName: YourPersonStore.shared.current?.firstName,
+                language: questionLanguage, day: 0, count: Int32.max)
+            for question in questions where topicsByQuestion[question] == nil && question.caseInsensitiveCompare(typed) != .orderedSame {
+                topicsByQuestion[question] = topic.askCategory
+                pool.append(question)
+            }
+        }
+        return AskQuestionBank.shared.suggest(typed: typed, pool: pool, limit: 4).compactMap { question in
+            topicsByQuestion[question].map { ComposerSuggestion(question: question, category: $0) }
+        }
+    }
+
+    private struct ComposerSuggestion {
+        let question: String
+        let category: String
     }
 
     /// Set like a consultation, not a chat (Android AskUserLine / answer): the question written
@@ -611,6 +672,41 @@ struct AskView: View {
         text.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
+    /// Everything Ask does when the profile session changes (kept out of `body` so it type-checks).
+    private func leaseChanged() async {
+            let account = AuthService.shared.accountKey
+            let lease = ProfileStore.shared.lease
+            showsVoice = false
+            showsLibrary = false
+            showsPerson = false
+            offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil
+            recoveryToRemove = nil
+            draftToReplace = nil
+            model.reset(for: AuthService.shared.accountKey)
+            // Open on the topic the reader said matters most to them.
+            if model.messages.isEmpty, router.askTopic == nil {
+                let goal = RecommendedQuestions.shared.categoryForGoal(goal: profile.coreFocus)
+                model.setCategory(AskQuestionBank.shared.tabFor(category: goal.askTab))
+            }
+            questionDay = Self.localQuestionDay()
+            #if DEBUG
+            if let key = DebugLaunch.askDemo, let demo: AskDemo.Demo = AskDemo.all[key] ?? AskDemo.reels[key] {
+                model.showDemo(question: demo.question, answer: demo.answer, category: demo.category, live: DebugLaunch.live)
+            }
+            if DebugLaunch.page == "voice" { Task { try? await Task.sleep(for: .seconds(4)); showsVoice = true } }
+            // Presentation check (`-orbitaraAskSheet library` or `voice`): opens the real sheet.
+            if let sheet = UserDefaults.standard.string(forKey: "orbitaraAskSheet") {
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    if sheet == "library" { showsLibrary = true } else { showsVoice = true }
+                }
+            }
+            #endif
+            await model.refreshAccount()
+            guard !Task.isCancelled, account == AuthService.shared.accountKey, lease == ProfileStore.shared.lease else { return }
+            consumePrefill()
+    }
+
     private func saveReading(_ message: AskMessage) {
         guard let index = model.messages.firstIndex(where: { $0.id == message.id }) else { return }
         let question = model.messages[..<index].last(where: { $0.isUser })?.text ?? "Saved reading"
@@ -680,17 +776,20 @@ struct AskView: View {
             .filter { seen.insert($0).inserted }.prefix(3))
     }
 
-    private func consumePrefill() {
+    private func consumePrefill(replacingDraft: Bool = false) {
         guard !model.isBusy, inputSheet == nil, presentedInput == nil, reportTarget == nil, router.tab == .ask, scenePhase == .active,
               let question = router.askPrefill else { return }
         guard model.canStartQuestion else { router.askSendNow = false; return }
+        if let id = router.askDraftID, !replacingDraft,
+           !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draftToReplace = id
+            return
+        }
         showsVoice = false
         if let topic = router.askTopic { model.setCategory(AskQuestionBank.shared.tabFor(category: topic)) }
         let send = router.askSendNow
         model.draft = question
-        router.askPrefill = nil
-        router.askSendNow = false
-        router.askTopic = nil
+        router.cancelAutomaticSend()
         if send { model.submit(profile: profile) }
     }
 
@@ -781,6 +880,22 @@ private struct AskLibrary: View {
                         description: Text("Try a shorter search or ask in your own words."))
                         .listRowBackground(Color.clear)
                 }
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let firstSection = sections.first {
+                    Button {
+                        guard ProfileStore.shared.isCurrent(session) else { dismiss(); return }
+                        if let question = firstSection.questions.randomElement() {
+                            onPick(question, firstSection.topic.askCategory)
+                        }
+                    } label: {
+                        Label("Surprise me", systemImage: "shuffle")
+                            .textStyle(.todayBody)
+                            .foregroundStyle(.gold)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityHint("Picks a question for you to edit before sending")
+                    .listRowBackground(Color.card)
+                }
                 ForEach(sections) { section in
                     Section(section.topic.label) {
                         ForEach(section.questions, id: \.self) { question in
@@ -792,6 +907,7 @@ private struct AskLibrary: View {
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
+                            .accessibilityHint("Fills your Ask draft")
                         }
                     }
                     .listRowBackground(Color.card)

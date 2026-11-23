@@ -43,6 +43,7 @@ import Foundation
         }
         return value.saved.count <= 5000 && value.completed.count <= 5000 && value.opened.count <= 5000 &&
             value.saved.allSatisfy(id) && value.completed.allSatisfy(id) && value.opened.allSatisfy { id($0.key) && (-719162...2932896).contains($0.value) } &&
-            (value.lastOpened.map(id) ?? true)
+            (value.lastOpened.map(id) ?? true) &&
+            (value.openOrder.map { $0.count <= 5000 && $0.allSatisfy(id) } ?? true)
     }
 }

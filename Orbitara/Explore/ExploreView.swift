@@ -10,6 +10,7 @@ struct ExploreView: View {
     let profile: UserProfile
 
     @Environment(AppRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
     @State private var sky = LiveSkyModel()
     @State private var chartModel = ChartPageModel.live()
     private var chart: CastChart? { chartModel.current(for: profile).map(CastChart.init) }
@@ -19,14 +20,25 @@ struct ExploreView: View {
     @State private var minute = Date()
     @State private var paywall: PaywallView.Reason?
     @State private var wellness: WellnessPage?
+    @State private var showPausedWellness = false
+    @State private var guide: GuidePresentation?
+    @State private var showGuide = false
+    @State private var openToolAfterGuide = false
+
+    private struct GuidePresentation {
+        let tool: ExploreTool
+        let session: ProfileSessionLease
+    }
+
     private enum WellnessPage: String, Identifiable {
         case orba, sound
         var id: String { rawValue }
+        var tool: ExploreTool { self == .orba ? .orba : .sound }
     }
 
     private var userSign: String? {
         guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return nil }
-        return SunSign.name(month: profile.birthMonth, day: profile.birthDay)
+        return chartModel.current(for: profile)?.sun ?? SunSign.name(profile: profile)
     }
 
     private var upcoming: [CosmicEventsRepository.CelestialEvent] {
@@ -56,7 +68,7 @@ struct ExploreView: View {
                     }
 
                     ForEach(groups, id: \.title) { group in
-                        ToolGroup(group: group)
+                        ToolGroup(group: group, onOpen: openTool, onInfo: showToolGuide)
                             .padding(.top, 40)
                     }
 
@@ -69,6 +81,7 @@ struct ExploreView: View {
 
                     LibraryDiscoverySection(profile: profile, chart: chartModel.current(for: profile), path: $path)
                         .padding(.top, 44)
+                    PageEnd().padding(.top, 56)
                 }
                 .padding(.bottom, 40)
             }
@@ -80,7 +93,6 @@ struct ExploreView: View {
                     LowerSky(plate: SkyRotation.forSlot("explore_foot", pool: SkyRotation.companions), placement: .footerEnd, intensity: 0.4)
                 }
                 .ignoresSafeArea()
-                    PageEnd().padding(.top, 56)
             }
             .navigationTitle("Explore")
             .toolbar(.hidden, for: .navigationBar)
@@ -91,11 +103,32 @@ struct ExploreView: View {
                 destination(route).appliesNavigationInset()
             }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
+            .sheet(isPresented: $showGuide, onDismiss: finishGuide) {
+                if let guide {
+                    ExploreFeatureGuide(
+                        tool: guide.tool,
+                        canOpen: isAvailable(guide.tool),
+                        hasPro: AccountPresentation.shared.isPremium,
+                        onOpen: {
+                            guard showGuide, ProfileStore.shared.isCurrent(guide.session),
+                                  router.tab == .explore, isAvailable(guide.tool) else { return }
+                            openToolAfterGuide = true
+                            showGuide = false
+                        },
+                        onClose: cancelGuide
+                    )
+                }
+            }
+            .alert("Feature paused", isPresented: $showPausedWellness) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("This feature is taking a short pause. Please check back soon.")
+            }
             .fullScreenCover(item: $wellness) { page in
                 switch page {
                 case .orba: OrbaView { question in
                     wellness = nil
-                    router.ask(question)
+                    router.askDraft(question)
                 }
                 case .sound: SoundView()
                 }
@@ -103,7 +136,7 @@ struct ExploreView: View {
             .sheet(item: $openSign) { item in
                 SignSheet(name: item.name, isUserSign: item.name == userSign) { question in
                     openSign = nil
-                    router.send(question, topic: nil)
+                    router.askDraft(question)
                 }
             }
             .sheet(item: $openBigThree) { item in
@@ -116,51 +149,54 @@ struct ExploreView: View {
             }
             .task {
                 consumeExplorePage()
-                if let page = router.wellnessPage ?? DebugLaunch.page {
-                    wellness = WellnessPage(rawValue: page)
-                    router.wellnessPage = nil
-                }
+                consumeWellnessPage(fallback: DebugLaunch.page)
             }
             .onChange(of: router.tab) { _, tab in
-                if tab != .explore {
+                if tab == .explore {
+                    consumeWellnessPage()
+                    consumeDailyLoopStory()
+                } else {
                     wellness = nil
+                    showPausedWellness = false
                     openSign = nil
                     openBigThree = nil
                     paywall = nil
+                    cancelGuide()
                 }
             }
-            .onChange(of: router.wellnessPage) { _, page in
-                guard let page else { return }
-                wellness = WellnessPage(rawValue: page)
-                router.wellnessPage = nil
-            }
+            .onChange(of: router.wellnessPage) { consumeWellnessPage() }
+            .onChange(of: ProfileStore.shared.lease) { cancelGuide() }
             .onChange(of: router.explorePage) { consumeExplorePage() }
             .onChange(of: router.skyEventID) { consumeSkyEvent() }
             .task { consumeSkyEvent() }
+            .onChange(of: router.dailyLoopReadID, initial: true) { consumeDailyLoopRead() }
+            .onChange(of: router.dailyLoopStory, initial: true) { consumeDailyLoopStory() }
             .onChange(of: RemoteConfigStore.shared.revision) {
-                if let wellness, !RemoteConfigStore.shared.isEnabled(wellness.rawValue) { self.wellness = nil }
+                if let wellness, !isAvailable(wellness.tool) { self.wellness = nil }
             }
             .task(id: ChartProfileKey(profile: profile)) {
                 await chartModel.load(profile)
-                refresh()
+                consumeDailyLoopStory()
             }
-            .task {
-                // The page follows the real sky: once a minute, on the minute.
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                refresh()
                 while !Task.isCancelled {
                     let wait = 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60) + 0.05
-                    try? await Task.sleep(for: .seconds(wait))
-                    minute = Date()
+                    do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                    guard !Task.isCancelled else { return }
                     refresh()
                 }
             }
             .appliesNavigationInset()
         }
         .measuresNavigationInset()
+        .fullPageNavigation(!path.isEmpty || wellness != nil || guide != nil)
     }
 
     private func refresh() {
-        minute = Date()
-        sky.refresh(profile: profile)
+        sky.refresh()
+        minute = sky.now
     }
 
     private func consumeExplorePage() {
@@ -170,60 +206,159 @@ struct ExploreView: View {
         case "tarot": .tarot
         case "palm": .palm
         case "compatibility": .compatibility
+        case "dailyMatch": YourPersonStore.shared.current == nil ? .compatibility : .yourPerson
+        case "yourPerson": .yourPerson
         case "year2027": .year2027
         case "birthChart": .birthChart
+        case "chartStudio": .chartStudio
         case "numerology": .numerology
         case "sky": .sky
         case "events": .events
         case "reads": .reads
         default: nil
         }
-        if let route { path = [route] }
+        if let route {
+            closeExploreOverlays()
+            path = [route]
+        }
+    }
+
+    private func consumeWellnessPage(fallback: String? = nil) {
+        guard router.tab == .explore, let rawPage = router.wellnessPage ?? fallback else { return }
+        if guide != nil {
+            cancelGuide()
+            return
+        }
+        router.wellnessPage = nil
+        guard let page = WellnessPage(rawValue: rawPage) else { return }
+        guard isAvailable(page.tool) else {
+            showPausedWellness = true
+            return
+        }
+        closeExploreOverlays()
+        showPausedWellness = false
+        wellness = page
     }
 
     private func consumeSkyEvent() {
         guard let id = router.skyEventID else { return }
         router.skyEventID = nil
-        guard CosmicEventsRepository.shared.findById(id: id) != nil else { return }
-        wellness = nil; openSign = nil; openBigThree = nil; paywall = nil
+        closeExploreOverlays()
         router.explorePage = nil; router.wellnessPage = nil
-        path = [.event(id)]
+        path = CosmicEventsRepository.shared.findById(id: id) == nil ? [.events] : [.event(id)]
+    }
+
+    private func consumeDailyLoopRead() {
+        guard let id = router.dailyLoopReadID else { return }
+        router.dailyLoopReadID = nil
+        guard Readables.shared.get(id: id) != nil else { return }
+        closeExploreOverlays()
+        path = [.read(id)]
+    }
+
+    private func closeExploreOverlays() {
+        cancelGuide()
+        wellness = nil
+        openSign = nil
+        openBigThree = nil
+        paywall = nil
+    }
+
+    private func consumeDailyLoopStory() {
+        guard router.tab == .explore, case .signStory(let point, let sign) = router.dailyLoopStory else { return }
+        if guide != nil {
+            cancelGuide()
+            return
+        }
+        guard let chart else { return }
+        router.dailyLoopStory = nil
+        let index: Int
+        switch point {
+        case .sun:
+            guard chart.sun == sign else { return }
+            index = 0
+        case .moon:
+            guard chart.moon == sign else { return }
+            index = 1
+        case .rising:
+            guard chart.rising == sign else { return }
+            index = chart.moon == "—" ? 1 : 2
+        }
+        path = []
+        openBigThree = BigThreeItem(start: index)
     }
 
     // MARK: Tools
 
     private var groups: [ToolGroupModel] {
         [
-            ToolGroupModel(title: "Your chart", tools: [
-                Tool(title: "Birth chart", hint: "Your chart", figure: "cassiopeia") { path.append(.birthChart) },
-                Tool(title: "Your 2027", hint: "Your year, month by month", figure: "lyra", featureKey: "forecast2027") { path.append(.year2027) },
-            ]),
-            ToolGroupModel(title: "Love and connection", tools: [
-                Tool(title: "Compatibility", hint: "Love and friends", figure: "hounds", featureKey: "compatibility") { path.append(.compatibility) },
-                Tool(title: "Intimacy", hint: "How you love", figure: "dove", isPro: true) {
-                    if AccountPresentation.shared.isPremium {
-                        router.send("What is my biggest vulnerability in intimacy?", topic: "Love")
-                    } else {
-                        paywall = .intimacy
-                    }
-                },
-            ]),
-            ToolGroupModel(title: "Readings", tools: [
-                Tool(title: "Palm reading", hint: "Your palm, traced", figure: "cygnus", featureKey: "palmistry") { path.append(.palm) },
-                Tool(title: "Tarot", hint: "Draw a card", figure: "draco", featureKey: "tarot") { path.append(.tarot) },
-                Tool(title: "Numerology", hint: "Your story in numbers", figure: "unicorn") { path.append(.numerology) },
-            ]),
-            ToolGroupModel(title: "Orbitara Wellness", wellness: true, tools: [
-                Tool(title: "Journal", hint: "Write it down", figure: "pegasus", featureKey: "journal") { router.tab = .journal },
-                Tool(title: "Orba", hint: "Set down one thought", figure: "dove", featureKey: "orba") { wellness = .orba },
-                Tool(title: "Sound", hint: "A steady tone and a slow breath", figure: "lyra", featureKey: "sound") { wellness = .sound },
-            ]),
+            ToolGroupModel(title: "Your chart", tools: [.birthChart, .year2027, .numerology]),
+            ToolGroupModel(title: "Love and connection", tools: [.compatibility, .yourPerson, .intimacy]),
+            ToolGroupModel(title: "Readings", tools: [.palm, .tarot, .library]),
+            ToolGroupModel(title: "Orbitara Wellness", wellness: true, tools: [.journal, .orba, .sound]),
         ].map { group in
-            ToolGroupModel(title: group.title, wellness: group.wellness, tools: group.tools.filter { tool in
-                guard let key = tool.featureKey else { return true }
-                return RemoteConfigStore.shared.isEnabled(key) || (key == "forecast2027" && AccountPresentation.shared.forecast2027Unlocked)
-            })
+            ToolGroupModel(title: group.title, wellness: group.wellness, tools: group.tools.filter(isAvailable))
         }.filter { !$0.tools.isEmpty }
+    }
+
+    private func isAvailable(_ tool: ExploreTool) -> Bool {
+        guard let key = tool.featureKey else { return true }
+        return RemoteConfigStore.shared.isEnabled(key)
+            || (tool == .year2027 && AccountPresentation.shared.forecast2027Unlocked)
+    }
+
+    private func showToolGuide(_ tool: ExploreTool) {
+        guard guide == nil, router.tab == .explore, isAvailable(tool) else { return }
+        guide = GuidePresentation(tool: tool, session: ProfileStore.shared.lease)
+        showGuide = true
+    }
+
+    private func cancelGuide() {
+        openToolAfterGuide = false
+        showGuide = false
+    }
+
+    private func finishGuide() {
+        let selection = guide
+        let shouldOpen = openToolAfterGuide
+        guide = nil
+        openToolAfterGuide = false
+        guard router.tab == .explore else { return }
+        if router.wellnessPage != nil {
+            consumeWellnessPage()
+            return
+        }
+        if router.dailyLoopStory != nil {
+            consumeDailyLoopStory()
+            return
+        }
+        guard shouldOpen, let selection, ProfileStore.shared.isCurrent(selection.session) else { return }
+        openTool(selection.tool, fromGuide: true)
+    }
+
+    private func openTool(_ tool: ExploreTool) {
+        openTool(tool, fromGuide: false)
+    }
+
+    private func openTool(_ tool: ExploreTool, fromGuide: Bool) {
+        guard guide == nil, router.tab == .explore, isAvailable(tool) else { return }
+        switch tool {
+        case .birthChart: path.append(.birthChart)
+        case .year2027: path.append(.year2027)
+        case .numerology: path.append(.numerology)
+        case .compatibility: path.append(.compatibility)
+        case .yourPerson: path.append(.yourPerson)
+        case .intimacy:
+            // Every adult can read the questions; asking one is part of Pro. Under 18 the page
+            // is an 18+ notice.
+            path.append(.intimacy)
+        case .palm: path.append(.palm)
+        case .tarot: path.append(.tarot)
+        case .library: path.append(.reads)
+        case .journal: router.tab = .journal
+        case .orba: wellness = .orba
+        case .sound: wellness = .sound
+        }
     }
 
     // MARK: Pages
@@ -231,18 +366,27 @@ struct ExploreView: View {
     @ViewBuilder
     private func destination(_ route: ExploreRoute) -> some View {
         switch route {
+        case .intimacy:
+            if profile.isAdult {
+                IntimacyPage { question in
+                    if AccountPresentation.shared.isPremium { router.send(question, topic: "Intimacy") }
+                    else { paywall = .intimacy }
+                }
+            } else {
+                IntimacyAgeGate()
+            }
         case .sky:
             SkyNowPage(sky: sky, userSign: userSign, path: $path)
         case .planet(let id):
-            PlanetPage(sky: sky, id: id, userSign: userSign) { router.send($0, topic: nil) }
+            PlanetPage(sky: sky, id: id, userSign: userSign, onAsk: router.askDraft)
         case .events:
             EventsPage(events: upcoming, path: $path)
         case .event(let id):
             if let event = CosmicEventsRepository.shared.findById(id: id) {
-                EventPage(event: event) { router.send($0, topic: nil) }
+                EventPage(event: event, onAsk: router.askDraft)
             }
         case .read(let id):
-            ReadablePage(id: id, path: $path)
+            ReadablePage(id: id, path: $path, onAsk: router.askDraft)
         case .reads:
             ReadablesIndex(path: $path)
         case .readingPath(let id):
@@ -250,13 +394,17 @@ struct ExploreView: View {
         case .editProfile:
             EditProfileView(profile: profile)
         case .birthChart:
-            BirthChartPage(profile: profile) { router.send($0, topic: nil) }
+            BirthChartPage(profile: profile, onAsk: router.askDraft)
+        case .chartStudio:
+            ChartStudioView(profile: profile, mode: .poster)
         case .tarot:
-            TarotView { router.send($0, topic: nil) }
+            TarotView(onAsk: router.askDraft)
         case .compatibility:
-            CompatibilityView(profile: profile) { router.send($0, topic: "Love") }
+            CompatibilityEntry(profile: profile, mode: .match)
+        case .yourPerson:
+            CompatibilityView(profile: profile) { router.askDraft($0, topic: "Love") }
         case .numerology:
-            NumerologyPage(profile: profile) { router.send($0, topic: nil) }
+            NumerologyPage(profile: profile)
         case .year2027:
             PersonalReportView(profile: profile, kind: .year2027)
         case .palm:
@@ -267,7 +415,7 @@ struct ExploreView: View {
 
 /// Every page Explore pushes.
 enum ExploreRoute: Hashable {
-    case sky, planet(String), events, event(String), read(String), reads, readingPath(String), birthChart, tarot, numerology, compatibility, year2027, palm, editProfile
+    case sky, planet(String), events, event(String), read(String), reads, readingPath(String), birthChart, chartStudio, tarot, numerology, compatibility, yourPerson, year2027, palm, editProfile, intimacy
 }
 
 private struct SignSheetItem: Identifiable {
@@ -341,15 +489,20 @@ private struct TonightSection: View {
                             }
                             .padding(.top, 2)
                             if let moon = sky.moon {
-                                Text(WesternSky.moonLine(moon))
+                                Text(WesternSky.moonLine(moon, now: sky.now, zone: sky.zone))
                                     .textStyle(.todayCaption.size(12, lineHeight: 17))
                                     .foregroundStyle(.inkSecondary)
                             }
-                            if sky.ascendant != nil {
-                                Text(WesternSky.upNowLine(sky.upNow))
+                            if let line = WesternSky.upNowLine(sky.upNow) {
+                                Text(line)
                                     .textStyle(.todayCaption.size(12, lineHeight: 17))
                                     .foregroundStyle(.inkSecondary)
                                     .padding(.top, 2)
+                            }
+                            if let city = sky.horizonLabel {
+                                Text("Horizon estimated near \(city)")
+                                    .textStyle(.todayCaption.size(12, lineHeight: 17))
+                                    .foregroundStyle(.inkSecondary)
                             }
                             HStack(spacing: 4) {
                                 Text("All planets")
@@ -368,7 +521,7 @@ private struct TonightSection: View {
                 .padding(.vertical, 22)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.orbitaraRowPress)
 
             Hairline()
             row(leading: Text("☿").textStyle(.ritual.size(18, lineHeight: 22))) {
@@ -439,7 +592,7 @@ private struct TonightSection: View {
             .padding(.vertical, 15)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.orbitaraRowPress)
     }
 }
 
@@ -557,7 +710,7 @@ private struct BigThreeRow: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.orbitaraRowPress)
         .accessibilityLabel("\(label): \(value)")
         .accessibilityHint(index == nil ? "Opens your birth details" : "Opens your \(label) reading")
     }
@@ -645,37 +798,31 @@ private struct BigThreeSheet: View {
 
 // MARK: - Tools
 
-private struct Tool {
-    let title: String
-    let hint: String
-    let figure: String
-    var featureKey: String? = nil
-    var isPro = false
-    let action: () -> Void
-
-}
-
 private struct ToolGroupModel {
     let title: String
     var wellness = false
-    let tools: [Tool]
+    let tools: [ExploreTool]
 }
 
 /// One group: its name, then the tools three to a row, each under its engraved figure.
 private struct ToolGroup: View {
     let group: ToolGroupModel
+    let onOpen: (ExploreTool) -> Void
+    let onInfo: (ExploreTool) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let column = GridItem(.flexible(), spacing: 14, alignment: .top)
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : 3
         VStack(alignment: .leading, spacing: 16) {
             Text(group.title)
                 .textStyle(.editorialTitle.size(26, lineHeight: 32))
                 .foregroundStyle(.ink)
                 .padding(.horizontal, 20)
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : 3), spacing: 26) {
-                ForEach(group.tools, id: \.title) { tool in
-                    ToolTile(tool: tool, breathe: group.wellness)
+            LazyVGrid(columns: Array(repeating: column, count: count), spacing: 18) {
+                ForEach(group.tools) { tool in
+                    ToolTile(tool: tool, breathe: group.wellness, onOpen: { onOpen(tool) }, onInfo: { onInfo(tool) })
                 }
             }
             .padding(.horizontal, 20)
@@ -684,34 +831,62 @@ private struct ToolGroup: View {
 }
 
 private struct ToolTile: View {
-    let tool: Tool
+    let tool: ExploreTool
     let breathe: Bool
+    let onOpen: () -> Void
+    let onInfo: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inhale = false
 
     var body: some View {
-        Button(action: tool.action) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(spacing: 4))
+            : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            openButton
+            Button(action: onInfo) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.inkSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.orbitaraRowPress)
+            .accessibilityLabel("About \(tool.card.title)")
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: inhale)
+        .task(id: reduceMotion) { inhale = breathe && !reduceMotion }
+    }
+
+    private var openButton: some View {
+        let card = tool.card
+        return Button(action: onOpen) {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(HStackLayout(alignment: .center, spacing: 16))
                 : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                FeatureEngraving(name: tool.figure)
+                FeatureEngraving(name: card.figure)
                     .scaleEffect(breathe && inhale && !reduceMotion ? 1.025 : 1)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 72 : .infinity)
                     .aspectRatio(1.1, contentMode: .fit)
+                    // Pro sits on the figure in small gold caps, as on Ask's Intimacy tab; under
+                    // the caption it floated a line below the others (as on Android).
+                    .overlay(alignment: .topTrailing) {
+                        if tool.isPro, !dynamicTypeSize.isAccessibilitySize {
+                            Text("PRO").textStyle(.eyebrow).foregroundStyle(.gold).padding(.top, 2).padding(.trailing, 4)
+                        }
+                    }
                     .accessibilityHidden(true)
                 VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center, spacing: 3) {
-                    Text(tool.title)
+                    Text(card.title)
                         .textStyle(.editorialTitle.size(15, lineHeight: 20))
                         .foregroundStyle(.ink)
                         .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .center)
                         .fixedSize(horizontal: false, vertical: true)
-                    if tool.isPro {
-                        Text("Pro")
-                            .textStyle(.todayCaption.size(11, lineHeight: 15))
-                            .foregroundStyle(.inkMuted)
+                    if tool.isPro, dynamicTypeSize.isAccessibilitySize {
+                        Text("PRO").textStyle(.eyebrow).foregroundStyle(.gold)
                     }
                 }
                 .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : 12)
@@ -721,9 +896,7 @@ private struct ToolTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.orbitaraPress)
-        .accessibilityLabel(tool.title + ", " + tool.hint + (tool.isPro ? ", Pro" : ""))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: inhale)
-        .task(id: reduceMotion) { inhale = breathe && !reduceMotion }
+        .accessibilityLabel(card.title + ", " + card.hint + (tool.isPro ? ", Pro" : ""))
     }
 }
 

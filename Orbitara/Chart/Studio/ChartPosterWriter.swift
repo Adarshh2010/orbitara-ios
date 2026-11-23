@@ -63,7 +63,8 @@ nonisolated enum ChartPosterWriter {
         try text(spec.record.name, y: h * 0.112, size: h * 0.038, font: fonts.serif, color: ink, maxWidth: w * 0.8)
         rule(y: h * 0.142, from: w * 0.455, to: w * 0.545, width: h * 0.0012)
         let bodies = spec.chart.planets.map { WheelBody(name: $0.name, longitude: $0.longitude, isRetrograde: $0.retrograde, house: $0.house ?? 0) }
-        let layout = WheelLayout(bodies: bodies, ascendant: spec.chart.ascendant, center: CGPoint(x: w / 2, y: h * 0.4), radius: w * 0.31 / 1.06)
+        let layout = WheelLayout(bodies: bodies, ascendant: spec.chart.ascendant, aspects: spec.chart.wheelLines,
+            center: CGPoint(x: w / 2, y: h * 0.4), radius: w * 0.31 / 1.06)
         VectorNatalWheel.draw(context, layout: layout, stock: spec.stock, font: fonts.serif)
         let labels = [spec.record.sunLabel, spec.record.moonLabel, spec.record.risingLabel]
         let values = [spec.record.sun, spec.record.moon, spec.record.rising]

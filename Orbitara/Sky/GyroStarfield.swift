@@ -20,13 +20,16 @@ struct GyroStarfield: View {
             ForEach(Array([(0, 0.30), (1, 0.62), (2, 1.0)].enumerated()), id: \.offset) { _, entry in
                 let (layer, depth) = entry
                 Canvas { context, size in draw(layer: layer, in: &context, size: size) }
-                    .offset(x: tilt.x * 16 * depth, y: tilt.y * 16 * depth)
+                    .offset(x: reduceMotion ? 0 : tilt.x * 16 * depth, y: reduceMotion ? 0 : tilt.y * 16 * depth)
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { if !reduceMotion { tilt.start() } }
+        .onChange(of: reduceMotion) {
+            if reduceMotion { tilt.stop() } else { tilt.start() }
+        }
         .onDisappear { tilt.stop() }
     }
 

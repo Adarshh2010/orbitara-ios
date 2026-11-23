@@ -11,9 +11,8 @@ enum CloudBackup {
     /// Android's cap (CloudBackupManager.MAX_JOURNAL_BYTES), under Firestore's 1 MB document limit.
     private static let maxJournalBytes = 700_000
 
-    /// Brings the account's saved profile onto this phone after a log in. Nil when the account has
-    /// no complete profile in the cloud, or the read failed (then uploads stay off until a later
-    /// restore succeeds, so a good backup is never replaced with this phone's guesses).
+    /// Restores the account’s private backup or older profile mirror. Missing means both
+    /// sources were read successfully and neither contained birth details.
     static func restore(expectedAccount: String, stillCurrent: @escaping @MainActor () -> Bool) async -> ProfileReadResult {
         guard let user = Auth.auth().currentUser, user.uid == expectedAccount, !user.isAnonymous,
               AuthService.shared.accountKey == expectedAccount, stillCurrent(), !Task.isCancelled else { return .accountChanged }
@@ -24,17 +23,24 @@ enum CloudBackup {
         do {
             let backup = try await users.collection("backups").document("latest").getDocument(source: .server)
             guard current() else { return .accountChanged }
-            let hasProfile = !((backup.get("profile_name") as? String) ?? "").isEmpty
-            let source = hasProfile ? backup : try await users.getDocument(source: .server)
-            guard current() else { return .accountChanged }
-            UserDefaults.standard.removeObject(forKey: blockedKey)
+            let fields = backup.data() ?? [:]
+            let result: ProfileReadResult
+            if let profile = CloudProfileDecoder.profile(from: fields) {
+                result = .profile(profile)
+            } else {
+                let mirror = try await users.getDocument(source: .server)
+                guard current() else { return .accountChanged }
+                result = CloudProfileDecoder.restore(backup: fields, mirror: mirror.data() ?? [:], fallbackName: user.displayName)
+            }
+            if case .failed = result { UserDefaults.standard.set(user.uid, forKey: blockedKey) }
+            else { UserDefaults.standard.removeObject(forKey: blockedKey) }
             if let journal = backup.get("journal") as? String, !journal.isEmpty {
                 JournalStore.shared.mergeRestored(journal, expectedAccount: user.uid)
             }
             let streak = backup.get("streak") as? Int ?? 0
             let claimed = (backup.get("unlockedMilestones") as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue }
             if streak > 0 || !claimed.isEmpty { StreakStore.shared.restore(streak: streak, milestones: claimed) }
-            guard source.exists, var profile = profile(from: source, fallbackName: user.displayName) else { return .missing }
+            guard case .profile(var profile) = result else { return result }
             await locate(&profile)
             guard current() else { return .accountChanged }
             return .profile(profile)
@@ -94,7 +100,7 @@ enum CloudBackup {
             "birthPlace": String(profile.birthPlace.prefix(200)),
         ]
         if (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) {
-            mirror["zodiacSign"] = SunSign.name(month: profile.birthMonth, day: profile.birthDay).uppercased()
+            mirror["zodiacSign"] = SunSign.name(profile: profile).uppercased()
             mirror["birthDate"] = String(format: "%@-%02d-%02d", profile.birthYear, profile.birthMonth, profile.birthDay)
         }
 
@@ -107,37 +113,6 @@ enum CloudBackup {
 
     static func clearSyncState() {
         UserDefaults.standard.removeObject(forKey: blockedKey)
-    }
-
-    /// A profile only when the backup holds a name and a whole birth date. A missing time stays
-    /// missing: it is never restored as noon.
-    private static func profile(from doc: DocumentSnapshot, fallbackName: String?) -> UserProfile? {
-        let name = (doc.get("profile_name") as? String) ?? (doc.get("name") as? String) ?? fallbackName ?? ""
-        var day = (doc.get("profile_birthDay") as? Int) ?? 0
-        var month = (doc.get("profile_birthMonth") as? Int) ?? 0
-        var year = (doc.get("profile_birthYear") as? String) ?? ""
-        if day == 0 || month == 0 || year.isEmpty, let date = doc.get("birthDate") as? String {
-            let parts = date.split(separator: "-")
-            if parts.count == 3 {
-                year = String(parts[0])
-                month = Int(parts[1]) ?? 0
-                day = Int(parts[2]) ?? 0
-            }
-        }
-        guard !name.isEmpty, (1 ... 31).contains(day), (1 ... 12).contains(month), !year.isEmpty else { return nil }
-
-        var profile = UserProfile()
-        profile.name = name
-        profile.birthDay = day
-        profile.birthMonth = month
-        profile.birthYear = year
-        profile.birthTime = (doc.get("profile_birthTime") as? String) ?? ""
-        profile.birthPlace = (doc.get("profile_birthPlace") as? String) ?? (doc.get("birthPlace") as? String) ?? ""
-        profile.gender = (doc.get("profile_gender") as? String) ?? (doc.get("gender") as? String) ?? ""
-        profile.professionalStatus = (doc.get("profile_prof_status") as? String) ?? ""
-        profile.coreFocus = (doc.get("profile_coreFocus") as? String) ?? ""
-        profile.lifeScore = (doc.get("profile_lifeScore") as? Int).flatMap { (0 ... 10).contains($0) ? $0 : nil } ?? -1
-        return profile
     }
 
     /// The backup keeps the birthplace as words only (Android looks it up when it needs it), so

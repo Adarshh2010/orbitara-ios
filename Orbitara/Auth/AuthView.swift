@@ -16,31 +16,35 @@ struct AuthView: View {
     @State private var notice: String?
     @State private var needsRestore = false
     @State private var restoreLease: ProfileSessionLease?
+    @State private var useExistingAccount = false
+    @State private var agreed = false
+    private var createsAccount: Bool { isSignup && !useExistingAccount }
 
     var body: some View {
         ZStack {
             Color.canvas.ignoresSafeArea()
             OnboardingSky(showPlate: true)
             AuthForm(
-                eyebrow: isSignup ? "SECURE PROFILE" : "ORBITARA",
-                title: isSignup ? "Save your stars" : "Welcome back",
-                subtitle: isSignup
+                eyebrow: createsAccount ? "SECURE PROFILE" : "ORBITARA",
+                title: createsAccount ? "Save your stars" : "Welcome back",
+                subtitle: createsAccount
                     ? "Create your private account so your birth chart, readings, and progress stay with you."
                     : "Your chart, readings, questions and streak are where you left them.",
-                primaryTitle: needsRestore ? "Try loading my chart again" : isSignup ? "Save my profile and continue" : "Log In",
-                isSignup: isSignup,
+                primaryTitle: needsRestore ? "Try loading my chart again" : createsAccount ? "Save my profile and continue" : "Log In",
+                isSignup: createsAccount,
+                agreed: $agreed,
                 isLoading: isLoading,
                 error: error,
                 notice: notice,
                 onBack: onBack,
                 onPrimary: signInWithEmail,
-                onGoogle: { run { await AuthService.shared.continueWithGoogle(isSignup: isSignup) } },
-                onApple: { result in run { await AuthService.shared.completeApple(result, isSignup: isSignup) } }
+                onGoogle: { run { await AuthService.shared.continueWithGoogle(isSignup: createsAccount) } },
+                onApple: { result in run { await AuthService.shared.completeApple(result, isSignup: createsAccount) } }
             ) {
                 AuthField(kind: .email, text: $email)
                 Hairline().padding(.horizontal, 18)
-                AuthField(kind: isSignup ? .newPassword : .password, text: $password, onSubmit: signInWithEmail)
-                if !isSignup {
+                AuthField(kind: createsAccount ? .newPassword : .password, text: $password, onSubmit: signInWithEmail)
+                if !createsAccount {
                     Button(action: resetPassword) {
                         Text("Forgot password?")
                             .textStyle(.todayCaption)
@@ -52,6 +56,19 @@ struct AuthView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if isSignup && !needsRestore {
+                    Button(useExistingAccount ? "Back to account creation" : "Already have an account? Log In") {
+                        useExistingAccount.toggle()
+                        password = ""
+                        error = nil
+                        notice = nil
+                    }
+                    .buttonStyle(.plain)
+                    .textStyle(.todayCaption)
+                    .foregroundStyle(.gold)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
             }
         }
         .interactiveDismissDisabled(isLoading || needsRestore)
@@ -60,12 +77,13 @@ struct AuthView: View {
     }
 
     private func signInWithEmail() {
+        guard !createsAccount || agreed else { return }
         if needsRestore {
             if let restoreLease { run { .authenticated(restoreLease) } }
             else { error = "Your account changed. Please sign in again."; needsRestore = false }
         } else {
             run {
-                if isSignup { return await AuthService.shared.signUp(email: email, password: password) }
+                if createsAccount { return await AuthService.shared.signUp(email: email, password: password) }
                 return await AuthService.shared.signIn(email: email, password: password)
             }
         }
@@ -81,15 +99,18 @@ struct AuthView: View {
             switch await operation() {
             case .authenticated(let lease):
                 guard profiles.isCurrent(lease) else { error = "Your account changed. Please sign in again."; return }
-                if isSignup { onSuccess(); return }
+                if createsAccount { onSuccess(); return }
                 restoreLease = lease
                 switch await ProfileRecoveryCoordinator.shared.recover(expected: lease) {
                 case .restored:
                     guard profiles.isCurrent(lease) else { return }
                     OnboardingDraft.clear(); onSuccess()
-                case .missing:
+                case .needsProfile:
                     guard profiles.isCurrent(lease) else { return }
                     onNeedsProfile()
+                case .missing:
+                    guard profiles.isCurrent(lease) else { return }
+                    onSuccess() // Root keeps the signed-in reader on profile recovery.
                 case .failed:
                     needsRestore = true
                     error = "You're signed in, but we couldn't load your chart. Check your connection and try again."

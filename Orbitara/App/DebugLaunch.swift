@@ -31,6 +31,12 @@ enum DebugLaunch {
     /// Shows a sample Ask conversation for store screenshots (`-orbitaraAskDemo ex`).
     static var askDemo: String? { UserDefaults.standard.string(forKey: "orbitaraAskDemo") }
 
+    /// Opens the sample Sun reading dated 21 November with `-orbitaraReadingPreview YES`.
+    static var readingPreviewDate: Date? {
+        guard homeProfile != nil, UserDefaults.standard.bool(forKey: "orbitaraReadingPreview") else { return nil }
+        return ISO8601DateFormatter().date(from: "2026-11-21T12:00:00Z")
+    }
+
     /// Opens the birth chart in the Vedic kundali (`-orbitaraChart vedic`).
     static var chartSystem: String? { UserDefaults.standard.string(forKey: "orbitaraChart") }
 
@@ -68,6 +74,7 @@ enum DebugLaunch {
     static var scrollTo: String? { nil }
     static var tab: String? { nil }
     static var askDemo: String? { nil }
+    static var readingPreviewDate: Date? { nil }
     static var chartSystem: String? { nil }
     static var tarot: String? { nil }
     static var live: Bool { false }

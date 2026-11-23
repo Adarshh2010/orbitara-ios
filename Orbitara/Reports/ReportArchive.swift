@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 /// Only server-confirmed reports enter this account-scoped, file-protected archive.
-enum ReportArchive {
-    struct Entry: Codable, Identifiable {
+nonisolated enum ReportArchive {
+    struct Entry: Codable, Identifiable, Sendable {
         let id: String
         let uid: String
         let savedAt: Date

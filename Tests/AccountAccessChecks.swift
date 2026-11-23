@@ -21,14 +21,29 @@ import Foundation
     @MainActor static func main() async {
         let state = AccountState.shared
         state.reset(for: "reader-A"); state.apply(["isPremium": true, "natalChartUnlocked": true, "forecast2027Unlocked": true,
-            "questions": 10, "questionsAvailable": 12, "compatibilityReportsRemaining": 4])
+            "questions": 10, "questionsAvailable": 12, "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 2, "compatibilityReportsRemaining": 4])
         precondition(state.isPremium)
+        precondition(state.dailyQuestionsCap == 10 && state.dailyQuestionsRemaining == 2 && state.walletQuestions == 10 && state.questionsAvailable == 12)
         AuthService.shared.accountKey = "reader-B"
         precondition(!state.isPremium, "A new account cannot inherit server Pro while reset/refresh is pending")
         precondition(!state.natalChartUnlocked && !state.forecast2027Unlocked && state.walletQuestions == nil && state.questionsAvailable == nil && state.compatibilityReportsAvailable == nil,
                      "A new account cannot inherit other server grants while reset/refresh is pending")
+        precondition(state.dailyQuestionsCap == nil && state.dailyQuestionsRemaining == nil)
         state.reset(for: "reader-B"); state.apply(["isPremium": false])
         precondition(!state.isPremium)
+        precondition(state.walletQuestions == nil && state.questionsAvailable == nil && state.dailyQuestionsRemaining == nil,
+                     "An absent balance or allowance must not be invented as zero")
+        state.apply(["isPremium": true, "credits": 1, "dailyQuestionsCap": 10, "dailyQuestionsRemaining": NSNull()])
+        precondition(state.walletQuestions == 1 && state.questionsAvailable == 1 && state.dailyQuestionsRemaining == nil)
+        state.apply(["isPremium": true, "questions": 4, "questionsAvailable": 4, "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 0])
+        precondition(state.dailyQuestionsRemaining == 0 && state.questionsAvailable == 4 && state.walletQuestions == 4,
+                     "Spent Pro allowance must remain distinct from usable bought/earned questions")
+        state.apply(["questions": true, "questionsAvailable": "5", "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 11])
+        precondition(state.walletQuestions == nil && state.questionsAvailable == nil && state.dailyQuestionsRemaining == nil)
+        state.apply(["questions": 1.5, "dailyQuestionsRemaining": true])
+        precondition(state.walletQuestions == nil && state.dailyQuestionsRemaining == nil)
+        state.apply(["questions": -5, "dailyQuestionsCap": 0, "dailyQuestionsRemaining": 0])
+        precondition(state.walletQuestions == 0 && state.dailyQuestionsRemaining == 0)
         PurchaseService.shared.isPro = true; precondition(state.isPremium)
         PurchaseService.shared.isPro = false
         BackendClient.response = .init(status: 200, data: Data("{\"isPremium\":true}".utf8))

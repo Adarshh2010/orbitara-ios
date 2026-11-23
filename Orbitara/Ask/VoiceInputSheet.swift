@@ -2,10 +2,10 @@ import OrbitaraCore
 import SwiftUI
 
 struct VoiceInputSheet: View {
-    /// The account the sheet opened for, taken when it opens. It used to be passed in, but a
+    /// The session the sheet opened for, taken when it opens. It used to be passed in, but a
     /// sheet's content can be built with a stale value of its parent's state, which made the
     /// sheet see an empty owner and close itself before anyone could speak.
-    @State private var owner = AuthService.shared.accountKey
+    @State private var session = ProfileStore.shared.lease
     let onUse: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -27,7 +27,7 @@ struct VoiceInputSheet: View {
                         .textStyle(.ritual.size(26, lineHeight: 32))
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 96)
-                    if model.transcript.isEmpty, !failed, let example {
+                    if ProfileStore.shared.isCurrent(session), model.transcript.isEmpty, !failed, let example {
                         Text("“\(example)”")
                             .textStyle(.ritual.size(19, lineHeight: 25))
                             .foregroundStyle(.inkMuted)
@@ -45,13 +45,10 @@ struct VoiceInputSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task {
-            guard owner == AuthService.shared.accountKey else { close(); return }
-            model.begin(locale: .current)
-        }
+        .task { begin() }
         .onDisappear { model.cancel() }
         .onChange(of: scenePhase) { _, phase in if phase == .background { close() } }
-        .onChange(of: AuthService.shared.accountKey) { close() }
+        .onChange(of: ProfileStore.shared.lease) { close() }
     }
 
     private var title: String {
@@ -74,6 +71,7 @@ struct VoiceInputSheet: View {
     private var failed: Bool { if case .failed = model.stage { true } else { false } }
 
     private var words: String {
+        guard ProfileStore.shared.isCurrent(session) else { return "Your account changed. Open voice input again." }
         if case .failed(let failure) = model.stage { return failure.message }
         return model.transcript.isEmpty ? "Ask anything, out loud." : model.transcript
     }
@@ -88,11 +86,11 @@ struct VoiceInputSheet: View {
             ProgressView().tint(.gold).accessibilityLabel("Finishing transcription")
         case .heard:
             PrimaryPill("Use question") {
-                guard owner == AuthService.shared.accountKey, let words = model.useQuestion() else { close(); return }
+                guard ProfileStore.shared.isCurrent(session), let words = model.useQuestion() else { close(); return }
                 onUse(words)
                 dismiss()
             }
-            SecondaryPill(title: "Try again") { model.begin(locale: .current) }
+            SecondaryPill(title: "Try again", action: begin)
         case .failed(let failure):
             if failure == .permission {
                 Button("Open Settings") {
@@ -101,11 +99,15 @@ struct VoiceInputSheet: View {
                 }
                 .tint(.gold).frame(minHeight: 44)
             } else if failure != .restricted && failure != .unavailable {
-                PrimaryPill("Try again") { model.begin(locale: .current) }
+                PrimaryPill("Try again", action: begin)
             }
         }
     }
 
+    private func begin() {
+        guard ProfileStore.shared.isCurrent(session) else { close(); return }
+        model.begin(locale: .current)
+    }
     private func close() { model.cancel(); dismiss() }
 }
 

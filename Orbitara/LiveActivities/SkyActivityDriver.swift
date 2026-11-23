@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor final class SkyActivityDriver: SkyActivityClient {
     var changed: (() -> Void)?
+    var authorizationChanged: ((Bool) -> Void)?
     private var activityObserver: Task<Void, Never>?
     private var authorizationObserver: Task<Void, Never>?
     private var stateObservers: [String: Task<Void, Never>] = [:]
@@ -17,9 +18,9 @@ import UIKit
             }
         }
         authorizationObserver = Task { [weak self] in
-            for await _ in ActivityAuthorizationInfo().activityEnablementUpdates {
+            for await enabled in ActivityAuthorizationInfo().activityEnablementUpdates {
                 guard !Task.isCancelled else { return }
-                self?.changed?()
+                self?.authorizationChanged?(enabled)
             }
         }
     }

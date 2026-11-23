@@ -59,7 +59,7 @@ nonisolated enum VectorNatalWheel {
         let byName = Dictionary(layout.placed.map { ($0.body.name, $0) }, uniquingKeysWith: { first, _ in first })
         for aspect in layout.aspects {
             guard let a = byName[aspect.a], let b = byName[aspect.b] else { continue }
-            let tight = min(max(1 - aspect.orb / aspect.type.maxOrb, 0.15), 1)
+            let tight = min(max(1 - aspect.orb / aspect.maxOrb, 0.15), 1)
             let blue = aspect.type == .trine || aspect.type == .sextile
             let color = ArtifactColor.make(blue ? (stock.isLight ? "#3F6BA3" : "#7EA6D6") : (stock.isLight ? "#A8463B" : "#D9786C"), alpha: (70 + 150 * tight) / 255)
             context.setLineDash(phase: 0, lengths: aspect.type == .sextile ? [r * 0.02, r * 0.014] : [])

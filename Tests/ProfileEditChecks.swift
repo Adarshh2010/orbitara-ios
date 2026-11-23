@@ -8,6 +8,7 @@ import Foundation
 @MainActor final class AuthService {
     static let shared = AuthService()
     var accountKey = "reader-A"
+    var profileIdentity: ProfileIdentity { .init(key: accountKey, isGuest: true) }
 }
 @MainActor enum CloudBackup {
     struct Request { let profile: UserProfile; let expectedAccount: String }
@@ -110,8 +111,7 @@ import Foundation
         AuthService.shared.accountKey = "reader-B"
         expect(.accountChanged, filled)
 
-        // These requests come from the real ProfileStore task, even when the account changes
-        // before that task begins. The Firebase adapter separately enforces this captured owner.
+        // Queued work must check its owner before reaching the Firebase adapter.
         for _ in 0..<100 { await Task.yield() }
         CloudBackup.requests = []
         AuthService.shared.accountKey = "reader-A"
@@ -121,8 +121,11 @@ import Foundation
             if !CloudBackup.requests.isEmpty { break }
             await Task.yield()
         }
+        precondition(CloudBackup.requests.isEmpty, "An old session's queued backup must not start after its owner changes")
+        AuthService.shared.accountKey = "reader-A"
+        store.save(base)
+        for _ in 0..<1000 { if !CloudBackup.requests.isEmpty { break }; await Task.yield() }
         precondition(CloudBackup.requests.count == 1 && CloudBackup.requests[0].expectedAccount == "reader-A")
-        precondition(CloudBackup.requests[0].profile.name == "Priya Shah")
         print("Profile edit checks passed: real-store merging, persistence, validation, immutable details, concurrent edits, cleared/stale accounts and queued backup owner capture. No real account or cloud write was used.")
     }
 }

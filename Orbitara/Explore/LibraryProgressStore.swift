@@ -6,6 +6,15 @@ nonisolated struct LibraryProgressSnapshot: Codable, Equatable, Sendable {
     var completed: Set<String> = []
     var opened: [String: Int64] = [:]
     var lastOpened: String?
+    var openOrder: [String]?
+
+    var resumeID: String? {
+        if let lastOpened, !completed.contains(lastOpened) { return lastOpened }
+        if let next = openOrder?.first(where: { !completed.contains($0) }) { return next }
+        return opened.filter { !completed.contains($0.key) }.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }.first?.key
+    }
 }
 
 @MainActor protocol LibraryProgressPersistence {
@@ -29,7 +38,8 @@ nonisolated struct LibraryProgressSnapshot: Codable, Equatable, Sendable {
     var value: LibraryProgressSnapshot {
         guard owner == account() else { return .init() }
         return LibraryProgressSnapshot(saved: stored.saved.filter(known), completed: stored.completed.filter(known),
-            opened: stored.opened.filter { known($0.key) }, lastOpened: stored.lastOpened.flatMap { known($0) ? $0 : nil })
+            opened: stored.opened.filter { known($0.key) }, lastOpened: stored.lastOpened.flatMap { known($0) ? $0 : nil },
+            openOrder: stored.openOrder?.filter(known))
     }
     func activate() {
         guard owner != account() else { return }
@@ -42,7 +52,12 @@ nonisolated struct LibraryProgressSnapshot: Codable, Equatable, Sendable {
         catch { loadFailed = true }
     }
     @discardableResult func open(_ id: String, day: Int64, owner expected: String) -> Bool {
-        update(id, owner: expected) { next in next.opened[id] = day; next.lastOpened = id }
+        update(id, owner: expected) { next in
+            let prior = next.openOrder ?? next.lastOpened.map { [$0] } ?? []
+            next.openOrder = [id] + prior.filter { $0 != id }
+            next.opened[id] = day
+            next.lastOpened = id
+        }
     }
     @discardableResult func toggleSaved(_ id: String, owner expected: String) -> Bool {
         update(id, owner: expected) { if $0.saved.contains(id) { $0.saved.remove(id) } else { $0.saved.insert(id) } }

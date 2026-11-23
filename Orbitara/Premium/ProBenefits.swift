@@ -5,13 +5,13 @@ import Foundation
 nonisolated enum ProBenefits {
     static let dailyQuestions = 10
     static var questionAllowance: String { "Up to \(dailyQuestions) questions a day" }
-    static let chartReadings = "Every planet and house reading"
+    static let chartReadings = "Full planet and house readings in your birth chart"
     static var membershipSummary: String { "\(questionAllowance). Deep Readings. \(chartReadings)." }
     static let separateReports = "Downloadable birth chart, compatibility and 2027 reports are separate."
     /// Everything Pro opens in the iPhone app, one line per gate (the owner asked for all of it to
     /// be named): AskModel (questions, Deep Readings, Intimacy), ChartAccess, TarotView,
     /// PalmReadingAccess, NumerologyPage, and SoundView's locked tones (432 and 528 Hz are free).
-    /// Android also lists no wait, longer questions, planet stories and a free streak restore;
+    /// Android also lists no wait, longer questions and a free streak restore;
     /// add those here only when the iPhone app enforces them.
     static var inventory: [String] {
         [questionAllowance, "Deep Readings", "Intimacy questions", chartReadings,

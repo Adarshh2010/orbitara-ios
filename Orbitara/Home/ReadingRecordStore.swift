@@ -38,7 +38,7 @@ final class ReadingRecordStore {
 
     @discardableResult
     func record(_ reading: KeptReading, expectedAccount: String) -> Bool {
-        guard expectedAccount == account() else { return false }
+        guard expectedAccount == account(), reading.hasUsableText else { return false }
         reset(for: expectedAccount)
         guard !loadFailed, let updated = merge(days, reading), let storage else { return false }
         if updated == days { return true }

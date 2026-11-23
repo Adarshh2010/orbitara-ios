@@ -3,23 +3,46 @@ import SwiftUI
 /// Shown after a verified Pro purchase/restore, and explicitly from the authorised QA panel.
 struct ProConfirmationView: View {
     let onContinue: () -> Void
+    private static let lines = [
+        "Up to \(ProBenefits.dailyQuestions) personal questions a day, read against your chart",
+        "Your whole birth chart: every planet and all twelve houses",
+        "Deep Readings, palm reading, three-card tarot and numerology",
+        "Every sound frequency in full",
+        "On every device you sign in to",
+    ]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 64, weight: .light)).foregroundStyle(.gold)
+            // The mark, an eyebrow, a serif headline, ticked lines and the app's own button, as
+            // on Android's PremiumUnlockSuccess (no seal, no numbered card, no gold slab).
+            VStack(alignment: .leading, spacing: 0) {
+                Image("OrbitaraLogo").renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 30, height: 30).foregroundStyle(.gold)
                     .accessibilityHidden(true)
-                Eyebrow("ORBITARA PRO", color: .gold)
-                Text("Your whole sky is open.")
-                    .textStyle(.heroHeadline.size(42, lineHeight: 48)).foregroundStyle(.ink)
+                Eyebrow("Welcome to Orbitara Pro").padding(.top, 28)
+                Text("The whole sky\nis open")
+                    .textStyle(.heroHeadline.size(40, lineHeight: 44)).foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text("Your Pro plan is active. Explore deeper readings, the three-card Tarot spread and the rest of your sky.")
-                    .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                    .padding(.top, 12)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Self.lines, id: \.self) { line in
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.gold).frame(width: 18).padding(.top, 3)
+                            Text(line).textStyle(.todayBody).foregroundStyle(.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 22)
                 Text("You can manage your subscription at any time from Profile.")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                PrimaryPill("Continue exploring", action: onContinue)
+                    .padding(.top, 18)
+                ContinueButton(title: "Continue exploring", enabled: true, action: onContinue)
+                    .padding(.top, 28)
             }
             .padding(28).padding(.top, 50).frame(maxWidth: 520, alignment: .leading).frame(maxWidth: .infinity)
             .opacity(appeared ? 1 : 0)

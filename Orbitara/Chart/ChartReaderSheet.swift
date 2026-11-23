@@ -1,14 +1,38 @@
 import OrbitaraCore
 import SwiftUI
 
+/// Re-evaluate access from the current account on every presentation, never from a chart cache.
+@MainActor enum ChartReadingAccessBridge {
+    static var unlocked: Bool {
+        ChartReadingAccess.shared.unlocked(isPro: AccountPresentation.shared.isPremium,
+                                          natalUnlocked: AccountPresentation.shared.natalChartUnlocked)
+    }
+    static func planetOpen(_ name: String) -> Bool {
+        ChartReadingAccess.shared.planetOpen(name: name, unlocked: unlocked)
+    }
+    static func houseOpen(_ number: Int) -> Bool {
+        ChartReadingAccess.shared.houseOpen(house: Int32(clamping: number), unlocked: unlocked)
+    }
+}
+
 struct ChartReaderSheet: View {
     let root: ChartReaderRoute
     let snapshot: ChartSnapshot
     let profile: UserProfile
     let onAsk: (String) -> Void
     var onIntroductionFinished: () -> Void = {}
+    /// True when opened from the sidereal kundali: adds each house's Sanskrit name.
+    var vedic = false
     @Environment(\.dismiss) private var dismiss
     @State private var path: [ChartReaderRoute] = []
+    @State private var session = ProfileStore.shared.lease
+    @State private var purchase: UnlockRoute?
+
+    private enum UnlockRoute: String, Identifiable {
+        case pro, natal
+        var id: String { rawValue }
+    }
+    private var ownsSession: Bool { ProfileStore.shared.isCurrent(session) && ProfileStore.shared.profile == profile }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -18,6 +42,18 @@ struct ChartReaderSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .tint(.gold)
+        .sheet(item: $purchase) { route in
+            if ownsSession {
+                switch route {
+                case .pro: PaywallView(reason: .chart)
+                case .natal: OneTimePurchaseView(product: .natalChart) { purchase = nil }
+                }
+            }
+        }
+        .onChange(of: ProfileStore.shared.lease) { purchase = nil; dismiss() }
+        .onChange(of: ProfileStore.shared.profile) {
+            if !ownsSession { purchase = nil; dismiss() }
+        }
     }
 
     private func page(_ route: ChartReaderRoute) -> some View {
@@ -26,34 +62,145 @@ struct ChartReaderSheet: View {
     }
 
     @ViewBuilder private func content(_ route: ChartReaderRoute) -> some View {
-        switch route {
-        case .intro(let start):
-            ChartIntroductionView(pages: snapshot.introduction, note: snapshot.note, start: start,
-                canReadMore: snapshot.story != nil, onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
-        case .story:
-            if let story = snapshot.story { ChartStoryView(story: story, onDone: { dismiss() }) }
-        case .planet(let name):
-            if let planet = snapshot.planets.first(where: { $0.name == name }) {
-                ChartPlanetView(planet: planet, house: snapshot.houses.first { $0.number == planet.house }, onAsk: onAsk)
+        if ownsSession {
+            switch route {
+            case .intro(let start):
+                ChartIntroductionView(pages: snapshot.introduction, note: snapshot.note, start: start,
+                    canReadMore: snapshot.story != nil, onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
+            case .story:
+                if let story = snapshot.story { ChartStoryView(story: story, onDone: { dismiss() }) }
+            case .planet(let name):
+                if let planet = snapshot.planets.first(where: { $0.name == name }) {
+                    if ChartReadingAccessBridge.planetOpen(name) {
+                        ChartPlanetView(planet: planet, house: snapshot.houses.first { $0.number == planet.house }, vedic: vedic, onAsk: ask)
+                    } else {
+                        lockedReading(.planet(planet))
+                    }
+                }
+            case .house(let number):
+                if let house = snapshot.houses.first(where: { $0.number == number }) {
+                    if ChartReadingAccessBridge.houseOpen(number) {
+                        ChartHouseView(house: house, planets: snapshot.planets.filter { $0.house == number }, vedic: vedic, onAsk: ask)
+                    } else {
+                        lockedReading(.house(house))
+                    }
+                }
+            case .reading(let id, let lead):
+                ReadablePage(id: id, path: .constant([]), lead: lead, onAsk: ask,
+                             onRead: { if ownsSession { path.append(.reading($0, nil)) } })
+            case .report:
+                PersonalReportView(profile: profile, kind: .natal)
+            case .studio(let mode):
+                ChartStudioView(profile: profile, mode: mode)
             }
-        case .house(let number):
-            if let house = snapshot.houses.first(where: { $0.number == number }) {
-                ChartHouseView(house: house, planets: snapshot.planets.filter { $0.house == number }, onAsk: onAsk)
-            }
-        case .reading(let id, let lead):
-            ReadablePage(id: id, path: .constant([]), lead: lead, onAsk: onAsk,
-                         onRead: { path.append(.reading($0, nil)) })
-        case .report:
-            PersonalReportView(profile: profile, kind: .natal)
-        case .studio(let mode):
-            ChartStudioView(profile: profile, mode: mode)
+        } else {
+            ContentUnavailableView("Reopen your birth chart", systemImage: "person.crop.circle",
+                description: Text("Your profile changed. Return to your chart to see its current readings."))
         }
+    }
+
+    private func ask(_ question: String) {
+        guard ownsSession else { return }
+        onAsk(question + (vedic ? " Please use my Vedic sidereal chart with the Lahiri ayanamsa." : " Please use my Western tropical chart."))
+    }
+
+    private func lockedReading(_ subject: LockedChartSubject) -> some View {
+        LockedChartReadingView(subject: subject, onPro: {
+            guard ownsSession, !PurchaseService.shared.checkoutInProgress else { return }
+            purchase = .pro
+        }, onNatal: {
+            guard ownsSession, !PurchaseService.shared.checkoutInProgress else { return }
+            purchase = .natal
+        })
+    }
+}
+
+private enum LockedChartSubject {
+    case planet(ChartSnapshot.Planet), house(ChartSnapshot.House)
+
+    var eyebrow: String {
+        switch self {
+        case .planet: "Your placement"
+        case .house: "Your house"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .planet(let planet): "\(planet.name) in \(planet.sign)"
+        case .house(let house): "House \(house.number) · \(house.overview.title)"
+        }
+    }
+    var facts: String {
+        switch self {
+        case .planet(let planet):
+            [planet.degree, planet.house.map { "House \($0)" }, planet.motion]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        case .house(let house):
+            house.planets.isEmpty ? "No planets in this house" : house.planets.joined(separator: ", ")
+        }
+    }
+    var benefits: [String] {
+        switch self {
+        case .planet(let planet):
+            ["What \(planet.name) in \(planet.sign) means for you", "How it shows up in work, love and daily life",
+             "Its strengths, what to watch, and one thing to try"]
+        case .house:
+            ["What this part of life looks like for you", "The planets working here and how they play out",
+             "Strengths, what to watch, and one piece of advice"]
+        }
+    }
+}
+
+/// Native reader preview: visible chart facts, a specific promise and both existing purchases.
+private struct LockedChartReadingView: View {
+    let subject: LockedChartSubject
+    let onPro: () -> Void
+    let onNatal: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Eyebrow(subject.eyebrow)
+                Text(subject.title).textStyle(.ritual.size(30, lineHeight: 36)).foregroundStyle(.ink)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if !subject.facts.isEmpty {
+                    Text(subject.facts).textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                }
+                Text("Western (tropical)").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                Hairline()
+                Text("The full reading").textStyle(.ritual.size(24, lineHeight: 30)).foregroundStyle(.ink)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(subject.benefits, id: \.self) { words in
+                    Label {
+                        Text(words).textStyle(.todayBody).foregroundStyle(.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "checkmark").foregroundStyle(.gold).accessibilityHidden(true)
+                    }
+                }
+                Text("Sun, Moon, Mercury, Venus and the first \(Int(ChartReadingAccess.shared.FREE_HOUSES)) houses are always free.")
+                    .textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                VStack(spacing: 12) {
+                    PrimaryPill("Read with Pro", action: onPro)
+                    Button("Or buy your birth chart once", action: onNatal)
+                        .textStyle(.todayBody.weight(.medium)).foregroundStyle(.gold)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(.plain)
+                }
+                .disabled(PurchaseService.shared.checkoutInProgress)
+            }
+            .padding(24).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Birth-chart reading").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct ChartPlanetView: View {
     let planet: ChartSnapshot.Planet
     let house: ChartSnapshot.House?
+    var vedic = false
     let onAsk: (String) -> Void
 
     var body: some View {
@@ -70,7 +217,7 @@ struct ChartPlanetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text([planet.sign, planet.degree, planet.motion].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .textStyle(.todayBody).foregroundStyle(.ink)
-                    Text("Western (tropical)").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                    Text(vedic ? "Vedic (sidereal Lahiri)" : "Western (tropical)").textStyle(.todayCaption).foregroundStyle(.inkMuted)
                     if let nakshatra = planet.nakshatra {
                         Text("Nakshatra \(nakshatra)" + (planet.nakshatraLord.map { ", ruled by \($0)" } ?? ""))
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
@@ -79,13 +226,13 @@ struct ChartPlanetView: View {
                 }
                 if let house {
                     Hairline()
-                    VStack(alignment: .leading, spacing: 8) {
-                        Eyebrow("House \(house.number) · \(house.overview.sanskrit)")
+                    VStack(alignment: .leading, spacing: 12) {
+                        // The Sanskrit name belongs to the kundali; the Western page already says
+                        // "House 3" at the top. Readings carry no doubt lines (as on Android).
+                        if vedic { Eyebrow("House \(house.number) · \(house.overview.sanskrit)") }
                         Text(house.overview.title).textStyle(.ritual.size(22, lineHeight: 27)).foregroundStyle(.ink)
                         if let insight = planet.insight { ChartInsightLines(insight: insight) }
-                        else { Text(house.overview.summary).textStyle(.todayBody).foregroundStyle(.ink) }
-                        Text("This is the usual reading of \(planet.name) in house \(house.number). The rest of your chart can change how it plays out.")
-                            .textStyle(.todayCaption).foregroundStyle(.inkMuted).padding(.top, 4)
+                        else { Text(house.overview.summary).textStyle(.todayReading).foregroundStyle(.ink) }
                     }
                     NavigationLink(value: ChartReaderRoute.house(house.number)) {
                         Label("House \(house.number)", systemImage: "circle.dotted").textStyle(.todayBody)
@@ -105,16 +252,17 @@ struct ChartPlanetView: View {
 struct ChartHouseView: View {
     let house: ChartSnapshot.House
     let planets: [ChartSnapshot.Planet]
+    var vedic = false
     let onAsk: (String) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Eyebrow("House \(house.number) · \(house.overview.sanskrit)")
+                Eyebrow(vedic ? "House \(house.number) · \(house.overview.sanskrit)" : "House \(house.number)")
                 Text(house.overview.title).textStyle(.ritual.size(28, lineHeight: 33)).foregroundStyle(.ink)
                 Text(planets.isEmpty ? "No planets in this house" : "In this house: \(house.planets.joined(separator: ", "))")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                Text(house.overview.summary).textStyle(.todayBody).foregroundStyle(.ink)
+                Text(house.overview.summary).textStyle(.todayReading).foregroundStyle(.ink)
                 Text(house.overview.themes.joined(separator: " · ")).textStyle(.todayCaption).foregroundStyle(.inkMuted)
                 Hairline()
                 ForEach(planets) { planet in
@@ -137,10 +285,7 @@ struct ChartHouseView: View {
                 }
                 if planets.isEmpty {
                     Text("No planets sit in your house \(house.number). That's normal: every chart has several empty houses. An empty house is read through the sign on it and that sign's ruling planet.")
-                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                } else {
-                    Text("These are the usual readings for each planet in this house. The rest of your chart can change how they play out.")
-                        .textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                        .textStyle(.todayReading).foregroundStyle(.inkSecondary)
                 }
                 ChartReadableLink(id: house.readable)
                 PrimaryPill("See how this affects you") { onAsk(house.question) }
@@ -155,7 +300,7 @@ private struct ChartInsightLines: View {
     let insight: ChartSnapshot.Insight
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(insight.prediction).textStyle(.todayBody).foregroundStyle(.ink)
+            Text(insight.prediction).textStyle(.todayReading).foregroundStyle(.ink)
             line("Strengths", insight.strengths)
             line("Work and money", insight.work)
             line("Watch for", insight.caution)
@@ -165,7 +310,7 @@ private struct ChartInsightLines: View {
     private func line(_ label: String, _ words: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).textStyle(.todayCaption).foregroundStyle(.inkMuted)
-            Text(words).textStyle(.todayBody.size(15, lineHeight: 22)).foregroundStyle(.ink)
+            Text(words).textStyle(.todayReading.size(16, lineHeight: 24)).foregroundStyle(.ink)
         }
     }
 }

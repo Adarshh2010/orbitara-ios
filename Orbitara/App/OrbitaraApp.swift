@@ -4,9 +4,9 @@ import SwiftUI
 
 @main
 struct OrbitaraApp: App {
-    @State private var appearance = Appearance.shared
-    @State private var profiles = ProfileStore.shared
-    @State private var router = AppRouter.shared
+    @State private var appearance: Appearance
+    @State private var profiles: ProfileStore
+    @State private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(PushService.self) private var push
 
@@ -14,13 +14,15 @@ struct OrbitaraApp: App {
         // The same Firebase project as Android (GoogleService-Info.plist), before anything reads Auth.
         AppCheckSetup.install()
         FirebaseApp.configure()
+        _appearance = State(initialValue: Appearance.shared)
+        _profiles = State(initialValue: ProfileStore.shared)
+        _router = State(initialValue: AppRouter.shared)
         let existingInstallation = UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.hasPrefix("orbitara.") }
         let freshInstall = AuthService.shared.user == nil && ProfileStore.shared.profile == nil && !existingInstallation
         Telemetry.shared.firstOpen(freshInstall: freshInstall)
         BackendClient.measure = Telemetry.backend
         PurchaseService.shared.configure()
         TabBarStyle.apply()
-        _ = ReadingPreferences.language
         _ = EngagementStore.shared
     }
 
@@ -52,12 +54,20 @@ struct OrbitaraApp: App {
                     ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
                 }
+                .task(id: scenePhase == .active && profiles.profile != nil ? profiles.lease : nil) {
+                    guard scenePhase == .active, profiles.profile != nil else { return }
+                    await StreakStore.shared.checkRestore()
+                }
                 .task(id: "push:\(AuthService.shared.accountKey):\(AuthService.shared.isSignedIn):\(scenePhase == .active)") {
                     guard scenePhase == .active, AuthService.shared.isSignedIn else {
                         PushService.cancelRegistration()
                         return
                     }
                     await PushService.synchronize()
+                }
+                .task(id: scenePhase == .active ? DailyLoopRuntime.session : nil) {
+                    guard scenePhase == .active, DailyLoopRuntime.session != nil else { return }
+                    await DailyLoopRuntime.activate()
                 }
                 .task(id: "journal:\(AuthService.shared.accountKey):\(AuthService.shared.isSignedIn):\(scenePhase == .active)") {
                     guard scenePhase == .active, AuthService.shared.isSignedIn else {
@@ -93,7 +103,9 @@ struct OrbitaraApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    if scenePhase == .active, profiles.profile != nil { StreakStore.shared.checkIn() }
                     Task { await SkyLiveBridge.shared.reconcile() }
+                    Task { await DailyReminders.reschedule(profile: profiles.profile) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in

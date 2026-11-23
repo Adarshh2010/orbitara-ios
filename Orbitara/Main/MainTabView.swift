@@ -36,29 +36,40 @@ struct MainTabView: View {
     /// Tabs opened so far: each is built on its first visit and then kept, so scroll positions,
     /// drafts and pushed pages survive switching tabs, as with a native tab bar.
     @State private var visited: Set<Destination> = []
+    @State private var fullPageTabs: Set<Destination> = []
+
+    private var showsDock: Bool { !keyboardUp && !fullPageTabs.contains(router.tab) }
 
     var body: some View {
         ZStack {
             ForEach(Destination.allCases, id: \.self) { tab in
                 if visited.contains(tab) || tab == router.tab {
                     page(tab)
+                        .onPreferenceChange(FullPageNavigationKey.self) { presented in
+                            guard fullPageTabs.contains(tab) != presented else { return }
+                            if presented { fullPageTabs.insert(tab) }
+                            else { fullPageTabs.remove(tab) }
+                        }
                         .opacity(tab == router.tab ? 1 : 0)
                         .allowsHitTesting(tab == router.tab)
                         .accessibilityHidden(tab != router.tab)
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: router.tab)
+        .animation(OrbitaraMotion.animation(.quick, reduced: reduceMotion), value: router.tab)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardUp {
+            if showsDock {
                 OrbitaraDock(selection: Binding(get: { router.tab }, set: { router.tab = $0 }))
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: keyboardUp)
+        .animation(OrbitaraMotion.animation(.quick, reduced: reduceMotion), value: showsDock)
         .onChange(of: router.tab, initial: true) { _, tab in
             visited.insert(tab)
             if let screen = TelemetryScreen(rawValue: tab.title.lowercased()) { Telemetry.shared.screen(screen) }
+        }
+        .task(id: ChartProfileKey(profile: profile)) {
+            _ = await ChartSnapshotBridge.prepare(ChartBirthInput(profile))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -91,8 +102,9 @@ struct OrbitaraDock: View {
 
     /// Taller when system text is larger, as on Android; normal sizes keep their rhythm.
     private var barHeight: CGFloat {
-        typeSize >= .accessibility2 ? 74 : typeSize >= .xxLarge ? 66 : 58
+        typeSize >= .accessibility1 ? 64 : typeSize >= .xxLarge ? 66 : 58
     }
+    private var iconOnlyLabels: Bool { typeSize >= .accessibility1 }
 
     var body: some View {
         let tabs = MainTabView.Destination.allCases
@@ -120,7 +132,6 @@ struct OrbitaraDock: View {
                 .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.6) }
                 .ignoresSafeArea(edges: .bottom)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.selection, trigger: selection)
     }
 
@@ -133,35 +144,27 @@ struct OrbitaraDock: View {
             VStack(spacing: 4) {
                 Image(systemName: tab.symbol)
                     .symbolVariant(selected ? .fill : .none)
-                    .font(.system(size: 21, weight: selected ? .medium : .light))
-                    .frame(height: 24)
-                Text(tab.title)
-                    .font(OrbitaraFont.sans(11, selected ? .semibold : .medium))
-                    .tracking(0.1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.system(size: iconOnlyLabels ? 25 : 21, weight: selected ? .medium : .light))
+                    .frame(height: iconOnlyLabels ? 30 : 24)
+                if !iconOnlyLabels {
+                    Text(tab.title)
+                        .font(OrbitaraFont.sans(11, selected ? .semibold : .medium))
+                        .tracking(0.1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .foregroundStyle(selected ? Color.ink : Color.inkMuted)
-            .animation(.easeOut(duration: 0.2), value: selected)
+            .animation(OrbitaraMotion.animation(.quick, reduced: reduceMotion), value: selected)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(DockPressStyle())
+        .buttonStyle(.orbitaraTabPress)
         .accessibilityLabel(tab.title)
         .accessibilityShowsLargeContentViewer {
             Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
         }
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
-    }
-}
-
-/// A light press: the tab sinks a little under the finger, as on Android.
-private struct DockPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 

@@ -24,12 +24,7 @@ struct PersonalReportView: View {
                     if !saved.isEmpty {
                         Section("Saved reports") {
                             ForEach(saved) { entry in
-                                NavigationLink { ArchivedReportView(entry: entry) } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(entry.document.subject ?? entry.document.title)
-                                        Text(entry.document.dateLine).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                                    }
-                                }
+                                ReportLibraryRow(entry: entry, showsKind: false)
                             }
                         }.listRowBackground(Color.card)
                     }
@@ -60,27 +55,58 @@ struct PersonalReportView: View {
     }
 }
 
-private struct ReportLibraryView: View {
-    let kind: ReportKind
+struct ReportLibraryView: View {
+    var kind: ReportKind? = nil
     @State private var saved: [ReportArchive.Entry] = []
+    @State private var loadedLease: ProfileSessionLease?
+
     var body: some View {
+        let account = AuthService.shared
+        let lease = ProfileStore.shared.lease
+        let signedIn = account.isSignedIn
+        let visible = signedIn && loadedLease == lease ? saved : []
         List {
-            if saved.isEmpty {
+            if signedIn && loadedLease != lease {
+                ProgressView("Loading saved reports…")
+            } else if visible.isEmpty {
                 ContentUnavailableView("No saved reports yet", systemImage: "books.vertical", description: Text("Completed reports are saved here for your account."))
             }
-            ForEach(saved) { entry in
-                NavigationLink { ArchivedReportView(entry: entry) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.document.subject ?? entry.document.title).textStyle(.todayBody)
-                        Text(entry.document.dateLine).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    }
-                }.listRowBackground(Color.card)
+            ForEach(visible) { entry in
+                ReportLibraryRow(entry: entry, showsKind: kind == nil).listRowBackground(Color.card)
             }
         }
         .scrollContentBackground(.hidden).background(Color.canvas).tint(.gold)
         .navigationTitle("Saved reports").navigationBarTitleDisplayMode(.inline)
-        .task(id: AuthService.shared.accountKey) {
-            saved = AuthService.shared.isSignedIn ? ReportArchive.list(uid: AuthService.shared.accountKey).filter { $0.document.reportKind == kind } : []
+        .task(id: lease) {
+            guard signedIn else { saved = []; loadedLease = nil; return }
+            let selectedKind = kind
+            let entries = await Task.detached {
+                ReportArchive.list(uid: lease.owner).filter { selectedKind == nil || $0.document.reportKind == selectedKind }
+            }.value
+            guard !Task.isCancelled, ProfileStore.shared.isCurrent(lease) else { return }
+            saved = entries
+            loadedLease = lease
+        }
+    }
+}
+
+private struct ReportLibraryRow: View {
+    let entry: ReportArchive.Entry
+    let showsKind: Bool
+
+    private var headline: String {
+        showsKind ? entry.document.reportKind.title : (entry.document.subject ?? entry.document.title)
+    }
+
+    var body: some View {
+        NavigationLink { ArchivedReportView(entry: entry) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(headline).textStyle(.todayBody)
+                if showsKind, let subject = entry.document.subject, subject != headline {
+                    Text(subject).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
+                Text(entry.document.dateLine).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+            }
         }
     }
 }

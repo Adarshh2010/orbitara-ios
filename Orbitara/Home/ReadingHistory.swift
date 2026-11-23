@@ -4,12 +4,14 @@ nonisolated struct KeptReading: Codable, Equatable, Sendable {
     let dateKey: String
     let headline: String
     let text: String
+    var hasUsableText: Bool { ReadingText.isUsable(text) }
 }
 
 nonisolated struct PublishedReading: Codable, Equatable, Sendable {
     let headline: String
     let text: String
-    var hasWords: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var isGeneralGuidance: Bool? = nil
+    var isPublished: Bool { isGeneralGuidance != true && ReadingText.isUsable(text) }
 }
 
 nonisolated struct TimelineReading: Equatable, Identifiable, Sendable {
@@ -18,6 +20,13 @@ nonisolated struct TimelineReading: Equatable, Identifiable, Sendable {
     let text: String
     let seenHere: Bool
     var id: String { dateKey }
+
+    init(dateKey: String, headline: String, text: String, seenHere: Bool) {
+        self.dateKey = dateKey
+        self.headline = ReadingText.optional(headline)
+        self.text = text
+        self.seenHere = seenHere
+    }
 }
 
 /// Local display dates always use the backend's Gregorian key, independent of phone calendar.

@@ -18,7 +18,7 @@ import Foundation
         request.setValue(String(TimeZone.current.secondsFromGMT() / 60), forHTTPHeaderField: "x-timezone-offset")
         guard let (data, response) = try? await session.data(for: request), !Task.isCancelled,
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 262_144,
-              let reading = try? JSONDecoder().decode(PublishedReading.self, from: data), reading.hasWords else { return nil }
+              let reading = try? JSONDecoder().decode(PublishedReading.self, from: data), reading.isPublished else { return nil }
         return reading
     }
 }
