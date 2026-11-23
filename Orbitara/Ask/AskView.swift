@@ -551,8 +551,10 @@ struct AskView: View {
             }
             // Selectable like a page, so a reader can still copy a line without a Copy button.
             VStack(alignment: .leading, spacing: 18) {
-                ForEach(Array(paragraphs(message.text).enumerated()), id: \.offset) { _, paragraph in
-                    Text(.init(paragraph)).textStyle(.todayReading).foregroundStyle(.ink)
+                let parts = paragraphs(message.text)
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, paragraph in
+                    AnswerParagraph(text: paragraph, isLast: index == parts.count - 1)
+                        .textStyle(.todayReading).foregroundStyle(.ink)
                 }
             }
             .textSelection(.enabled)
