@@ -1,40 +1,33 @@
 import OrbitaraCore
 import SwiftUI
 
-/// Compatibility with your person (Android: ui/components/CompatibilityMatcher.kt and
-/// ui/partner/): the two signs, the score and verdict, the facets, and the story of the two of
-/// you, all from the shared compatibility engines, so both phones read the same couple the same
-/// way. Checking is free.
+/// The saved person’s free reading, with access to their account-owned editor.
 struct CompatibilityView: View {
     let profile: UserProfile
     let onAsk: (String) -> Void
 
     @State private var people = YourPersonStore.shared
     @State private var editing = false
+    @State private var checked: ProfileSessionLease?
+    @State private var failed: ProfileSessionLease?
+    @State private var report: (lease: ProfileSessionLease, prepared: PreparedCompatibilityReport)?
+    @State private var showsReport = false
+    @State private var reportNotice: String?
     #if DEBUG
     /// Store captures (`-orbitaraCompatRead story` or a facet such as `Passion`): open that read.
     @State private var debugRead: String?
     #endif
 
-    private var userSign: String? {
-        guard (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) else { return nil }
-        return SunSign.name(month: profile.birthMonth, day: profile.birthDay)
-    }
-
     var body: some View {
         list
         #if DEBUG
             .navigationDestination(item: $debugRead) { key in
-                if let person = people.current, let userSign {
-                    let reading = CompatibilityEngine.shared.read(
-                        userSign: userSign, partnerSign: person.sign,
-                        userDay: Int32(profile.birthDay), userMonth: Int32(profile.birthMonth),
-                        partnerDay: Int32(person.day), partnerMonth: Int32(person.month))
-                    let story = MatchStory.shared.build(userName: profile.name, partnerName: person.name,
-                                                        userSign: userSign, partnerSign: person.sign, reading: reading)
+                if let person = people.current,
+                   let match = CompatibilityMatch(profile: profile, subject: CompatibilitySubject(person: person)) {
+                    let story = match.story
                     if key == "story", let story {
                         MatchStoryReader(story: story, onAsk: onAsk)
-                    } else if let facet = reading.facets.first(where: { $0.label.caseInsensitiveCompare(key) == .orderedSame }) {
+                    } else if let facet = match.reading.facets.first(where: { $0.label.caseInsensitiveCompare(key) == .orderedSame }) {
                         CompatibilityFacetReading(facet: facet, story: story, onAsk: onAsk)
                     }
                 }
@@ -49,127 +42,22 @@ struct CompatibilityView: View {
     }
 
     private var list: some View {
-        List {
-            if let person = people.current, let userSign {
-                let reading = CompatibilityEngine.shared.read(
-                    userSign: userSign, partnerSign: person.sign,
-                    userDay: Int32(profile.birthDay), userMonth: Int32(profile.birthMonth),
-                    partnerDay: Int32(person.day), partnerMonth: Int32(person.month)
-                )
-                let story = MatchStory.shared.build(userName: profile.name, partnerName: person.name,
-                                                    userSign: userSign, partnerSign: person.sign, reading: reading)
-                Section {
-                    header(person: person, userSign: userSign, reading: reading)
-                }
-                .listRowBackground(Color.card)
-
-                if let story {
-                    Section {
-                        NavigationLink { MatchStoryReader(story: story, onAsk: onAsk) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Read more about the two of you")
-                                    .textStyle(.ritual.size(21, lineHeight: 27))
-                                    .foregroundStyle(.ink)
-                                Text("Free reading · \(story.minutes) min")
-                                    .textStyle(.todayCaption)
-                                    .foregroundStyle(.gold)
-                            }
-                            .padding(.vertical, 6)
-                        }
-                    }
-                    .listRowBackground(Color.card)
-                }
-
-                Section("How you fit") {
-                    ForEach(reading.facets, id: \.label) { facet in
-                        NavigationLink { CompatibilityFacetReading(facet: facet, story: story, onAsk: onAsk) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(facet.label).textStyle(.todayBody.weight(.medium)).foregroundStyle(.ink)
-                                Spacer()
-                                Text("\(facet.score)%").textStyle(.todayBody.size(15)).foregroundStyle(.inkSecondary).monospacedDigit()
-                            }
-                            ProgressView(value: Double(facet.score), total: 100)
-                                .tint(.gold)
-                            Text(facet.note).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                        }
-                        .padding(.vertical, 4)
-                        }
-                    }
-                }
-                .listRowBackground(Color.card)
-
-                Section("The two of you") {
-                    Text(CompatibilityEngine.shared.generateDeterministicInsight(
-                        userSign: userSign, partnerSign: person.sign,
-                        userName: profile.name, partnerName: person.name, reading: reading
-                    ))
-                    .textStyle(.todayReading)
-                    .foregroundStyle(.ink)
-                    Text(CompatibilityPoetry.shared.aspectNarrative(aspect: reading.aspect))
-                        .textStyle(.todayBody)
-                        .foregroundStyle(.ink)
-                    let hold = CompatibilityPoetry.shared.holdAndWatch(aspect: reading.aspect, overallScore: reading.overall)
-                    LabeledContent {
-                        Text(hold.holdOnto).multilineTextAlignment(.trailing)
-                    } label: {
-                        Label("Hold on to", systemImage: "heart")
-                    }
-                    LabeledContent {
-                        Text(hold.watchFor).multilineTextAlignment(.trailing)
-                    } label: {
-                        Label("Watch for", systemImage: "eye")
-                    }
-                    Text(CompatibilityPoetry.shared.closingBlessing(overallScore: reading.overall))
-                        .textStyle(.ritual.size(19, lineHeight: 26))
-                        .foregroundStyle(.ink)
-                }
-                .listRowBackground(Color.card)
-
-                Section {
-                    ShareCardButton(input: ShareCardInput(kind: .synastry, name: profile.name, partner: person.name, sign: userSign, partnerSign: person.sign,
-                        userDay: profile.birthDay, userMonth: profile.birthMonth, partnerDay: person.day, partnerMonth: person.month),
-                        title: "Send them your chemistry", explanation: "The best part is their reaction. Share your result and ask: does this feel like us?")
-                }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-
-                Section {
-                    Button("Ask about \(person.firstName) and me") {
-                        onAsk("What does my chart say about me and \(person.firstName) (born \(person.birthDate?.formatted(.dateTime.day().month(.wide).year()) ?? ""))? Where do we click, where do we clash, and when does it get easier?")
-                    }
-                    .textStyle(.todayBody.weight(.semibold))
-                    Button("Change your person") { editing = true }
-                }
-                .listRowBackground(Color.card)
-            } else if userSign == nil {
-                ContentUnavailableView("Add your date of birth in your profile to check compatibility.", systemImage: "person.2")
+        let lease = ProfileStore.shared.lease
+        return List {
+            if let person = people.current {
+                savedContent(person, lease: lease)
             } else {
+                emptyContent(lease)
                 Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FeatureEngraving(name: "hounds")
-                            .frame(height: 120)
-                            .frame(maxWidth: .infinity)
-                        Text("Someone specific?")
-                            .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
-                            .foregroundStyle(.ink)
-                        Text("Add their name and birthday once. Every love question then reads the two of you together: where you click, where you clash, and when it gets easier.")
-                            .textStyle(.todayBody.size(15, lineHeight: 22))
-                            .foregroundStyle(.inkSecondary)
-                        PrimaryPill("Add someone") { editing = true }
-                            .padding(.top, 8)
-                    }
-                    .padding(.vertical, 8)
-                }
-                .listRowBackground(Color.card)
+                    NavigationLink("Compatibility report") { CompatibilityEntry(profile: profile) }
+                }.listRowBackground(Color.card)
             }
-            Section {
-                NavigationLink("Compatibility report") { CompatibilityReportEntry(profile: profile) }
-            }.listRowBackground(Color.card)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.canvas.ignoresSafeArea())
         .tint(.gold)
-        .navigationTitle("Compatibility")
+        .navigationTitle("Your person")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if people.current != nil {
@@ -179,85 +67,227 @@ struct CompatibilityView: View {
             }
         }
         .sheet(isPresented: $editing) { PersonEditor() }
-        .task { Telemetry.shared.screen(.compatibility); Telemetry.shared.record(.feature(.compatibility)); await people.refresh() }
+        .navigationDestination(isPresented: $showsReport) {
+            if let report, ProfileStore.shared.isCurrent(report.lease) {
+                ReportReaderView(prepared: report.prepared)
+            }
+        }
+        .onChange(of: lease) {
+            editing = false
+            showsReport = false
+            report = nil
+            reportNotice = nil
+        }
+        .task(id: lease) {
+            Telemetry.shared.screen(.compatibility)
+            Telemetry.shared.record(.feature(.compatibility))
+            await checkSavedPerson(lease)
+        }
         .modifier(RemoteFeatureGate(key: "compatibility", title: "Compatibility"))
     }
 
-    private func header(person: YourPersonStore.Person, userSign: String, reading: CompatibilityReading) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 18) {
-                signColumn(name: "You", sign: userSign)
-                ZStack {
-                    Circle().stroke(Color.hairline, lineWidth: 6)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(reading.overall) / 100)
-                        .stroke(Color.gold, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(reading.overall)%")
-                        .font(.system(size: 26, weight: .light, design: .serif))
-                        .foregroundStyle(.ink)
-                        .contentTransition(.numericText())
-                }
-                .frame(width: 96, height: 96)
-                .accessibilityLabel("\(reading.overall) percent")
-                signColumn(name: person.firstName, sign: person.sign)
-            }
-            Text(CompatibilityPoetry.shared.titleLine(overallScore: reading.overall))
-                .textStyle(.ritual.size(22, lineHeight: 28))
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.center)
-            Text(reading.verdict)
-                .textStyle(.todayBody.size(15))
-                .foregroundStyle(.inkSecondary)
-                .multilineTextAlignment(.center)
-            Text("\(reading.aspect) · \(reading.aspectNote)")
-                .textStyle(.todayCaption)
-                .foregroundStyle(.inkMuted)
-                .multilineTextAlignment(.center)
+    @ViewBuilder
+    private func savedContent(_ person: YourPersonStore.Person, lease: ProfileSessionLease) -> some View {
+        let ask: (String) -> Void = { question in
+            guard ProfileStore.shared.isCurrent(lease), people.current == person else { return }
+            onAsk(question)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
+        SavedPersonDetails(person: person)
+        Section {
+            Button("Ask about \(person.firstName) and me") { ask(person.askQuestion) }
+                .textStyle(.todayBody.weight(.semibold))
+            Button("Change your person") { editing = true }
+        } footer: {
+            if checked == lease {
+                Text(changeWindow).textStyle(.todayCaption)
+            }
+        }
+        .listRowBackground(Color.card)
+
+        if let match = CompatibilityMatch(profile: profile, subject: CompatibilitySubject(person: person)) {
+            CompatibilityResultSections(match: match, onAsk: ask)
+        } else {
+            Text("Add your date of birth in Profile to read your match.")
+                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+        }
+        Section {
+            Button("Read the free report preview") { prepareReport(person, lease: lease) }
+                .textStyle(.todayBody.weight(.semibold))
+            if let reportNotice { Text(reportNotice).textStyle(.todayCaption).foregroundStyle(.inkSecondary) }
+        }
+        .listRowBackground(Color.card)
     }
 
-    private func signColumn(name: String, sign: String) -> some View {
-        VStack(spacing: 4) {
-            FeatureEngraving(name: sign.lowercased())
-                .frame(width: 64, height: 58)
-            Text(name).textStyle(.todayCaption.weight(.medium)).foregroundStyle(.inkSecondary).lineLimit(1)
-            Text(sign).textStyle(.editorialTitle.size(17, lineHeight: 21)).foregroundStyle(.ink)
+    private func emptyContent(_ lease: ProfileSessionLease) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                FeatureEngraving(name: "hounds")
+                    .frame(height: 120)
+                    .frame(maxWidth: .infinity)
+                Text("Someone specific?")
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
+                    .foregroundStyle(.ink)
+                Text("Save their name and birthday to see their chart details and ask about the two of you.")
+                    .textStyle(.todayBody.size(15, lineHeight: 22))
+                    .foregroundStyle(.inkSecondary)
+                if !AuthService.shared.isSignedIn || checked == lease {
+                    PrimaryPill("Add someone") { editing = true }
+                        .padding(.top, 8)
+                } else if failed == lease {
+                    Text("Couldn't check for saved details.").foregroundStyle(.inkSecondary)
+                    Button("Try again") {
+                        failed = nil
+                        Task { await checkSavedPerson(lease) }
+                    }
+                } else {
+                    ProgressView("Checking for saved details…")
+                }
+            }
+            .padding(.vertical, 8)
         }
-        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.card)
+    }
+
+    private func checkSavedPerson(_ lease: ProfileSessionLease) async {
+        guard AuthService.shared.isSignedIn, ProfileStore.shared.isCurrent(lease) else { return }
+        let loaded = await people.refresh()
+        guard !Task.isCancelled, ProfileStore.shared.isCurrent(lease) else { return }
+        checked = loaded ? lease : nil
+        failed = loaded ? nil : lease
+    }
+
+    private func prepareReport(_ person: YourPersonStore.Person, lease: ProfileSessionLease) {
+        guard ProfileStore.shared.isCurrent(lease), people.current == person,
+              RemoteConfigStore.shared.isEnabled("compatibility") else { return }
+        guard let prepared = PreparedCompatibilityReport(profile: profile, subject: CompatibilitySubject(person: person)) else {
+            reportNotice = "Add your complete birth date in Profile to open the preview."
+            return
+        }
+        report = (lease, prepared)
+        reportNotice = nil
+        showsReport = true
+    }
+
+    private var changeWindow: String {
+        let availability: String
+        if people.changesLeft >= 2 {
+            availability = "Two free changes available in a rolling 15-day window."
+        } else if people.changesLeft == 1 {
+            availability = "One free change left in this 15-day window."
+        } else if let next = people.nextFreeChangeAt {
+            availability = "Your next free change opens on \(next.formatted(date: .long, time: .omitted))."
+        } else {
+            availability = "No free changes left in this 15-day window."
+        }
+        if people.changeCredits == 1 { return availability + " One extra change available." }
+        if people.changeCredits > 1 { return availability + " \(people.changeCredits) extra changes available." }
+        return availability
+    }
+}
+
+private struct SavedPersonDetails: View {
+    let person: YourPersonStore.Person
+    @State private var cast: (YourPersonStore.Person, WesternChart?)?
+
+    var body: some View {
+        let chart = cast?.0 == person ? cast?.1 : nil
+        Section {
+            if let date = person.birthDate {
+                LabeledContent("Date of birth", value: date.formatted(date: .long, time: .omitted))
+            }
+            if let time = OptionalBirthMomentSection.date(person.birthTime) {
+                LabeledContent("Birth time", value: time.formatted(date: .omitted, time: .shortened))
+            }
+            if let place = person.birthPlace { LabeledContent("Birth place", value: place) }
+        } header: {
+            Text(person.name)
+        }
+        .listRowBackground(Color.card)
+        Section {
+            LabeledContent("Sun", value: chart?.sun.sign ?? person.sign)
+            if let chart, chart.moonCertain, let moon = chart.moon { LabeledContent("Moon", value: moon.sign) }
+            if let rising = chart?.rising { LabeledContent("Rising", value: rising.sign) }
+        } header: {
+            Text("Birth chart")
+        } footer: {
+            if chart?.rising == nil { Text("A confirmed birth time and place help calculate their Rising sign and exact Moon.") }
+        }
+        .listRowBackground(Color.card)
+        .task(id: person) { cast = (person, CompatibilitySubject(person: person).westernChart()) }
     }
 }
 
 /// Add or change your person: their name and birthday, on Apple's date wheel.
 struct PersonEditor: View {
+    var questionToResume: String? = nil
+    var onSaved: (ProfileSessionLease) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
+    @State private var session = ProfileStore.shared.lease
+    @State private var savedPersonAtOpen = YourPersonStore.shared.current
     @State private var name = YourPersonStore.shared.current?.name ?? ""
     @State private var birthday = YourPersonStore.shared.current?.birthDate
-        ?? Calendar.current.date(from: DateComponents(year: 1998, month: 6, day: 15)) ?? .now
+        ?? Calendar(identifier: .gregorian).date(from: DateComponents(year: 1998, month: 6, day: 15)) ?? .now
+    @State private var confirmedBirthday = YourPersonStore.shared.current?.birthDate
+    @State private var time = OptionalBirthMomentSection.date(YourPersonStore.shared.current?.birthTime)
+    @State private var place = YourPersonStore.shared.current?.place
     @State private var saving = false
     @State private var showsPurchase = false
     @State private var changeLimited = false
     @State private var message: String?
 
+    private var birthDateSelection: Binding<Date> {
+        Binding(get: { birthday }, set: { birthday = $0; confirmedBirthday = nil; message = nil })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if let questionToResume {
+                    Section { Text(questionToResume) } header: { Text("Your question") } footer: {
+                        Text("Save their details to continue this question.")
+                    }
+                }
                 Section {
                     TextField("Their name", text: $name)
                         .textContentType(.givenName)
                         .textInputAutocapitalization(.words)
                 }
                 Section {
-                    DatePicker("Date of birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
+                    DatePicker("Date of birth", selection: birthDateSelection, in: ...Date.now, displayedComponents: .date)
+                        .environment(\.calendar, Calendar(identifier: .gregorian))
                         .datePickerStyle(.wheel)
                         .labelsHidden()
+                    if confirmedBirthday == nil {
+                        Button("Use \(birthday.formatted(date: .long, time: .omitted))") { confirmedBirthday = birthday }
+                    }
                 } header: {
                     Text("Date of birth")
                 }
+                OptionalBirthMomentSection(time: $time, place: $place)
                 if let message {
                     Section { Text(message).foregroundStyle(.red) }
+                }
+                if YourPersonStore.shared.loadFailed {
+                    Section {
+                        Text("Your saved details couldn't be opened. The local copy has been kept.")
+                        Button("Try loading saved details") {
+                            saving = true
+                            Task {
+                                let loaded = await YourPersonStore.shared.refresh()
+                                guard session == ProfileStore.shared.lease else { return }
+                                if loaded {
+                                    savedPersonAtOpen = YourPersonStore.shared.current
+                                    if let person = YourPersonStore.shared.current {
+                                        name = person.name; birthday = person.birthDate ?? birthday
+                                        confirmedBirthday = person.birthDate
+                                        time = OptionalBirthMomentSection.date(person.birthTime); place = person.place
+                                    }
+                                    message = nil
+                                } else { message = "Couldn't load your saved details. Check your connection and try again." }
+                                saving = false
+                            }
+                        }.disabled(saving)
+                    }
                 }
                 if changeLimited {
                     Section {
@@ -273,15 +303,16 @@ struct PersonEditor: View {
             .navigationTitle(YourPersonStore.shared.current == nil ? "Add your person" : "Change your person")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving" : "Save") { save() }
-                        .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(saving ? "Saving" : questionToResume == nil ? "Save" : "Save and ask") { save() }
+                        .disabled(saving || confirmedBirthday == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(saving)
+        .onChange(of: ProfileStore.shared.lease) { dismiss() }
         .sheet(isPresented: $showsPurchase) {
             OneTimePurchaseView(product: .partnerChange) {
                 changeLimited = false
@@ -291,13 +322,22 @@ struct PersonEditor: View {
     }
 
     private func save() {
+        guard let confirmedBirthday else { return }
         saving = true
         message = nil
         Task {
-            let result = await YourPersonStore.shared.save(name: name, birthday: birthday)
+            guard YourPersonStore.shared.current == savedPersonAtOpen else {
+                saving = false
+                message = "Your saved person changed. Reopen this page to review their details."
+                return
+            }
+            let result = await YourPersonStore.shared.save(name: name, birthday: confirmedBirthday,
+                time: OptionalBirthMomentSection.time24(time), place: place, expectedSession: session)
+            guard ProfileStore.shared.isCurrent(session) else { return }
             saving = false
             switch result {
             case .saved:
+                onSaved(session)
                 dismiss()
             case .limitReached(let next):
                 changeLimited = true

@@ -45,25 +45,48 @@ extension YourPersonStore.Person {
 struct OptionalBirthMomentSection: View {
     @Binding var time: Date?
     @Binding var place: BirthPlace?
+    var forFullReportOnly = false
+    @State private var choosingTime = false
+    @State private var timeDraft = Date.now
     @State private var choosingPlace = false
 
     var body: some View {
         Section {
-            if let chosen = time {
-                DatePicker("Their birth time", selection: Binding(get: { chosen }, set: { time = $0 }), displayedComponents: .hourAndMinute)
-                    .swipeActions { Button("Remove", role: .destructive) { time = nil } }
-            } else {
-                row("Their birth time", value: nil, placeholder: "Add a time") {
-                    time = Calendar(identifier: .gregorian).date(from: DateComponents(hour: 12, minute: 0))
-                }
+            row("Their birth time", value: time?.formatted(date: .omitted, time: .shortened), placeholder: "Add a time") {
+                timeDraft = time ?? Self.date("12:00") ?? .now
+                choosingTime = true
             }
+            .swipeActions { if time != nil { Button("Remove", role: .destructive) { time = nil } } }
             row("Their birth place", value: place?.name, placeholder: "Add a place") { choosingPlace = true }
                 .swipeActions { if place != nil { Button("Remove", role: .destructive) { place = nil } } }
         } footer: {
-            Text("Both optional. With a birth time and place, the reading gets sharper: their rising sign and exact Moon.")
+            Text(forFullReportOnly
+                 ? "Optional. A birth time and place add their rising sign and exact Moon to the full report."
+                 : "Both optional. With a birth time and place, the reading gets sharper: their rising sign and exact Moon.")
         }
         .sheet(isPresented: $choosingPlace) {
             BirthPlacePicker { place = $0 }
+        }
+        .sheet(isPresented: $choosingTime) {
+            NavigationStack {
+                DatePicker("Their birth time", selection: $timeDraft, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .navigationTitle("Their birth time")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { choosingTime = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Use time") {
+                                time = timeDraft
+                                choosingTime = false
+                            }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
