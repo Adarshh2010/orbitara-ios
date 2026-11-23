@@ -225,22 +225,13 @@ struct PaywallView: View {
 
     // MARK: - The pinned footer
 
-    /// What Orbitara's own readers rated it, said as theirs: never a store rating (Android:
-    /// PRO_READER_RATING; the details sit on the calculation page).
-    private var readerRating: some View {
-        EarlyReaderRating(centered: true)
-    }
-
     private var footer: some View {
         VStack(spacing: 0) {
             Hairline()
             VStack(spacing: 0) {
                 if !readyToContinue {
-                    readerRating
-                        .padding(.top, 2)
-                        .padding(.bottom, 4)
                     planRow
-                        .padding(.top, 6)
+                        .padding(.top, 12)
                         .padding(.bottom, 12)
                 }
                 if let message {

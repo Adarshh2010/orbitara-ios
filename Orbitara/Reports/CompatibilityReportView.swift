@@ -245,7 +245,6 @@ struct ReportReaderView: View {
                 // One reader's words in the action area; never on the birth chart report (as on Android).
                 if model.prepared.kind == .year2027 {
                     ReaderVoiceLine(topic: .year).padding(.top, 8)
-                    EarlyReaderRating(centered: true)
                 }
             } else if let available = AccountPresentation.shared.compatibilityReportsAvailable, available > 0 {
                 Text("\(available) report\(available == 1 ? "" : "s") available").textStyle(.todayCaption)
@@ -257,7 +256,6 @@ struct ReportReaderView: View {
                 PrimaryPill("Get one report") { showsPurchase = true }
                 Text("One-time purchase.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 ReaderVoiceLine(topic: .love).padding(.top, 8)
-                EarlyReaderRating(centered: true)
             }
             Button("Restore purchase") {
                 Task {

@@ -23,10 +23,6 @@ enum SocialProof {
             author: "Levi", about: "22", publishedOn: "2026-11-18", topics: [.love, .general]),
     ]
 
-    /// What Orbitara's early readers rated it in the private beta (November 2026). Theirs, said as
-    /// theirs; never presented as a store rating.
-    static let earlyReaderRating = "4.9"
-
     /// The page's own topic first, then general ones, newest first within each, capped.
     static func featured(_ topic: VerifiedReview.Topic, limit: Int) -> [VerifiedReview] {
         let newest = verifiedReviews.sorted { $0.publishedOn > $1.publishedOn }
@@ -39,7 +35,7 @@ enum SocialProof {
 
 /// What readers said, on the pages where something is bought (Pro, question packs, the 2027 and
 /// compatibility reports; never the birth chart report). Each quote in the reading face between
-/// hairlines, the name small under it, then the early readers' rating once.
+/// hairlines, the name small under it.
 struct ReaderVoices: View {
     let topic: VerifiedReview.Topic
     var limit = 3
@@ -71,7 +67,6 @@ struct ReaderVoices: View {
                 .padding(.top, 14)
                 .padding(.bottom, showRating ? 10 : 0)
             }
-            if showRating { EarlyReaderRating() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -102,17 +97,3 @@ struct ReaderVoiceLine: View {
     }
 }
 
-/// "★★★★★ 4.9 · rated by Orbitarians", the private beta's own result.
-struct EarlyReaderRating: View {
-    var centered = false
-
-    var body: some View {
-        (Text("★★★★★").font(OrbitaraFont.sans(13)).kerning(2).foregroundColor(.gold)
-            + Text("   \(SocialProof.earlyReaderRating) · rated by Orbitarians").font(OrbitaraFont.custom(.serif, size: 17, italic: true)).foregroundColor(.inkSecondary))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Rated \(SocialProof.earlyReaderRating) out of 5 by Orbitarians")
-    }
-}

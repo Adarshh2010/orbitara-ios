@@ -150,6 +150,10 @@ struct ExploreView: View {
             .task {
                 consumeExplorePage()
                 consumeWellnessPage(fallback: DebugLaunch.page)
+                #if DEBUG
+                // `-orbitaraTab explore -orbitaraPage paywall` opens Pro, for the App Store review screenshot.
+                if DebugLaunch.page == "paywall" { paywall = .general }
+                #endif
             }
             .onChange(of: router.tab) { _, tab in
                 if tab == .explore {

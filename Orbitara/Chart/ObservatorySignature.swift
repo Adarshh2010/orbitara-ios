@@ -77,7 +77,7 @@ private struct CalculationMethodSheet: View {
                         Text("What did Orbitarians say before launch?")
                             .textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink)
                             .accessibilityAddTraits(.isHeader)
-                        Text("In our private beta in November 2026, Orbitarians rated Orbitara ★ \(SocialProof.earlyReaderRating). Every tester said Orbitara Pro is worth it, and they told us they came away clearer about their lives and less confused about what to do next.")
+                        Text("In our private beta in November 2026, every tester said Orbitara Pro is worth it, and they told us they came away clearer about their lives and less confused about what to do next.")
                             .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                     }
                     VStack(alignment: .leading, spacing: 8) {
