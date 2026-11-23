@@ -18,12 +18,10 @@ struct TrialTerms: Equatable {
 
     /// How the trial works, the way Calm and Headspace lay it out: today, the reminder, the first charge.
     var timeline: [Step] {
-        [Step(day: "Today", title: "Everything in Pro opens",
-              detail: "\(ProBenefits.questionAllowance), Deep Readings and your whole birth chart, for \(dueToday)."),
-         Step(day: "Day \(days - 1)", title: "A reminder from us",
-              detail: "We send you a note the day before your trial ends, so the date never sneaks up on you."),
+        [Step(day: "Today", title: "Everything opens", detail: "Full access to all of Pro, for \(dueToday)."),
+         Step(day: "Day \(days - 1)", title: "A reminder from us", detail: "A note the day before your trial ends."),
          Step(day: "Day \(days)", title: "Your Pro year begins",
-              detail: "\(price.components(separatedBy: "/").first ?? price) for the whole year, from \(billingDate).")]
+              detail: "\(price.components(separatedBy: "/").first ?? price) for the year, from \(billingDate).")]
     }
 
     /// Apple's renewal terms, in the paywall's positive voice.
@@ -134,6 +132,28 @@ struct TrialPromoView: View {
                     }
                     .accessibilityElement(children: .combine)
                     .padding(.top, 14)
+                    // What the trial opens, first: the Pro paywall's own inventory, one line per
+                    // real gate, so the promo sells the product and not only the price.
+                    Text("What you get")
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
+                        .foregroundStyle(.ink)
+                        .padding(.top, 30)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(ProBenefits.inventory, id: \.self) { item in
+                            HStack(spacing: 14) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.gold)
+                                    .frame(width: 18)
+                                Text(item)
+                                    .textStyle(.todayBody.size(17, lineHeight: 22).weight(.semibold))
+                                    .foregroundStyle(.ink)
+                            }
+                            .padding(.vertical, 8)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.top, 6)
                     Text("How the trial works")
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
                         .foregroundStyle(.ink)
@@ -220,14 +240,14 @@ struct TrialPromoView: View {
                     .font(OrbitaraFont.sans(12, .bold)).tracking(1)
                     .foregroundStyle(.gold)
                 Text(step.title)
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 21, lineHeight: 26, tracking: 0))
+                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 20, lineHeight: 25, tracking: 0))
                     .foregroundStyle(.ink)
                 Text(step.detail)
                     .textStyle(.todayBody.size(15, lineHeight: 21))
                     .foregroundStyle(.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.bottom, last ? 0 : 22)
+            .padding(.bottom, last ? 0 : 18)
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
