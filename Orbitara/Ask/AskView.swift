@@ -82,6 +82,7 @@ struct AskView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    AskEraserButton(model: model)
                     Button {
                         libraryInsertsDraft = false
                         showsLibrary = true

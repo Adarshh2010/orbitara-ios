@@ -57,6 +57,14 @@ final class AskModel {
     var messages: [AskMessage] { histories[category] ?? [] }
     var followUps: [String] { messages.last?.answer?.followUps ?? [] }
 
+    /// The eraser: clears the conversation and returns Ask to its opening screen, only while
+    /// nothing is being asked. Saved readings stay in the Journal (Android: clearConversation).
+    func clearConversation() {
+        guard canStartQuestion else { return }
+        storedHistories = [:]
+        storedNotice = nil
+    }
+
     func setCategory(_ value: String) {
         guard !isLoading else { return }
         category = value
