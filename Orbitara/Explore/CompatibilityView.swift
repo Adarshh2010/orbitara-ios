@@ -293,7 +293,7 @@ struct PersonEditor: View {
                     Section {
                         Button("Get one extra change") { showsPurchase = true }.disabled(saving)
                     } footer: {
-                        Text("One-time purchase.")
+                        Text("One-time purchase. 📩 The PDF comes to your email too.")
                     }
                 }
             }

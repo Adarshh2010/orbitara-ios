@@ -139,6 +139,8 @@ nonisolated private enum StudioPreparation {
             }.value
             guard matches, generation == epoch, !Task.isCancelled else { throw ReportPDF.Failure.accountChanged }
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+            // The first natal PDF also goes to the reader's email (ReportMailer), once per report.
+            await ReportMailer.sendOnce(pdf: url, title: full.title, key: prepared.key, uid: owner)
             return .pdf(url)
         } catch { try? FileManager.default.removeItem(at: url); throw error }
     }

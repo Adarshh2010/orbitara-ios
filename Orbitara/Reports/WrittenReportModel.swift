@@ -71,6 +71,10 @@ final class WrittenReportModel {
             document = full
             if !ReportArchive.save(document: full, key: prepared.key, uid: owner) {
                 notice = "Your report is open, but it couldn’t be saved on this phone. Export a PDF or reopen it online later."
+            } else {
+                notice = "📩 Sending the PDF to your email…"
+                let sentTo = await ReportMailer.send(full, uid: owner)
+                if valid(epoch) { notice = sentTo ?? "Your report is saved here. You can export the PDF any time." }
             }
             return
         }

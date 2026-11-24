@@ -241,7 +241,7 @@ struct ReportReaderView: View {
                 Text("The full reading").textStyle(.heroHeadline)
                 Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }
-                Text("One-time purchase. No subscription.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text("One-time purchase. No subscription. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 // One reader's words in the action area; never on the birth chart report (as on Android).
                 if model.prepared.kind == .year2027 {
                     ReaderVoiceLine(topic: .year).padding(.top, 8)
@@ -254,7 +254,7 @@ struct ReportReaderView: View {
                 Text("Attraction, feelings, how you talk, love, friction and repair, the long run, things to do together, questions and a closing letter.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Get one report") { showsPurchase = true }
-                Text("One-time purchase.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text("One-time purchase. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 ReaderVoiceLine(topic: .love).padding(.top, 8)
             }
             Button("Restore purchase") {

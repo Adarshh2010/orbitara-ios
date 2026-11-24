@@ -36,6 +36,11 @@ enum WeeklyEmailPrefs {
         if let profile {
             let rising = ReaderRising.sign(for: profile)
             body["risingSign"] = rising >= 0 ? rising : NSNull()
+            if let year = Int(profile.birthYear), (1 ... 12).contains(profile.birthMonth), (1 ... 31).contains(profile.birthDay) {
+                body["birthDate"] = String(format: "%04d-%02d-%02d", year, profile.birthMonth, profile.birthDay)
+            }
+            let first = profile.name.split(separator: " ").first.map(String.init) ?? ""
+            if !first.isEmpty { body["firstName"] = first }
         }
         _ = await BackendClient.send("/email-prefs", method: "POST", json: body)
     }
