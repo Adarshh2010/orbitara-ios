@@ -65,6 +65,7 @@ struct NotificationSettingsView: View {
                     .foregroundStyle(.secondary)
                 Button("Retry") { Task { await refresh() } }
             }
+            WeeklyEmailSection(profile: profile)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

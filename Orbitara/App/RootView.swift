@@ -39,6 +39,11 @@ struct RootView: View {
             guard !Task.isCancelled, let blocked = AuthService.shared.blockedCredential else { return }
             AuthService.shared.clearBlockedCredentialPresentation(blocked)
         }
+        // The weekly email is written for the reader's rising sign; keep the backend's copy current.
+        .task(id: profiles.profile.map { "\(profiles.lease)|\($0.birthTime)|\($0.latitude ?? 0)" }) {
+            guard let profile = profiles.profile else { return }
+            await WeeklyEmailPrefs.sync(profile: profile)
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: profiles.profile == nil)
     }
 }

@@ -171,6 +171,11 @@ struct JournalView: View {
                 Button("OK", role: .cancel) { journalError = nil }
             } message: { Text(journalError ?? "Please try again.") }
             .task(id: lease) { store.reload() }
+            .task(id: AppRouter.shared.journalPrompt) {
+                guard let prompt = AppRouter.shared.journalPrompt else { return }
+                AppRouter.shared.journalPrompt = nil
+                newEntry(prompt: prompt)
+            }
             .onChange(of: lease) {
                 composing = nil; reading = nil; pendingReader = nil; justSavedID = nil
                 spotlightID = nil; pagesMode = .spotlight; pageFilter = .init()

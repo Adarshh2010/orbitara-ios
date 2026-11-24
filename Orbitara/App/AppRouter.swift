@@ -24,6 +24,8 @@ final class AppRouter {
     var dailyLoopStory: DailyLoopContent.Destination?
     var dailyLoopReadID: String?
     var inviteRequested = false
+    /// A question for a new Journal page ("Write about it"); the Journal takes it and clears it.
+    var journalPrompt: String?
 
     @discardableResult
     func open(_ url: URL) -> Bool {
@@ -50,6 +52,9 @@ final class AppRouter {
         case .bigThree(let point): birthChartPoint = point; explorePage = "birthChart"; tab = .explore
         case .chartStudio: explorePage = "chartStudio"; tab = .explore
         case .numerology: explorePage = "numerology"; tab = .explore
+        case .week: explorePage = "week"; tab = .explore
+        case .skyAhead: explorePage = "skyAhead"; tab = .explore
+        case .moonRitual: explorePage = "moonRitual"; tab = .explore
         case .sky: explorePage = "sky"; tab = .explore
         case .skyEvents: explorePage = "events"; tab = .explore
         case .skyEvent(let id): skyEventID = id; tab = .explore
@@ -65,6 +70,12 @@ final class AppRouter {
             askDraftID = question == nil ? nil : UUID()
             tab = .ask
         }
+    }
+
+    /// Opens the Journal on a new page that starts with [prompt].
+    func writeAbout(_ prompt: String) {
+        journalPrompt = prompt
+        tab = .journal
     }
 
     func openDailyLoop(_ destination: DailyLoopContent.Destination) {
@@ -94,7 +105,7 @@ final class AppRouter {
         default: break
         }
         #if DEBUG
-        if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology", "sky", "events", "reads"].contains(page) {
+        if let page = DebugLaunch.page, ["tarot", "palm", "compatibility", "year2027", "birthChart", "numerology", "sky", "events", "reads", "skyAhead", "week", "moonRitual"].contains(page) {
             explorePage = page == "compatibility" && UserDefaults.standard.string(forKey: "orbitaraCompatRead") != nil
                 ? "yourPerson" : page
             tab = .explore

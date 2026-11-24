@@ -67,6 +67,9 @@ struct ExploreView: View {
                             .padding(.top, 8)
                     }
 
+                    YourSkySection(path: $path)
+                        .padding(.top, 36)
+
                     ForEach(groups, id: \.title) { group in
                         ToolGroup(group: group, onOpen: openTool, onInfo: showToolGuide)
                             .padding(.top, 40)
@@ -219,6 +222,9 @@ struct ExploreView: View {
         case "sky": .sky
         case "events": .events
         case "reads": .reads
+        case "skyAhead": .skyAhead
+        case "week": .yourWeek
+        case "moonRitual": .moonRitual
         default: nil
         }
         if let route {
@@ -370,6 +376,14 @@ struct ExploreView: View {
     @ViewBuilder
     private func destination(_ route: ExploreRoute) -> some View {
         switch route {
+        case .skyAhead:
+            SkyAheadPage(profile: profile, onAsk: router.askDraft)
+        case .yourWeek:
+            YourWeekPage(profile: profile, onPractice: { router.wellnessPage = $0; consumeWellnessPage() },
+                         onWrite: { router.writeAbout($0) })
+        case .moonRitual:
+            MoonRitualPage(profile: profile, onPractice: { router.wellnessPage = $0; consumeWellnessPage() },
+                           onWrite: { router.writeAbout($0) })
         case .intimacy:
             if profile.isAdult {
                 IntimacyPage { question in
@@ -419,7 +433,7 @@ struct ExploreView: View {
 
 /// Every page Explore pushes.
 enum ExploreRoute: Hashable {
-    case sky, planet(String), events, event(String), read(String), reads, readingPath(String), birthChart, chartStudio, tarot, numerology, compatibility, yourPerson, year2027, palm, editProfile, intimacy
+    case sky, planet(String), events, event(String), read(String), reads, readingPath(String), birthChart, chartStudio, tarot, numerology, compatibility, yourPerson, year2027, palm, editProfile, intimacy, skyAhead, yourWeek, moonRitual
 }
 
 private struct SignSheetItem: Identifiable {

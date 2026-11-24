@@ -16,6 +16,9 @@ nonisolated enum ProBenefits {
     static var inventory: [String] {
         [questionAllowance, "Deep Readings", "Intimacy questions", chartReadings,
          "Three-card tarot", "Full palm reading: life line and mounts",
-         "Numerology: Life Path, Soul Urge and Destiny", "Every sound frequency", "And many more"]
+         "Numerology: Life Path, Soul Urge and Destiny", "Every sound frequency",
+         skyAhead, "Your full week and every New and Full Moon ritual", "And many more"]
     }
+    /// SkyAheadViews: the timeline past its first two dates.
+    static let skyAhead = "Your sky ahead: the next two years in your chart"
 }
