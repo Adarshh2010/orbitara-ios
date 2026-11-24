@@ -93,10 +93,10 @@ struct AuthForm<Fields: View>: View {
                                 .foregroundStyle(agreed ? Color.gold : Color.inkSecondary)
                                 .frame(width: 44, height: 44)
                         }
-                        .accessibilityLabel("I agree to the Terms and Privacy Policy")
+                        .accessibilityLabel("I agree to the Terms and Privacy Policy, including a weekly email I can unsubscribe from at any time")
                         .accessibilityAddTraits(agreed ? .isSelected : [])
                         .padding(.leading, -12)
-                        Text("I agree to the [Terms](https://myorbitara.app/terms.html) and [Privacy Policy](https://myorbitara.app/privacy.html)")
+                        Text("I agree to the [Terms](https://myorbitara.app/terms.html) and [Privacy Policy](https://myorbitara.app/privacy.html), including a weekly email I can unsubscribe from at any time")
                             .textStyle(.todayCaption)
                             .foregroundStyle(.inkSecondary)
                             .tint(.ink)

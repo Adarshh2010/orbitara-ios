@@ -6,15 +6,10 @@ import SwiftUI
 /// reader's sidereal rising sign, so the app sends that sign (and the time zone and region the
 /// email's weekdays and consent rules use) whenever the profile is in reach.
 ///
-/// Consent: in the EU, EEA, UK and Switzerland the email is off until the reader turns it on
-/// here; elsewhere it is on until they turn it off, here or by the link in every email.
+/// Consent: agreeing to the Terms and Privacy Policy at sign-up includes the weekly email, so it is
+/// on for everyone until they turn it off, here or by the link in every email.
 @MainActor
 enum WeeklyEmailPrefs {
-    private static let consentRegions: Set<String> = [
-        "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV",
-        "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "GB", "CH",
-    ]
-
     private static var region: String { Locale.current.region?.identifier ?? "" }
 
     private static func key(_ owner: String) -> String { "weeklyEmail.enabled.\(owner)" }
@@ -22,7 +17,7 @@ enum WeeklyEmailPrefs {
     /// What the switch shows: the reader's own choice, else the regional default.
     static func isOn(owner: String) -> Bool {
         if let stored = UserDefaults.standard.object(forKey: key(owner)) as? Bool { return stored }
-        return !consentRegions.contains(region)
+        return true
     }
 
     static func set(_ on: Bool, owner: String, profile: UserProfile?) {
