@@ -88,6 +88,8 @@ final class HistoryURLProtocol: URLProtocol, @unchecked Sendable {
         expect(malformed.sunOpening(firstName: "Asha") == "Asha, today may feel like time to pause.")
         let noLead = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day."}"#.utf8))
         expect(noLead.sunOpening(firstName: "Asha") == "Asha, today may feel like a day to pause and notice what needs your attention.")
+        let themeOnly = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day.","focus":"One clear reply."}"#.utf8))
+        expect(themeOnly.sunOpening(firstName: "Asha") == "Asha, today may feel like it's all about one clear reply.")
         await checkDailyRequests(lead)
         print("Published HTTP checks passed: read-only route, query/date boundaries, missing/offline/no fallback, payload validation and Gregorian time-zone keys. HTTP was intercepted locally.")
     }

@@ -368,7 +368,14 @@ struct HomeView: View {
                   "sunLead": "wanting a little more room at home.",
                   "text": "If someone asks about Saturday plans before you’ve even had tea, give yourself a minute to answer. With the Moon in Aries, it’s easy to say yes quickly and find your morning suddenly spoken for.\\n\\nPick one thing you’d like to do at your own pace. Give it the first hour, then see what else fits.",
                   "why": "The Moon moves through your fourth house, bringing home and family into focus.",
-                  "todo": "Leave the first hour of your morning unplanned."
+                  "todo": "Leave the first hour of your morning unplanned.",
+                  "focus": "room at home",
+                  "mood": "Calm",
+                  "luckyNumber": 4,
+                  "luckyColor": "Sage",
+                  "embrace": ["Slow breakfast", "Open window", "Short walk"],
+                  "release": ["Group chats", "Late coffee"],
+                  "scores": {"relationship": 0.62, "career": 0.44, "finances": 0.51, "health": 0.58, "mind": 0.7}
                 }
                 """.utf8)) : generalReading(sign: requestedSign)
             loadFinished = true

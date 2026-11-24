@@ -37,7 +37,14 @@ nonisolated struct DailyReading: Codable, Equatable, Sendable {
         let suffix = repeatsPrefix
             ? String(raw.dropFirst(prefix.count).drop(while: { $0.isWhitespace || $0 == ":" || $0 == "—" }))
             : raw
-        let phrase = suffix.contains(where: \.isLetter) ? suffix : "a day to pause and notice what needs your attention."
+        // No phrase (a reading made before the server wrote one): the day's own theme finishes the
+        // sentence, so the opener still changes daily. Only with neither, the stock phrase.
+        let theme = focus.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?,;:")).trimmingCharacters(in: .whitespaces)
+        let themePhrase: String? = theme.contains(where: \.isLetter) && theme.count <= 60
+            ? "it's all about " + theme.prefix(1).lowercased() + theme.dropFirst() + "." : nil
+        let phrase = suffix.contains(where: \.isLetter) ? suffix
+            : themePhrase ?? "a day to pause and notice what needs your attention."
         let opening = name.isEmpty ? prefix : "\(name), today may feel like"
         let ending = phrase.last.map { ".!?".contains($0) } == true ? "" : "."
         return "\(opening) \(phrase)\(ending)"

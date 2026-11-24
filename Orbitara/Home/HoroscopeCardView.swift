@@ -97,6 +97,14 @@ struct HoroscopeCardView: View {
             // is made, so the receipt line stands alone (as on Android).
         }
 
+        // The day at a glance, on the first screen rather than behind "More for today": the five
+        // areas from the day's real sky, then mood and number, then what to wear, carry and try.
+        if !r.scores.isEmpty {
+            Hairline().padding(.top, 24)
+            Eyebrow("Today at a glance").padding(.top, 18)
+            TodayAtAGlance(scores: r.scores).padding(.top, 14)
+        }
+        dayStats()
         if let presentation, !presentation.picks.isEmpty {
             DailyPicksView(picks: presentation.picks) { explanation = $0 }.padding(.top, 22)
         }
@@ -139,23 +147,27 @@ struct HoroscopeCardView: View {
                 else if let practiceLine { practiceItem(practiceLine, kind: .practice, done: $donePractice).padding(.top, 8) }
                 if let practiceError { Text(practiceError).textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 6) }
             }
-            let number = picks?.luckyNumber ?? 0
-            let stats = [("Mood", picks?.mood ?? ""), ("Number", number > 0 ? "\(number)" : "")].filter { !$0.1.isEmpty }
-            if !stats.isEmpty {
-                Hairline().padding(.top, 22)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 20) {
-                    ForEach(stats, id: \.0) { label, value in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Eyebrow(label, color: .inkMuted)
-                            Text(value.prefix(1).uppercased() + value.dropFirst())
-                                .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 30, tracking: 0))
-                                .foregroundStyle(.ink)
-                        }
+        }
+    }
+
+    /// Mood and number side by side, read at a glance.
+    @ViewBuilder
+    private func dayStats() -> some View {
+        let number = picks?.luckyNumber ?? 0
+        let stats = [("Mood", picks?.mood ?? ""), ("Number", number > 0 ? "\(number)" : "")].filter { !$0.1.isEmpty }
+        if !stats.isEmpty {
+            Hairline().padding(.top, 22)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 20) {
+                ForEach(stats, id: \.0) { label, value in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Eyebrow(label, color: .inkMuted)
+                        Text(value.prefix(1).uppercased() + value.dropFirst())
+                            .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 30, tracking: 0))
+                            .foregroundStyle(.ink)
                     }
                 }
-                .padding(.top, 20)
             }
-            if !r.scores.isEmpty { TodayAtAGlance(scores: r.scores).padding(.top, 22) }
+            .padding(.top, 16)
         }
     }
 
