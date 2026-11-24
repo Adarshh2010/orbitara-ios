@@ -36,7 +36,8 @@ struct QuestionCardView: View {
             count: 8,
             gender: profile.gender,
             goal: profile.coreFocus,
-            age: age(on: calendar.dateComponents([.year, .month, .day], from: date))
+            age: age(on: calendar.dateComponents([.year, .month, .day], from: date)),
+            language: ReadingPreferences.language
         )
     }
 

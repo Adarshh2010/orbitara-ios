@@ -4,53 +4,32 @@ struct AskReadingStatus: View {
     let activity: AskReadingActivity
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var delayed = false
 
     private var visible: Bool { router.tab == .ask && scenePhase == .active }
 
-    private var title: String {
+    /// One quiet line under the dots; the dots already say someone is writing.
+    private var line: String {
+        if delayed { return "Still writing. You can keep browsing Orbitara." }
         switch activity.phase {
-        case .preparing: "Preparing your question…"
-        case .awaitingReply:
-            if delayed { "Still waiting for your reply…" }
-            else { "Waiting for your reading…" }
+        case .preparing: return "Looking at your chart…"
+        case .awaitingReply: return activity.deep ? "Writing your deep reading…" : "Writing back…"
         }
-    }
-
-    private var detail: String {
-        if delayed { return "You can keep browsing Orbitara." }
-        let context = activity.hasNatalChart ? "Birth chart included" : "Profile details included"
-        return activity.deep ? "Deep reading requested. \(context)." : context
     }
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        VStack(alignment: .leading, spacing: 14) {
-            layout {
-                AskOrbitLoader()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).textStyle(.ritual.size(21, lineHeight: 28)).foregroundStyle(.ink)
-                    Text(detail).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.updatesFrequently)
-            }
-            GeometryReader { geometry in
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach([1.0, 0.86, 0.58], id: \.self) { width in
-                        Capsule().fill(Color.hairline)
-                            .frame(width: geometry.size.width * width, height: 4)
-                    }
-                }
-            }
-            .frame(height: 26)
-            .accessibilityHidden(true)
+        // A reply about to arrive: the astrologer's name, then the dots where the words will be.
+        VStack(alignment: .leading, spacing: 12) {
+            AstrologerHeader()
+            TypingDots(paused: !visible)
+            Text(line).textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                .padding(.leading, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your astrologer is writing. \(line)")
+        .accessibilityAddTraits(.updatesFrequently)
         .task(id: visible ? activity : nil) {
             delayed = false
             guard visible, case .awaitingReply(let since) = activity.phase else { return }

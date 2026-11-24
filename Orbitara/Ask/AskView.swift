@@ -277,7 +277,7 @@ struct AskView: View {
     private var conversation: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 26) {
                     if model.messages.isEmpty { emptyState }
                     ForEach(model.messages) { message in messageView(message) }
                     if let activity = model.readingActivity {
@@ -312,13 +312,12 @@ struct AskView: View {
         }
     }
 
-    /// Android's AskFollowUpDeck: "Ask me next", led by the same question read again as a Deep
-    /// Reading (only under the newest answer that was not already deep), then the follow-ups.
+    /// The same question read again as a Deep Reading, under the newest answer that was not
+    /// already deep. No suggested follow-ups: the answer ends with its own question to the reader.
     @ViewBuilder private var askMeNext: some View {
         let deeper = model.messages.last.flatMap { last in model.deepQuestion(for: last.id).map { _ in last.id } }
-        if deeper != nil || !model.followUps.isEmpty {
+        if deeper != nil {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow("Ask me next").padding(.bottom, 6)
                 if let deeper {
                     Button {
                         guard router.tab == .ask, scenePhase == .active, model.canStartQuestion else { return }
@@ -339,15 +338,6 @@ struct AskView: View {
                     .buttonStyle(.orbitaraRowPress)
                     .disabled(!model.canStartQuestion || router.tab != .ask || scenePhase != .active)
                     .accessibilityHint(model.isPremium ? "Ask the same question as a Deep Reading" : "See what Deep Reading adds with Orbitara Pro")
-                    if !model.followUps.isEmpty { Hairline() }
-                }
-                ForEach(model.followUps, id: \.self) { question in
-                    questionButton(question) {
-                        // Intimacy answers are part of Pro: a free reader sees the paywall at once.
-                        if model.category == "Intimacy", !model.isPremium { paywall = .intimacy }
-                        else { model.submit(profile: profile, question: question) }
-                    }
-                    if question != model.followUps.last { Hairline() }
                 }
             }
         }
@@ -589,17 +579,8 @@ struct AskView: View {
     /// with a quiet footer of words.
     @ViewBuilder private func messageView(_ message: AskMessage) -> some View {
         if message.isUser {
-            VStack(alignment: .leading, spacing: 8) {
-                Eyebrow("You asked")
-                Text("“\(message.text.trimmingCharacters(in: .whitespacesAndNewlines))”")
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 21, lineHeight: 28, tracking: 0, italic: true))
-                    .foregroundStyle(.ink)
-                Rectangle().fill(Color.gold.opacity(0.6)).frame(width: 32, height: 1).padding(.top, 6)
-            }
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("You asked: \(message.text)")
+            UserBubble(text: message.text)
+                .padding(.top, 12)
         } else {
             answerView(message)
         }
@@ -607,18 +588,18 @@ struct AskView: View {
 
     private func answerView(_ message: AskMessage) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "circle.circle").font(.system(size: 14)).foregroundStyle(.gold).accessibilityHidden(true)
-                Text("Your astrologer").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-            }
+            AstrologerHeader()
             // Selectable like a page, so a reader can still copy a line without a Copy button.
-            VStack(alignment: .leading, spacing: 18) {
+            // A little larger and airier than Today's reading: this is the part people read slowly.
+            VStack(alignment: .leading, spacing: 16) {
                 let parts = paragraphs(message.text)
                 ForEach(Array(parts.enumerated()), id: \.offset) { index, paragraph in
                     AnswerParagraph(text: paragraph, isLast: index == parts.count - 1)
-                        .textStyle(.todayReading).foregroundStyle(.ink)
+                        .textStyle(OrbitaraTextStyle(face: .note, weight: .regular, size: 19, lineHeight: 31, tracking: 0))
+                        .foregroundStyle(.ink)
                 }
             }
+            .padding(.leading, 2)
             .textSelection(.enabled)
             let saved = JournalStore.shared.entries.contains { $0.id == "ask:\(message.id.uuidString.lowercased())" }
             // Words, not pills, on the reading's own left edge.
