@@ -2,8 +2,8 @@ import AuthenticationServices
 import SwiftUI
 
 /// The page both sign-up and log in are built on (Android: ui/auth/AuthScreenComponents.kt,
-/// PremiumAuthScaffold), in the onboarding look: a quiet eyebrow, a serif headline, one card with
-/// the two fields, one button, then Apple and Google.
+/// PremiumAuthScaffold), in the Today look: a gold eyebrow, a serif headline, two plain
+/// underlined fields, one button, a quiet "or", then Apple and Google.
 struct AuthForm<Fields: View>: View {
     let eyebrow: String
     let title: String
@@ -64,12 +64,10 @@ struct AuthForm<Fields: View>: View {
                     .frame(maxWidth: 340, alignment: .leading)
                     .padding(.top, 12)
 
-                let card = RoundedRectangle(cornerRadius: 24, style: .continuous)
-                VStack(spacing: 0) { fields }
+                // The fields stand on the page (Android: PremiumAuthTextField), no card around them.
+                VStack(spacing: 10) { fields }
                     .disabled(isLoading)
-                    .background(Color.card.opacity(colorScheme == .dark ? 0.86 : 0.94), in: card)
-                    .overlay(card.strokeBorder(Color.hairline, lineWidth: 1))
-                    .padding(.top, 30)
+                    .padding(.top, 32)
 
                 VStack(spacing: 10) {
                     if let error {
@@ -77,11 +75,11 @@ struct AuthForm<Fields: View>: View {
                             .accessibilityFocused($focusedBanner, equals: .error)
                     }
                     if let notice {
-                        AuthBanner(text: notice, symbol: "envelope.fill", tint: .green)
+                        AuthBanner(text: notice, symbol: "envelope.fill", tint: .gold)
                             .accessibilityFocused($focusedBanner, equals: .notice)
                     }
                 }
-                .padding(.top, error == nil && notice == nil ? 0 : 14)
+                .padding(.top, error == nil && notice == nil ? 0 : 8)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: error)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: notice)
 
@@ -112,7 +110,7 @@ struct AuthForm<Fields: View>: View {
 
                 HStack(spacing: 14) {
                     Hairline()
-                    Text("or continue with")
+                    Text("or")
                         .textStyle(.todayCaption)
                         .foregroundStyle(.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +160,8 @@ struct AuthForm<Fields: View>: View {
     }
 }
 
-/// One field in the auth card: an icon, the text, and for a password the show and hide toggle.
+/// One field (Android: PremiumAuthTextField): a small label, the text, a hairline under it that
+/// turns gold while the field is in use, and for a password a "Show" / "Hide" word.
 struct AuthField: View {
     enum Kind { case email, newPassword, password }
 
@@ -171,65 +170,68 @@ struct AuthField: View {
     var onSubmit: () -> Void = {}
 
     @State private var revealed = false
+    @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: kind == .email ? "envelope" : "lock")
-                .font(.system(size: 17))
-                .foregroundStyle(.inkSecondary)
-                .frame(width: 22)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .textStyle(.todayCaption)
+                .foregroundStyle(.inkMuted)
                 .accessibilityHidden(true)
-            Group {
-                if kind == .email {
-                    TextField("", text: $text, prompt: prompt)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.username)
-                        .submitLabel(.next)
-                } else if revealed {
-                    TextField("", text: $text, prompt: prompt)
-                        .textContentType(kind == .newPassword ? .newPassword : .password)
-                        .submitLabel(.go)
-                } else {
-                    SecureField("", text: $text, prompt: prompt)
-                        .textContentType(kind == .newPassword ? .newPassword : .password)
-                        .submitLabel(.go)
+            HStack(spacing: 8) {
+                Group {
+                    if kind == .email {
+                        TextField("", text: $text)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.username)
+                            .submitLabel(.next)
+                    } else if revealed {
+                        TextField("", text: $text)
+                            .textContentType(kind == .newPassword ? .newPassword : .password)
+                            .submitLabel(.go)
+                    } else {
+                        SecureField("", text: $text)
+                            .textContentType(kind == .newPassword ? .newPassword : .password)
+                            .submitLabel(.go)
+                    }
                 }
-            }
-            .textStyle(.bodyLarge)
-            .foregroundStyle(.ink)
-            .tint(.gold)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .onSubmit(onSubmit)
-            .accessibilityLabel(kind == .email ? "Email address" : kind == .newPassword ? "Create password" : "Password")
+                .focused($focused)
+                .textStyle(.todayBody.size(17))
+                .foregroundStyle(.ink)
+                .tint(.gold)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit(onSubmit)
+                .accessibilityLabel(label)
 
-            if kind != .email {
-                Button {
-                    revealed.toggle()
-                } label: {
-                    Image(systemName: revealed ? "eye.slash" : "eye")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.inkSecondary)
-                        .frame(width: 34, height: 34)
-                        .background(Color.canvas.opacity(0.7), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                if kind != .email {
+                    Button {
+                        revealed.toggle()
+                    } label: {
+                        Text(revealed ? "Hide" : "Show")
+                            .textStyle(.todayCaption.weight(.medium))
+                            .foregroundStyle(.gold)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(revealed ? "Hide password" : "Show password")
                 }
-                .buttonStyle(.orbitaraPress)
-                .accessibilityLabel(revealed ? "Hide password" : "Show password")
             }
+            .frame(minHeight: 44)
+            Rectangle()
+                .fill(focused ? Color.gold : Color.inkMuted.opacity(0.45))
+                .frame(height: focused ? 1 : 0.7)
         }
-        .padding(.horizontal, 18)
-        .frame(minHeight: 58)
+        .padding(.vertical, 4)
     }
 
-    private var prompt: Text {
-        let words = switch kind {
-        case .email: "Email address"
-        case .newPassword: "Create password"
+    private var label: String {
+        switch kind {
+        case .email: "Email"
+        case .newPassword: "Create a password"
         case .password: "Password"
         }
-        return Text(words).foregroundStyle(.inkMuted)
     }
 }
 
@@ -266,7 +268,7 @@ private struct GoogleButton: View {
     }
 }
 
-/// An error or a notice under the card.
+/// An error or a notice, said plainly in one line with a small mark, never a box.
 private struct AuthBanner: View {
     let text: String
     let symbol: String
@@ -274,21 +276,17 @@ private struct AuthBanner: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 15))
-                .foregroundStyle(tint)
+            Circle()
+                .fill(tint)
+                .frame(width: 6, height: 6)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 .accessibilityHidden(true)
             Text(text)
-                .textStyle(.bodySmall.size(14, lineHeight: 19))
+                .textStyle(.todayCaption.size(14, lineHeight: 20))
                 .foregroundStyle(.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(tint.opacity(0.1), in: shape)
-        .overlay(shape.strokeBorder(tint.opacity(0.28), lineWidth: 0.7))
         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         .accessibilityElement(children: .combine)
     }

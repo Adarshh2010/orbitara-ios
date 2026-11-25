@@ -25,12 +25,12 @@ struct AuthView: View {
             Color.canvas.ignoresSafeArea()
             OnboardingSky(showPlate: true)
             AuthForm(
-                eyebrow: createsAccount ? "SECURE PROFILE" : "ORBITARA",
-                title: createsAccount ? "Save your stars" : "Welcome back",
+                eyebrow: createsAccount ? "YOUR ACCOUNT" : "ORBITARA",
+                title: createsAccount ? "Keep your sky" : "Welcome back",
                 subtitle: createsAccount
-                    ? "Create your private account so your birth chart, readings, and progress stay with you."
+                    ? "Your chart, your readings and your questions, saved to an account that is yours alone."
                     : "Your chart, readings, questions and streak are where you left them.",
-                primaryTitle: needsRestore ? "Try loading my chart again" : createsAccount ? "Save my profile and continue" : "Log In",
+                primaryTitle: needsRestore ? "Try loading my chart again" : createsAccount ? "Save my profile and continue" : "Log in",
                 isSignup: createsAccount,
                 agreed: $agreed,
                 isLoading: isLoading,
@@ -42,14 +42,12 @@ struct AuthView: View {
                 onApple: { result in run { await AuthService.shared.completeApple(result, isSignup: createsAccount) } }
             ) {
                 AuthField(kind: .email, text: $email)
-                Hairline().padding(.horizontal, 18)
                 AuthField(kind: createsAccount ? .newPassword : .password, text: $password, onSubmit: signInWithEmail)
                 if !createsAccount {
                     Button(action: resetPassword) {
                         Text("Forgot password?")
                             .textStyle(.todayCaption)
                             .foregroundStyle(.gold)
-                            .padding(.horizontal, 18)
                             .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
                             .contentShape(Rectangle())
@@ -57,7 +55,7 @@ struct AuthView: View {
                     .buttonStyle(.plain)
                 }
                 if isSignup && !needsRestore {
-                    Button(useExistingAccount ? "Back to account creation" : "Already have an account? Log In") {
+                    Button(useExistingAccount ? "Back to account creation" : "Already have an account? Log in") {
                         useExistingAccount.toggle()
                         password = ""
                         error = nil
@@ -66,7 +64,6 @@ struct AuthView: View {
                     .buttonStyle(.plain)
                     .textStyle(.todayCaption)
                     .foregroundStyle(.gold)
-                    .padding(.horizontal, 18)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
             }
