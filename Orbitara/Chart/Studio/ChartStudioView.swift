@@ -169,7 +169,7 @@ struct ChartStudioView: View {
                 if !AuthService.shared.isSignedIn {
                     Text("Log in from Profile to access or buy your natal chart.").textStyle(.todayBody)
                 } else if model.accessState == .locked {
-                    PrimaryPill("Buy natal report") { showsPurchase = true }.disabled(!canAct)
+                    PrimaryPill("Buy natal report") { showsPurchase = true }.buyGlow(active: canAct).disabled(!canAct)
                     Text("One-time purchase. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkMuted)
                 }
                 Button("Restore purchase") { Task { await model.checkAccess(); await model.refreshPreview() } }.disabled(!canAct).frame(minHeight: 44)

@@ -227,6 +227,7 @@ struct TrialPromoView: View {
                     .background(canStart || succeeded ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
                 }
                 .buttonStyle(.orbitaraPress)
+                .buyGlow(active: canStart && !working && !succeeded)
                 .disabled(working || !(canStart || succeeded))
                 if !succeeded {
                     Button("See all plans", action: onSeePlans)

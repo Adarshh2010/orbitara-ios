@@ -240,7 +240,7 @@ struct ReportReaderView: View {
             } else if model.prepared.kind != .compatibility {
                 Text("The full reading").textStyle(.heroHeadline)
                 Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }
+                PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }.buyGlow()
                 Text("One-time purchase. No subscription. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 // One reader's words in the action area; never on the birth chart report (as on Android).
                 if model.prepared.kind == .year2027 {
@@ -251,9 +251,9 @@ struct ReportReaderView: View {
                 PrimaryPill("Open the full report") { confirmsUse = true }
             } else {
                 Text("The pages ahead").textStyle(.heroHeadline)
-                Text("Attraction, feelings, how you talk, love, friction and repair, the long run, things to do together, questions and a closing letter.")
+                Text("The private patterns and intimacy in your love: chemistry, desire and what makes each of you feel wanted. Then attraction, feelings, how you talk, friction and repair, the long run, things to do together, questions and a closing letter.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                PrimaryPill("Get one report") { showsPurchase = true }
+                PrimaryPill("Get one report") { showsPurchase = true }.buyGlow()
                 Text("One-time purchase. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 ReaderVoiceLine(topic: .love).padding(.top, 8)
             }

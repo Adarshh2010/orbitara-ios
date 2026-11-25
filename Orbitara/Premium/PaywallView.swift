@@ -254,6 +254,7 @@ struct PaywallView: View {
                     .background(canBuy || readyToContinue ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
                 }
                 .buttonStyle(.orbitaraPress)
+                .buyGlow(active: canBuy && !working && !readyToContinue)
                 .disabled(working || !(canBuy || readyToContinue))
                 disclosure
                     .padding(.top, 8)
