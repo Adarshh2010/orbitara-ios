@@ -177,12 +177,12 @@ struct AskView: View {
             }
             .onChange(of: router.tab) { _, tab in
                 model.deepAnalysis = false
-                if tab != .ask { model.cancelPersonRequest(); offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil; showsVoice = false; showsLibrary = false; showsPerson = false; reportTarget = nil; composing = false }
+                if tab != .ask { rememberShownSuggestions(); model.cancelPersonRequest(); offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil; showsVoice = false; showsLibrary = false; showsPerson = false; reportTarget = nil; composing = false }
                 else { questionShuffle = UInt64.random(in: 1...UInt64.max); consumePrefill() }
             }
             .onChange(of: scenePhase) {
                 if scenePhase != .active { offeredInviteOwner = nil; showsInvite = false; milestoneLine = nil }
-                if scenePhase == .background { model.cancelPersonRequest(); inputSheet = nil }
+                if scenePhase == .background { rememberShownSuggestions(); model.cancelPersonRequest(); inputSheet = nil }
                 else if scenePhase == .active {
                     questionDay = Self.localQuestionDay(); questionShuffle = UInt64.random(in: 1...UInt64.max)
                     consumePrefill(); presentPersonIfNeeded()
@@ -730,6 +730,13 @@ struct AskView: View {
         Int32(Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: .now) ?? 1)
     }
 
+    /// The three questions on the empty page, recorded when the reader leaves, so the next visit
+    /// leads with different ones (AskSuggestionMemory).
+    private func rememberShownSuggestions() {
+        guard model.messages.isEmpty, model.category != "Intimacy" else { return }
+        AskSuggestionMemory.remember(Array(suggestions.prefix(3)))
+    }
+
     private var suggestions: [String] {
         let bank = AskQuestionBank.shared
         let person = YourPersonStore.shared.current?.firstName
@@ -744,13 +751,14 @@ struct AskView: View {
         // the same three sat there every time Ask was opened.
         var order = AskShuffle(seed: questionShuffle)
         if let topic = bank.topicForTab(tab: model.category), !topic.isPro || model.isPremium {
-            return Array(FeaturedQuestions.shared.discovery(topic: topic, personName: person,
-                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order).prefix(3))
+            // Recently shown or asked questions go last, so each visit leads with new ones.
+            return Array(AskSuggestionMemory.unseenFirst(FeaturedQuestions.shared.discovery(topic: topic, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order)).prefix(3))
         }
         // A routed category outside the four tabs gets Android's round-robin free editions.
         let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.shuffled(using: &order).map {
-            Array(FeaturedQuestions.shared.discovery(topic: $0, personName: person,
-                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order).prefix(3))
+            Array(AskSuggestionMemory.unseenFirst(FeaturedQuestions.shared.discovery(topic: $0, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order)).prefix(3))
         }
         var seen = Set<String>()
         return Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }

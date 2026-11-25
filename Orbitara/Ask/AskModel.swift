@@ -168,6 +168,7 @@ final class AskModel {
         guard canStartQuestion else { return }
         let text = (question ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        AskSuggestionMemory.remember([text])
         guard canSubmit(profile: profile, text: text, requiresPro: isReread) else { return }
         let deep = isPremium && (isReread || deepAnalysis)
         let language = ReadingPreferences.language
