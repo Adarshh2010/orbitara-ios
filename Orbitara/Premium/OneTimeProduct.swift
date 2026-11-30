@@ -11,7 +11,7 @@ nonisolated enum OneTimeProduct: String, CaseIterable, Identifiable, Codable, Se
     var title: String {
         switch self {
         case .compatibilityReport: "Compatibility report"
-        case .partnerChange: "Change your person"
+        case .partnerChange: "Change my person"
         case .natalChart: "Your Birth Chart"
         case .year2027: "Your 2027"
         }

@@ -57,7 +57,7 @@ struct CompatibilityView: View {
         .scrollContentBackground(.hidden)
         .background(Color.canvas.ignoresSafeArea())
         .tint(.gold)
-        .navigationTitle("Your person")
+        .navigationTitle("My person")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if people.current != nil {
@@ -96,7 +96,7 @@ struct CompatibilityView: View {
         Section {
             Button("Ask about \(person.firstName) and me") { ask(person.askQuestion) }
                 .textStyle(.todayBody.weight(.semibold))
-            Button("Change your person") { editing = true }
+            Button("Change my person") { editing = true }
         } footer: {
             if checked == lease {
                 Text(changeWindow).textStyle(.todayCaption)
@@ -300,7 +300,7 @@ struct PersonEditor: View {
             .scrollContentBackground(.hidden)
             .background(Color.canvas.ignoresSafeArea())
             .tint(.gold)
-            .navigationTitle(YourPersonStore.shared.current == nil ? "Add your person" : "Change your person")
+            .navigationTitle(YourPersonStore.shared.current == nil ? "Add my person" : "Change my person")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }

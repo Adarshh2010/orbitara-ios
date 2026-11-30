@@ -299,7 +299,7 @@ struct AskView: View {
                 }
                 .padding(.horizontal, 24)
                 .disabled(model.isBusy)
-                .accessibilityLabel("Your person: \(person.name). Change your person")
+                .accessibilityLabel("My person: \(person.name). Change my person")
             }
             Hairline()
         }

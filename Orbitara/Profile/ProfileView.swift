@@ -151,7 +151,7 @@ struct ProfileView: View {
                         LabeledContent {
                             Text(YourPersonStore.shared.current?.firstName ?? "Add")
                         } label: {
-                            Label("Your person", systemImage: "person.2")
+                            Label("My person", systemImage: "person.2")
                         }
                     }
                     Button {

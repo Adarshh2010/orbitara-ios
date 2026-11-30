@@ -24,7 +24,7 @@ enum ExploreTool: String, Identifiable {
         case .numerology: .init("Numerology", "Your numbers from your name and birthday", "unicorn")
         case .compatibility: .init("Compatibility", "Love and friends", "hounds")
         // The Swan: the bird that keeps one mate (as on Android).
-        case .yourPerson: .init("Your person", "The two of you, day by day", "cygnus")
+        case .yourPerson: .init("My person", "The two of you, day by day", "cygnus")
         case .intimacy: .init("Intimacy", "How you love", "dove")
         case .palm: .init("Palm reading", "Your palm, traced", "hercules")
         case .tarot: .init("Tarot", "Draw a card", "draco")
@@ -82,7 +82,7 @@ enum ExploreTool: String, Identifiable {
                 summary: "Add the one person you keep asking about, once, and read the two of you together.",
                 context: "Their birth date places their Sun, Venus and Mars; a birth time and place add their rising sign and exact Moon.",
                 instructions: "Add their name and birthday. Love questions in Ask then read you both.",
-                action: "Open Your person"
+                action: "Open My person"
             )
         case .intimacy:
             .init(

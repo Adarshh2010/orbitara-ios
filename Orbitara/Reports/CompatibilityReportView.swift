@@ -101,7 +101,7 @@ struct CompatibilityEntry: View {
             } header: {
                 Text(mode == .match ? "Who are you checking with?" : "Who is this report for?")
             } footer: {
-                if mode == .match { Text("These details apply to this reading. Manage Your person separately in Profile.") }
+                if mode == .match { Text("These details apply to this reading. Manage My person separately in Profile.") }
             }.listRowBackground(Color.card)
             OptionalBirthMomentSection(time: $time, place: $place, forFullReportOnly: mode == .match)
                 .listRowBackground(Color.card)
