@@ -19,7 +19,7 @@ enum ReadingPreferences {
     /// country with several, English everywhere else.
     static func defaultLanguage(country: String?, phoneLanguage: String?) -> String {
         let iso = (country ?? "").uppercased()
-        if iso == "IN" { return "Hinglish" }
+        if iso == "IN" { return "English" } // India starts in English (owner, Nov 30 2026); Hinglish and Hindi stay one tap away.
         if ["FR", "MC", "LU", "SN", "CI", "CM", "ML", "BF", "NE", "TG", "BJ", "GA", "CG", "CD", "MG", "HT"].contains(iso) { return "French" }
         if ["ES", "MX", "AR", "CO", "CL", "PE", "VE", "EC", "GT", "CU", "BO", "DO", "HN", "PY", "SV", "NI", "CR", "PA", "UY", "PR", "GQ"].contains(iso) { return "Spanish" }
         if ["DE", "AT", "LI"].contains(iso) { return "German" }
