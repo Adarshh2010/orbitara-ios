@@ -332,8 +332,6 @@ struct YourWeekPage: View {
     private func moonPeriods(_ periods: [WeeklyMoonPlan.Period]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Eyebrow("The Moon day by day")
-            Text(canAsk ? "Sidereal placements at local noon. Tap a date to ask about it." : "Sidereal placements at local noon.")
-                .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 5)
             ForEach(periods) { period in
                 let day = period.first
                 let style = dateStyle(zone: plan.zone)

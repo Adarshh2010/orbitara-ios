@@ -27,7 +27,7 @@ struct ChartReadingActions: View {
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens your free chart reading")
 
-            PrimaryPill(ownsChart ? "Open your full chart" : "Unlock your full chart", action: onFullChart)
+            PrimaryPill(ownsChart ? "Open your full chart" : "See your full chart", action: onFullChart)
         }
         .padding(.vertical, 8)
     }

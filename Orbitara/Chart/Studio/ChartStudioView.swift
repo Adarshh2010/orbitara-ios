@@ -50,7 +50,7 @@ struct ChartStudioView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .accessibilityLabel(mode == .poster ? "Poster preview" : "Image preview")
                     } else if !loading {
-                        Text(mode == .natalCard && !model.hasAccess ? "Unlock your natal chart to preview and share your chart card." : "The preview isn't ready. Try again.")
+                        Text(mode == .natalCard && !model.hasAccess ? "Get your natal chart to preview and share your chart card." : "The preview isn't ready. Try again.")
                             .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                     }
                     if let data {

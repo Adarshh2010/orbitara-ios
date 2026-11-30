@@ -583,7 +583,7 @@ private struct TonightSection: View {
                             .foregroundStyle(.ink)
                             .lineLimit(1)
                         Spacer(minLength: 10)
-                        Text(SkyDates.live(event, now: sky.now) + "  →")
+                        Text(SkyDates.live(event, now: sky.now))
                             .textStyle(.todayCaption.size(12))
                             .foregroundStyle(.inkMuted)
                     }
