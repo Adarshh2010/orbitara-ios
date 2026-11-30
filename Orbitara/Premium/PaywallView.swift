@@ -8,7 +8,7 @@ import SwiftUI
 struct PaywallView: View {
     /// Why the paywall opened, which picks its headline.
     enum Reason {
-        case general, onboarding, deepReading, intimacy, tarot, questions, palm, numerology, chart, week, longerQuestions, skyAhead, moonRitual, sound
+        case general, onboarding, deepReading, intimacy, tarot, questions, palm, numerology, chart, week, longerQuestions, skyAhead, moonRitual, sound, rising
 
         var headline: String {
             switch self {
@@ -26,6 +26,7 @@ struct PaywallView: View {
             case .skyAhead: "See more of\nyour sky ahead."
             case .moonRitual: "Read the rest\nof your Moon ritual."
             case .sound: "Find the right\nsound for today."
+            case .rising: "Read the rest\nof your Rising."
             }
         }
 
@@ -45,6 +46,7 @@ struct PaywallView: View {
             case .skyAhead: "See the next two years of changes in your chart and ask about any date."
             case .moonRitual: "Open all three steps for the next New or Full Moon in your chart."
             case .sound: "Open every frequency in the sound library."
+            case .rising: "Read your whole Rising reading every day, alongside your Sun and Moon."
             }
         }
     }
@@ -94,7 +96,7 @@ struct PaywallView: View {
         case .deepReading: "Back to Ask"
         case .questions: fromAsk ? "Back to Ask" : "Continue"
         case .chart: "Back to my chart"
-        case .intimacy, .tarot, .palm, .numerology: "Back to my reading"
+        case .intimacy, .tarot, .palm, .numerology, .rising: "Back to my reading"
         }
     }
 
@@ -637,7 +639,7 @@ extension PaywallView.Reason: Identifiable {
 extension PaywallView.Reason {
     var telemetryTrigger: TelemetryTrigger {
         switch self {
-        case .general, .week, .skyAhead, .moonRitual, .sound: .general
+        case .general, .week, .skyAhead, .moonRitual, .sound, .rising: .general
         case .onboarding: .chart
         case .deepReading: .deepReading
         case .intimacy: .intimacy

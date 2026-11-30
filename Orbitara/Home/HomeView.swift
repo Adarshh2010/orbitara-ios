@@ -105,7 +105,8 @@ struct HomeView: View {
                                 }
                                     .padding(.bottom, 24)
                             }
-                            HoroscopeCardView(signName: sign, isSun: choice?.selected == "SUN", reading: reading, picks: picks, day: dateKey, profile: profile).id(readingKey)
+                            HoroscopeCardView(signName: sign, isSun: choice?.selected == "SUN", reading: reading, picks: picks, day: dateKey, profile: profile,
+                                  risingLocked: choice?.selected == "RISING" && !AccountPresentation.shared.isPremium).id(readingKey)
                             if reading?.isGeneralGuidance == true {
                                 Button(loadFinished ? "Check for today’s forecast" : "Checking for today’s forecast…") {
                                     Task { await load() }

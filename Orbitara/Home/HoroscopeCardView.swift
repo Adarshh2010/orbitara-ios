@@ -11,6 +11,8 @@ struct HoroscopeCardView: View {
     let picks: DailyReading?
     let day: String
     let profile: UserProfile
+    var risingLocked = false
+    @State private var showPro = false
     private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool; let todo: String? }
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -76,6 +78,30 @@ struct HoroscopeCardView: View {
             .foregroundStyle(.ink)
             .accessibilityAddTraits(.isHeader)
         let paragraphs = TodayText.paragraphs(r.text)
+        if risingLocked && !r.isGeneralGuidance {
+            let parts = Self.halfReading(paragraphs.joined(separator: "\n\n"))
+            VStack(alignment: .leading, spacing: 14) {
+                Text(parts.open).textStyle(.todayReading).foregroundStyle(Color.ink)
+                if !parts.rest.isEmpty {
+                    Text(parts.rest)
+                        .textStyle(.todayReading)
+                        .foregroundStyle(Color.inkSecondary)
+                        .lineLimit(4)
+                        .blur(radius: 7)
+                        .accessibilityHidden(true)
+                    Button { showPro = true } label: {
+                        Text("Read the rest with Pro")
+                            .textStyle(.todayCaption.size(15).weight(.medium))
+                            .foregroundStyle(Color.gold)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("The rest of your Rising reading is part of Pro")
+                }
+            }
+            .padding(.top, 20)
+            .sheet(isPresented: $showPro) { PaywallView(reason: .rising) }
+        } else {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
                 if i == 0 || expanded || r.isGeneralGuidance || presentation?.shortReading == true {
@@ -86,6 +112,7 @@ struct HoroscopeCardView: View {
             }
         }
         .padding(.top, 20)
+        }
 
         if !r.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             HStack(alignment: .top, spacing: 10) {
@@ -351,5 +378,29 @@ enum TodayText {
 extension OrbitaraTextStyle {
     func tracking(_ value: CGFloat) -> Self {
         OrbitaraTextStyle(face: face, weight: weight, size: size, lineHeight: lineHeight, tracking: value, italic: italic)
+    }
+}
+
+extension HoroscopeCardView {
+    /// Cuts at the sentence end nearest the middle, so the open half reads complete.
+    static func halfReading(_ text: String) -> (open: String, rest: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count > 80 else { return (t, "") }
+        let mid = t.count / 2
+        var best: String.Index?
+        var bestGap = Int.max
+        var i = t.startIndex
+        while i < t.endIndex {
+            let ch = t[i]
+            let next = t.index(after: i)
+            if ".!?".contains(ch), next == t.endIndex || t[next].isWhitespace {
+                let gap = abs(t.distance(from: t.startIndex, to: next) - mid)
+                if gap < bestGap { bestGap = gap; best = next }
+            }
+            i = next
+        }
+        guard let cut = best, cut < t.endIndex else { return (t, "") }
+        return (String(t[..<cut]).trimmingCharacters(in: .whitespacesAndNewlines),
+                String(t[cut...]).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
