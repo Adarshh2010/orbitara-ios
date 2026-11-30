@@ -46,10 +46,9 @@ enum AskContext {
             let western = Sky.shared.westernView(chart: chart, year: year, month: month, day: day)
             hasNatalChart = !western.planets.isEmpty
             siderealAscendant = chart.getPlanet(name: "Ascendant")?.longitude
-            lines.append("Verified Natal Chart (Western tropical zodiac):")
-            for planet in western.planets {
-                lines.append("\(planet.name): \(planet.rasiName), longitude \(planet.longitude), house \(planet.house), retrograde \(planet.isRetrograde)")
-            }
+            // Same facts as Android: Vedic degrees, nakshatras and lords, all 12 house signs and rulers,
+            // Western placements and houses, and the five calculated aspects with their orbs.
+            lines.append(AskChartFacts.shared.facts(chart: chart, year: year, month: month, day: day))
             let dasha = VimshottariDasha.shared.askContext(chart: chart, year: year, month: month, day: day,
                 todayKey: DailyHoroscopeService.dateKey(now))
             if dasha.isEmpty {
