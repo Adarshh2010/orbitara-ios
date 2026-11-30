@@ -284,7 +284,7 @@ struct YourWeekPage: View {
 
         let periods = plan.periods(reading.days)
         if !periods.isEmpty {
-            moonPeriods(isPro ? periods : Array(periods.prefix(1)))
+            moonPeriods(periods)
         }
         if canAsk {
             Button("Ask about this week") {
@@ -329,10 +329,13 @@ struct YourWeekPage: View {
         return style
     }
 
+    /// The week day by day as the Moon moves: dates, sign and house, what the days are like,
+    /// what they suit and what to go easy on. Free readers see the first stretch in full and the
+    /// rest of the week's dates and signs, the detail of each behind Pro. Android: WeeklyMoonRows.
     private func moonPeriods(_ periods: [WeeklyMoonPlan.Period]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Eyebrow("The Moon day by day")
-            ForEach(periods) { period in
+            ForEach(Array(periods.enumerated()), id: \.element.id) { index, period in
                 let day = period.first
                 let style = dateStyle(zone: plan.zone)
                 let date = day.date.formatted(style)
@@ -340,18 +343,23 @@ struct YourWeekPage: View {
                 let sign = SkyAhead.shared.SIGNS[day.sign]
                 let houseName = day.house.map { SkyAhead.shared.ordinal(n: Int32($0)) }
                 let theme = day.house.map { SkyAhead.shared.HOUSE_THEMES[$0 - 1] }
+                let open = isPro || index == 0
                 Hairline()
-                if canAsk {
+                if !open {
+                    Button { showPro = true } label: { lockedPeriod(label, sign: sign) }
+                        .buttonStyle(.orbitaraRowPress)
+                        .accessibilityHint("Opens Orbitara Pro")
+                } else if canAsk {
                     Button {
                         guard canAsk else { return }
                         onAsk(plan.periodQuestion(period, signName: sign, houseName: houseName, theme: theme))
                     } label: {
-                        moonPeriodLabel(label, sign: sign, houseName: houseName, theme: theme)
+                        moonPeriodLabel(label, sign: sign, signIndex: day.sign, single: day == period.last, houseName: houseName, theme: theme)
                     }
                     .buttonStyle(.orbitaraRowPress)
                     .accessibilityHint("Opens an editable draft in Ask")
                 } else {
-                    moonPeriodLabel(label, sign: sign, houseName: houseName, theme: theme)
+                    moonPeriodLabel(label, sign: sign, signIndex: day.sign, single: day == period.last, houseName: houseName, theme: theme)
                 }
             }
         }
@@ -359,22 +367,48 @@ struct YourWeekPage: View {
         .padding(.bottom, 8)
     }
 
-    private func moonPeriodLabel(_ dates: String, sign: String, houseName: String?, theme: String?) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
+    private func lockedPeriod(_ dates: String, sign: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(dates).textStyle(.todayCaption).foregroundStyle(.gold)
+                Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
+                Text("See what these days hold with Pro").textStyle(.todayCaption.weight(.semibold)).foregroundStyle(.gold)
+            }
+            Spacer(minLength: 0)
+            Text("PRO").font(.system(size: 12, weight: .semibold)).tracking(1.4).foregroundStyle(.gold)
+        }
+        .frame(minHeight: 44)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+
+    private func moonPeriodLabel(_ dates: String, sign: String, signIndex: Int, single: Bool, houseName: String?, theme: String?) -> some View {
+        let days = SkyAhead.shared.MOON_DAYS
+        let moon = signIndex >= 0 && signIndex < days.count ? days[signIndex] : nil
+        return HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(dates).textStyle(.todayCaption).foregroundStyle(.gold)
                 Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
                 if let houseName, let theme {
-                    Text("\(houseName) house · \(theme)").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                    Text("Your \(houseName) house: \(theme).").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
+                if let moon {
+                    Text("\(single ? "A" : "Days that are") \(moon.mood).").textStyle(.todayReading).foregroundStyle(.ink)
+                        .padding(.top, 4)
+                    (Text("Good for  ").italic().foregroundColor(.gold) + Text(moon.goodFor).foregroundColor(.ink))
+                        .textStyle(.todayBody)
+                    (Text("Go easy on  ").italic().foregroundColor(.gold) + Text(moon.goEasyOn).foregroundColor(.ink))
+                        .textStyle(.todayBody)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if canAsk {
                 Image(systemName: "chevron.right").foregroundStyle(.gold).accessibilityHidden(true)
             }
         }
         .frame(minHeight: 44)
-        .padding(.vertical, 10)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }

@@ -35,6 +35,10 @@ struct GoFurtherRow: View {
         var list = [Place(title: "Your week", about: "See the next seven days in your chart", figure: "orion", link: .week),
                     Place(title: "Birth chart", about: "Sun, Moon and rising, read in full", figure: "cassiopeia", link: .birthChart)]
         let config = RemoteConfigStore.shared
+        // The year, month by month: its free opening, then the full report to buy.
+        if config.isEnabled("forecast2027") || AccountPresentation.shared.forecast2027Unlocked {
+            list.append(Place(title: "Your 2027", about: "Your year, month by month", figure: "phoenix", link: .year2027))
+        }
         if config.isEnabled("tarot") { list.append(Place(title: "Tarot", about: "One card or three", figure: "draco", link: .tarot)) }
         if config.isEnabled("compatibility") { list.append(Place(title: "Match", about: "Two birthdays, one honest reading", figure: "hounds", link: .compatibility)) }
         if config.isEnabled("palmistry") { list.append(Place(title: "Palmistry", about: "Your palm, read from a photo of your hand", figure: "hercules", link: .palm)) }
