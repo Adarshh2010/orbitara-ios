@@ -441,10 +441,13 @@ struct ProfileView: View {
             .accessibilityLabel("Choose a portrait")
             .accessibilityHint("Change the picture on your profile")
             VStack(alignment: .leading, spacing: 2) {
-                Text(profile.name.isEmpty ? "Add your name" : profile.name)
-                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 28, lineHeight: 33, tracking: -0.3))
-                    .foregroundStyle(profile.name.isEmpty ? Color.inkMuted : Color.ink)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(profile.name.isEmpty ? "Add your name" : profile.name)
+                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 28, lineHeight: 33, tracking: -0.3))
+                        .foregroundStyle(profile.name.isEmpty ? Color.inkMuted : Color.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if account.isPremium { ProBadge(size: 20) }
+                }
                 Text((account.isPremium ? "Orbitara Pro" : "Free plan") + (StreakPresentation.current > 1 ? " · \(StreakPresentation.current)-day streak" : ""))
                     .textStyle(.todayBody.size(15, lineHeight: 20).weight(.medium))
                     .foregroundStyle(account.isPremium ? Color.gold : Color.inkSecondary)

@@ -136,7 +136,7 @@ struct HomeView: View {
                             ObservatorySignature(surface: .today, calculation: chart?.calculation, chartNote: chart?.note)
                                 .padding(.top, 6)
                             SectionBreak()
-                            weekEntry
+                            GoFurtherRow(isPro: AccountPresentation.shared.isPremium)
                             if personFirst {
                                 SectionBreak()
                                 TodayPersonCard(yourSign: sunSign) { router.askDraft($0, topic: "Love") }
@@ -287,10 +287,14 @@ struct HomeView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Eyebrow(dateLine(), color: .inkMuted)
-                Text(greeting)
-                    .textStyle(.heroHeadline.size(27, lineHeight: 32))
-                    .foregroundStyle(.ink)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(greeting)
+                        .textStyle(.heroHeadline.size(27, lineHeight: 32))
+                        .foregroundStyle(.ink)
+                    if AccountPresentation.shared.isPremium { ProBadge(size: 20) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
             .padding(.horizontal, 24)
             .padding(.top, 22)
@@ -316,25 +320,6 @@ struct HomeView: View {
     }
 
     // MARK: Moon
-
-    private var weekEntry: some View {
-        Button { router.open(.week) } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your week").textStyle(.editorialTitle).foregroundStyle(.ink)
-                    Text("See the next seven days in your chart")
-                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.inkMuted).accessibilityHidden(true)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 
     private var moonSection: some View {
         MoonCardView(sky: eveningMoon, onAsk: router.ask, onHistory: openMoonHistory)
