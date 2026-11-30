@@ -11,7 +11,7 @@ final class PurchaseService {
     static let shared = PurchaseService()
 
     enum Outcome: Equatable {
-        case success, cancelled, failure(String)
+        case success, pending, cancelled, failure(String)
     }
 
     enum RestoreOutcome: Equatable {
@@ -45,12 +45,19 @@ final class PurchaseService {
 
     private(set) var isConfigured = false
     private var proEntitled = false
+    private var storeProRecorded = false
     private var natalEntitled = false
     private var hasCurrentAccount: Bool {
         AuthService.shared.isSignedIn && boundUser == AuthService.shared.accountKey &&
             isConfigured && Purchases.shared.appUserID == boundUser
     }
     var isPro: Bool { hasCurrentAccount && proEntitled }
+    private var pendingProPurchase: (owner: String, askStart: ProductEvent.AskProStart?)?
+    var needsProActivation: Bool {
+        AuthService.shared.isSignedIn && !AccountState.shared.serverPremium &&
+            ((hasCurrentAccount && storeProRecorded) || pendingProPurchase?.owner == AuthService.shared.accountKey)
+    }
+    static let proActivationMessage = "The store confirmed your subscription. Check Pro access to finish syncing your account."
     var hasNatalChartAccess: Bool { hasCurrentAccount && natalEntitled }
     private(set) var packages: [Package] = []
     private(set) var excludedFreeTrialPlans = false
@@ -266,6 +273,7 @@ final class PurchaseService {
 
     var questionCheckoutStatus: QuestionCheckout.Status { questionCheckout.status(owner: AuthService.shared.accountKey) }
     var hasPendingQuestionPurchase: Bool { questionCheckout.needsCheck(owner: AuthService.shared.accountKey) }
+    var hasQuestionReceipt: Bool { questionCheckout.receipt(owner: AuthService.shared.accountKey) != nil }
 
     private func loadPendingQuestion() {
         questionCheckout.reload(owner: AuthService.shared.accountKey)
@@ -292,6 +300,7 @@ final class PurchaseService {
         generation = UUID()
         let epoch = generation
         proEntitled = false
+        storeProRecorded = false
         natalEntitled = false
         loadPendingQuestion()
         loadPendingProducts()
@@ -309,6 +318,7 @@ final class PurchaseService {
         boundUser = nil
         pendingProducts = [:]
         proEntitled = false
+        storeProRecorded = false
         natalEntitled = false
         guard isConfigured, hadBoundUser else { return }
         _ = try? await Purchases.shared.logOut()
@@ -482,7 +492,7 @@ final class PurchaseService {
             purchaseConfirmed: result["questionPurchaseConfirmed"] as? Bool)
     }
 
-    func purchase(_ package: Package, expected session: ProfileSessionLease) async -> Outcome {
+    func purchase(_ package: Package, expected session: ProfileSessionLease, fromAsk: Bool = false) async -> Outcome {
         guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured else { return .failure("The store is unavailable. Please reopen Orbitara and try again.") }
         guard ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn else {
@@ -497,6 +507,7 @@ final class PurchaseService {
               boundUser == uid, Purchases.shared.appUserID == uid, uid == AuthService.shared.accountKey else {
             return .failure("Couldn’t connect to your account. Please try again.")
         }
+        guard !needsProActivation else { return .failure(Self.proActivationMessage) }
         guard !AccountState.shared.isPremium else { return .failure("Orbitara Pro is already active on your account.") }
         do {
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: false, owner: uid)
@@ -506,19 +517,47 @@ final class PurchaseService {
                 return .failure("Your account changed. Sign back in to check your purchase.")
             }
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: true, owner: uid)
-            apply(result.customerInfo)
+            var askStart: ProductEvent.AskProStart?
+            if fromAsk {
+                let product = package.storeProduct
+                let entitlement = result.customerInfo.entitlements.active.values.first { $0.productIdentifier == product.productIdentifier }
+                switch entitlement?.periodType {
+                case .trial: askStart = .trial
+                case .normal, .prepaid: askStart = product.price > 0 ? .paid : .unclassified
+                default: askStart = .unclassified
+                }
+            }
+            pendingProPurchase = (uid, askStart)
             await AccountState.shared.syncPurchases()
             guard ProfileStore.shared.isCurrent(session) else { return .cancelled }
-            // The server's word counts too: it reads the same purchase under any entitlement name.
-            let active = AccountState.shared.isPremium
-            if active { Telemetry.shared.record(.unlocked(.subscription), owner: uid) }
-            return active ? .success : .failure("Your purchase went through, but Pro isn't showing yet. Try Restore in a moment.")
+            guard confirmProActivation(for: uid) else { return .pending }
+            apply(result.customerInfo)
+            return .success
         } catch {
             if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             Telemetry.shared.record(.purchaseFailed(.subscription, reason: .store), owner: uid)
             Telemetry.shared.report(.purchase, .store, owner: uid)
             return .failure("Couldn't confirm the purchase. Check your subscription in Settings or use Restore before trying again.")
         }
+    }
+
+    func checkProActivation(expected session: ProfileSessionLease) async -> Bool {
+        guard ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn, !checkoutInProgress else { return false }
+        checkoutInProgress = true
+        defer { checkoutInProgress = false }
+        await AccountState.shared.syncPurchases()
+        guard ProfileStore.shared.isCurrent(session) else { return false }
+        return confirmProActivation(for: session.owner)
+    }
+
+    private func confirmProActivation(for uid: String) -> Bool {
+        guard AccountState.shared.serverPremium else { return false }
+        if let pending = pendingProPurchase, pending.owner == uid {
+            pendingProPurchase = nil
+            Telemetry.shared.record(.unlocked(.subscription), owner: uid)
+            if let kind = pending.askStart { Telemetry.shared.record(.askProStarted(kind), owner: uid) }
+        }
+        return true
     }
 
     func managementURL(expected session: ProfileSessionLease) async -> URL? {
@@ -556,7 +595,8 @@ final class PurchaseService {
             let found = !info.entitlements.active.isEmpty || !info.activeSubscriptions.isEmpty || !info.nonSubscriptions.isEmpty
             Telemetry.shared.record(.restored(succeeded: found, entitlements: info.entitlements.active.count), owner: uid)
             guard found else { return .noPurchases }
-            return .restored(isPro: AccountState.shared.isPremium, syncing: !synced)
+            let active = confirmProActivation(for: uid)
+            return .restored(isPro: active, syncing: !active && (!synced || needsProActivation))
         } catch {
             Telemetry.shared.record(.restored(succeeded: false, entitlements: 0), owner: uid)
             Telemetry.shared.report(.restore, .store, owner: uid)
@@ -569,6 +609,7 @@ final class PurchaseService {
         // A subscription under some other entitlement name is still Pro: it always carries an
         // expiry, and the lifetime chart never does (Android: BillingManager.handleCustomerInfo).
         proEntitled = Self.proEntitlements.contains { active[$0] != nil } || active.values.contains { $0.expirationDate != nil }
+        storeProRecorded = proEntitled || info.activeSubscriptions.contains { Self.planProducts[$0] != nil }
         natalEntitled = Self.natalEntitlements.contains { active[$0] != nil }
     }
 }

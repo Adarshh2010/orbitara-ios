@@ -24,18 +24,29 @@ struct AskReadingActivity: Equatable {
 /// A notice in place of an answer (Android: SystemNoticeCard), with Android's titles.
 struct AskNotice {
     enum Kind { case retry, signIn, allowance, dailyCap, configuration, person, personLookup, recovery }
+    enum Funding { case question, pro }
     let kind: Kind
     let title: String
     let text: String
     var retryAt: Date? = nil
+    var funding: Funding? = nil
 }
 
 /// Conversations stay in memory apart from the account's latest recoverable request.
 @MainActor @Observable
 final class AskModel {
+    private static let returnedQuestionMessage = "Orbitara returned the credit for this attempt. Your question is saved if you want to try again."
+    static let freeQuestionWordLimit = 300
+    // The reading service measures UTF-16, including when the question is sent from iPhone.
+    static let maxQuestionLength = 6_000
+
+    static func wordCount(_ text: String) -> Int {
+        text.split(whereSeparator: \.isWhitespace).count
+    }
+
     enum Measurement {
         case started(owner: String, category: String, length: Int)
-        case completed(owner: String, milliseconds: Int)
+        case completed(owner: String, milliseconds: Int, followUp: Bool)
     }
     private let measure: (Measurement) -> Void
     private let recovery: AskRecoveryStore
@@ -90,6 +101,13 @@ final class AskModel {
     var notice: AskNotice? { currentSession ? storedNotice : nil }
     var isBusy: Bool { isLoading || isResolvingPerson || held != nil }
     var hasPendingRecovery: Bool { currentSession && pending != nil }
+    var canContinueAfterFunding: Bool {
+        guard hasPendingRecovery, let funding = notice?.funding else { return false }
+        switch funding {
+        case .question: return (questionsAvailable ?? 0) > 0
+        case .pro: return isPremium
+        }
+    }
     var needsRecoveryAttention: Bool { currentSession && (pending != nil || unsavedReply != nil || recoveryReadFailed) }
     var canStartQuestion: Bool { currentSession && !isBusy && !needsRecoveryAttention }
     var questionAwaitingPerson: String? { currentSession && personRequestID != nil ? held?.question : nil }
@@ -209,8 +227,10 @@ final class AskModel {
                 storedNotice = nil
             } else {
                 pending = record
-                storedNotice = AskNotice(kind: .retry, title: "Resume your question",
-                    text: "Your original question is saved on this iPhone. Choose when to continue.")
+                storedNotice = record.outcome == .released
+                    ? AskNotice(kind: .retry, title: "Question returned", text: Self.returnedQuestionMessage)
+                    : AskNotice(kind: .retry, title: "Resume your question",
+                        text: "Your original question is saved on this iPhone. Choose when to continue.")
             }
         } catch {
             recoveryReadFailed = true
@@ -263,12 +283,12 @@ final class AskModel {
             storedNotice = AskNotice(kind: .configuration, title: "Your chart changed", text: "Review your latest profile, then send your question again.")
             return false
         }
-        guard text.utf16.count <= 6000 else {
-            storedNotice = AskNotice(kind: .configuration, title: "A little shorter", text: "Shorten your question and try again.")
+        guard text.utf16.count <= Self.maxQuestionLength else {
+            storedNotice = AskNotice(kind: .configuration, title: "A little shorter", text: "Keep your question to \(Self.maxQuestionLength.formatted()) characters or fewer.")
             return false
         }
-        guard isPremium || text.split(whereSeparator: \.isWhitespace).count <= 300 else {
-            storedNotice = AskNotice(kind: .configuration, title: "A little shorter", text: "Keep your question to 300 words or fewer.")
+        guard isPremium || Self.wordCount(text) <= Self.freeQuestionWordLimit else {
+            storedNotice = AskNotice(kind: .configuration, title: "A little shorter", text: "The free plan allows up to \(Self.freeQuestionWordLimit) words per question.")
             return false
         }
         guard AuthService.shared.isSignedIn else {
@@ -456,21 +476,21 @@ final class AskModel {
             }
             let json = (try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]) ?? [:]
             if let account = json["account"] as? [String: Any] { AccountState.shared.apply(account) }
-            if (response.status == 409 || response.status == 503),
-               json["code"] as? String == "ask_released", json["requestId"] as? String == payload.id {
-                var released = pending
-                released.outcome = .released
-                guard savePending(released, replacing: pending) else { return }
-                storedNotice = AskNotice(kind: .retry, title: "Question returned",
-                    text: "Your question is available again. Try again to request a new reply.")
-                return
-            }
             let retryAt: Date? = {
                 guard response.status == 429 || response.status == 503 else { return nil }
                 let header = response.retryAfterSeconds.flatMap { $0 > 0 ? Double($0) : nil }
                 let body = (json["retryAfterMs"] as? Double).flatMap { $0.isFinite && $0 > 0 ? ceil($0 / 1000) : nil }
                 return (header ?? body).map { Date().addingTimeInterval(min($0, Double(Int32.max))) }
             }()
+            if (response.status == 409 || response.status == 503),
+               json["code"] as? String == "ask_released", json["requestId"] as? String == payload.id {
+                var released = pending
+                released.outcome = .released
+                guard savePending(released, replacing: pending) else { return }
+                storedNotice = AskNotice(kind: .retry, title: "Question returned",
+                    text: Self.returnedQuestionMessage, retryAt: retryAt)
+                return
+            }
             switch response.status {
             case 200 ... 299:
                 let text = json["responseText"] as? String ?? ""
@@ -491,7 +511,9 @@ final class AskModel {
                 }
                 appendAnswer(answer, payload: payload)
                 storedCompletion = AskReadingCompletion(owner: pending.owner, requestID: payload.id)
-                measure(.completed(owner: pending.owner, milliseconds: Int(Date().timeIntervalSince(sentAt) * 1000)))
+                let currentQuestion = String(payload.question.prefix(300)).trimmingCharacters(in: .whitespacesAndNewlines)
+                let followUp = payload.history.last?["q"].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) != currentQuestion } ?? false
+                measure(.completed(owner: pending.owner, milliseconds: Int(Date().timeIntervalSince(sentAt) * 1000), followUp: followUp))
                 self.pending = nil
                 notificationConsent = nil
                 finishReading(attempt: attempt, epoch: epoch)
@@ -500,16 +522,24 @@ final class AskModel {
             case 401:
                 storedNotice = AskNotice(kind: .retry, title: "Couldn't complete that", text: "We couldn't confirm it's you. Try again; if it keeps happening, sign out and back in.")
             case 402:
-                storedNotice = AskNotice(kind: .allowance, title: "You're out of questions", text: "Pro gives you \(ProBenefits.dailyQuestions) questions every day, and Deep Readings.")
+                storedNotice = AskNotice(kind: .allowance, title: "You're out of questions",
+                    text: "Your question is saved. Add a one-time pack or see Pro plans to continue.", funding: .question)
             case 403:
-                storedNotice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro", text: "This reading is part of Orbitara Pro.")
+                if json["code"] as? String == "deep_pro_required" {
+                    storedNotice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro",
+                        text: "Deep Reading requires Pro. Your question is saved, and you haven’t used a question.", funding: .pro)
+                } else {
+                    storedNotice = AskNotice(kind: .allowance, title: "Part of Orbitara Pro",
+                        text: "This reading is part of Orbitara Pro.", funding: .pro)
+                }
             case 409:
                 storedNotice = AskNotice(kind: .retry, title: "Reply unavailable", text: "Try again in a moment to check for the original reply.")
             case 429:
                 let capped = json["code"] as? String == "pro_daily_cap"
                 storedNotice = AskNotice(kind: capped ? .dailyCap : .retry, title: capped ? "Today's questions are used" : "Taking a moment", text: capped
                     ? "You’ve used today’s Pro questions. They reset at midnight, or you can add a one-time pack."
-                    : "A few requests came in close together. Your question is saved.", retryAt: capped ? nil : retryAt)
+                    : "A few requests came in close together. Your question is saved.", retryAt: capped ? nil : retryAt,
+                    funding: capped ? .question : nil)
             default:
                 storedNotice = AskNotice(kind: .retry, title: "Taking a moment", text: "The reply service is busy. Your question is saved.", retryAt: retryAt)
             }
@@ -517,7 +547,8 @@ final class AskModel {
     }
 
     private func appendAnswer(_ answer: AskAnswer, payload: AskRequestPayload) {
-        append(AskMessage(id: UUID(uuidString: payload.id) ?? UUID(), isUser: false, text: answer.text, answer: answer, deep: payload.deep),
+        append(AskMessage(id: UUID(uuidString: payload.id) ?? UUID(), isUser: false, text: answer.text, answer: answer,
+                          deep: answer.readingDepth.map { $0 == .deep } ?? payload.deep),
                category: payload.category)
     }
 

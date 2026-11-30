@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Onboarding (Android: ui/onboarding/OnboardingScreen.kt): welcome, four questions, the chart,
-/// then sign-up, the offer, the life rating and the notifications ask.
+/// Reveals the chart, saves it to the reader's account, then opens Ask.
 struct OnboardingFlow: View {
     typealias Step = OnboardingStep
 
@@ -35,7 +34,7 @@ struct OnboardingFlow: View {
         let profile = saved?.profile ?? UserProfile()
         var start = Step.starting(
             saved: saved?.step, needsProfile: ProfileStore.shared.recoveryPhase == .needsProfile,
-            signedIn: AuthService.shared.isSignedIn, alreadyPro: AccountState.shared.isPremium
+            signedIn: AuthService.shared.isSignedIn
         )
         if start > .birthday && (profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !profile.hasValidBirthDate) {
             start = .birthday
@@ -84,17 +83,24 @@ struct OnboardingFlow: View {
                 case .notifications:
                     NotificationsAskView(onDone: { finish(from: presented) })
                 case .offer:
-                    if AccountState.shared.isPremium && DebugLaunch.onboardingStep != .offer {
-                        Color.clear.task { next(from: presented) }
-                    } else if AuthService.shared.isSignedIn || DebugLaunch.onboardingStep == .offer {
-                        // The 3-day free trial first, for accounts Apple still offers it to; "See all
-                        // plans" (and everyone else) gets the full Pro paywall.
-                        OnboardingOfferView(profile: draft, onClose: { next(from: presented) })
+                    if DebugLaunch.onboardingStep == .offer {
+                        OnboardingOfferView(profile: draft, onClose: { move(to: .lifeRating) })
                     } else {
-                        Color.clear.task {
-                            if canAct(from: presented) { move(to: .signup, forward: false) }
+                        Color.clear.task { next(from: presented) }
+                    }
+                case .finish:
+                    VStack(spacing: 14) {
+                        if saveError {
+                            Text("Your chart is ready. Try saving it again to open Ask.")
+                                .textStyle(.todayBody).multilineTextAlignment(.center)
+                            PrimaryPill("Try again") { finish(from: presented) }
+                        } else {
+                            ProgressView("Opening Ask…")
                         }
                     }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task { finish(from: presented) }
                 }
             }
             .id(step)
@@ -109,7 +115,9 @@ struct OnboardingFlow: View {
         .onChange(of: AuthService.shared.profileIdentity) { previous, next in
             if next.isGuest && profiles.onboardingScope == draftScope { draftLease = profiles.lease; save() }
         }
-        .alert("Couldn't save your profile", isPresented: $saveError) { Button("OK", role: .cancel) {} } message: {
+        .alert("Couldn't save your profile", isPresented: Binding(
+            get: { saveError && step != .finish }, set: { saveError = $0 }
+        )) { Button("OK", role: .cancel) {} } message: {
             Text("Your answers are kept. Please try again after your account has loaded.")
         }
         .onChange(of: draft) { save() }
@@ -168,7 +176,7 @@ struct OnboardingFlow: View {
 
     private func next(from presented: OnboardingVisit) {
         guard canAct(from: presented),
-              let following = step.next(signedIn: AuthService.shared.isSignedIn, alreadyPro: AccountState.shared.isPremium) else { return }
+              let following = step.next(signedIn: AuthService.shared.isSignedIn) else { return }
         move(to: following)
     }
 

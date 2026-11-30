@@ -174,6 +174,9 @@ import Foundation
         rules.plans = [.init(state: .init(visits: 1), offer: nil), .init(state: .init(visits: 2), offer: .invite)]
         let offers = InvitationStore(defaults: defaults, rules: rules, now: { 99_999_999_999 }, gap: { 3 })
         let holdings = OfferHoldings(notificationsOn: false, isPro: false, hasBirthChart: false, hasCompatibilityReport: false)
+        let home = OfferHoldings.homeInvitations(notificationsOn: false)
+        expect(Set(home.blocked) == Set([.pro, .packs, .birthChart, .compatibility]))
+        expect(OfferKind.allCases.filter(\.isHomeInvitation) == [.notifications, .invite])
         expect(offers.beginVisit(holdings: holdings) == nil)
         expect(offers.beginVisit(holdings: holdings) == nil && rules.calls == 1)
         offers.backgrounded(); expect(offers.beginVisit(holdings: holdings) == .invite)

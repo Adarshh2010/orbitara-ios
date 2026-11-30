@@ -6,6 +6,12 @@ import Foundation
     var email: String? = "owner@example.invalid"
 }
 @MainActor final class PurchaseService { static let shared = PurchaseService(); var isPro = false }
+@MainActor final class ProfileStore {
+    struct Lease { let owner: String }
+    static let shared = ProfileStore()
+    var lease: Lease { Lease(owner: AuthService.shared.accountKey) }
+    func isCurrent(_ expected: Lease) -> Bool { expected.owner == lease.owner }
+}
 @MainActor final class StreakStore { static let shared = StreakStore(); var current = 4, longest = 8 }
 @MainActor enum BackendClient {
     struct Response { let status: Int; let data: Data }

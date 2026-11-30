@@ -1,5 +1,7 @@
+import Combine
 import OrbitaraCore
 import SwiftUI
+import UIKit
 
 /// The reader's sidereal rising sign, 0–11, or -1 when the birth time, place or zone is missing
 /// (Android: SkyAheadScreens.risingSignOf). The same chart Ask casts, so the houses named here
@@ -179,7 +181,7 @@ struct SkyAheadPage: View {
         .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Your sky ahead")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPro) { PaywallView(reason: .general) }
+        .sheet(isPresented: $showPro) { PaywallView(reason: .skyAhead) }
         .task(id: session) { await load() }
     }
 
@@ -194,60 +196,44 @@ struct SkyAheadPage: View {
 }
 
 /// "Your week": the next seven days, the biggest change first, one practice and one question.
-/// Free readers see the headline, the first line and the practice (Android: YourWeekScreen).
+/// Free readers see the lead transit, their first Moon period and the practice.
 struct YourWeekPage: View {
     let profile: UserProfile
     var onPractice: (String) -> Void
     var onWrite: (String) -> Void
+    var onAsk: (String) -> Void
 
-    @State private var week: SkyAhead.Week?
-    @State private var rising = -1
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var plan = WeeklyMoonPlan(now: .now, zone: .current)
+    @State private var reading: Reading?
     @State private var showPro = false
     @State private var session = ProfileStore.shared.lease
 
     private var isPro: Bool { AccountPresentation.shared.isPremium }
+    private var canAsk: Bool { AuthService.shared.isSignedIn && ProfileStore.shared.isCurrent(session) }
+
+    private struct Reading {
+        let plan: WeeklyMoonPlan
+        let week: SkyAhead.Week
+        let rising: Int
+        let days: [WeeklyMoonPlan.Day]
+
+        var journalPrompt: String {
+            guard week.items.isEmpty else { return week.prompt }
+            if let house = days.last?.house { return SkyAhead.shared.HOUSE_PROMPTS[house - 1] }
+            return "What would I like to make time for over the next seven days?"
+        }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Eyebrow("Your week")
-                if let week {
-                    Text(week.headline).textStyle(.heroHeadline).foregroundStyle(.ink).padding(.top, 10)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if rising < 0 { BirthTimeNote().padding(.top, 18) }
-                    let lines = isPro ? week.lines : Array(week.lines.prefix(1))
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                            Hairline()
-                            Text(line).textStyle(.todayReading).foregroundStyle(.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.vertical, 16)
-                        }
-                    }
-                    .padding(.top, 20)
-
-                    Hairline()
-                    Eyebrow("This week’s practice").padding(.top, 22)
-                    Text(week.practice).textStyle(.todayBody).foregroundStyle(.ink).padding(.top, 8)
-                    PrimaryPill("Begin") { onPractice(week.practicePage) }.padding(.top, 14)
-
-                    if isPro {
-                        Eyebrow("A question to write about").padding(.top, 30)
-                        Text(week.prompt).textStyle(.ritual).foregroundStyle(.ink).padding(.top, 8)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Write about it") { onWrite(week.prompt) }
-                            .textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink).underline()
-                            .padding(.top, 12)
-                    } else {
-                        ProContinuation(title: "The rest of your week",
-                                        line: "Every change in your chart this week, and a question to write about in your journal.",
-                                        onUnlock: { showPro = true })
-                            .padding(.top, 30)
-                    }
+                if let reading, reading.plan == plan {
+                    weekContent(reading)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 }
-                PageEnd(line: "A new week every Sunday.").padding(.top, 48)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -255,15 +241,143 @@ struct YourWeekPage: View {
         .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Your week")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPro) { PaywallView(reason: .general) }
-        .task(id: session) {
+        .sheet(isPresented: $showPro) { PaywallView(reason: .week) }
+        .onChange(of: scenePhase) { _, phase in refreshPlanIfActive(phase) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: .NSCalendarDayChanged))) { _ in refreshPlan() }
+        .task(id: plan) {
+            let requested = plan
             let sign = ReaderRising.sign(for: profile)
-            let zone = TimeZone.current.identifier
-            let ms = Int64(Date().timeIntervalSince1970 * 1000)
-            let result = await Task.detached { SkyAheadBridge.shared.week(risingSign: Int32(sign), epochMs: ms, zoneId: zone) }.value
-            rising = sign
-            week = result
+            let result = await Task.detached {
+                let start = Int64(requested.start.timeIntervalSince1970 * 1000)
+                let week = SkyAheadBridge.shared.week(risingSign: Int32(sign), epochMs: start, zoneId: requested.zone.identifier)
+                let days = requested.days(rising: sign) { date in
+                    let engine = PlanetaryTransitEngine.shared
+                    let jd = engine.julianDay(epochMs: Int64(date.timeIntervalSince1970 * 1000))
+                    guard let longitude = engine.tropicalLongitudeOf(name: "Moon", jd: jd)?.doubleValue, longitude.isFinite else { return nil }
+                    return Int(SkyAheadBridge.shared.signOf(siderealLongitude: longitude - engine.ayanamsaAt(jd: jd)))
+                }
+                return (week, days)
+            }.value
+            guard !Task.isCancelled, requested == plan, ProfileStore.shared.isCurrent(session) else { return }
+            reading = Reading(plan: requested, week: result.0, rising: sign, days: result.1)
         }
+    }
+
+    @ViewBuilder private func weekContent(_ reading: Reading) -> some View {
+        let week = reading.week
+        let headline = week.items.isEmpty && !reading.days.isEmpty ? "The Moon through your week" : week.headline
+        Text(headline).textStyle(.heroHeadline).foregroundStyle(.ink).padding(.top, 10)
+            .fixedSize(horizontal: false, vertical: true)
+        if reading.rising < 0 { BirthTimeNote().padding(.top, 18) }
+        let lead = week.items.firstIndex { $0.title == week.headline } ?? 0
+        let lines = isPro ? week.lines : Array(week.lines.dropFirst(lead).prefix(1))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Hairline()
+                Text(line).textStyle(.todayReading).foregroundStyle(.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 16)
+            }
+        }
+        .padding(.top, 20)
+
+        let periods = plan.periods(reading.days)
+        if !periods.isEmpty {
+            moonPeriods(isPro ? periods : Array(periods.prefix(1)))
+        }
+        if canAsk {
+            Button("Ask about this week") {
+                guard canAsk else { return }
+                onAsk(plan.weekQuestion(lead: week.items.isEmpty ? nil : week.headline))
+            }
+            .textStyle(.todayCaption.weight(.semibold)).tint(.gold)
+            .frame(minHeight: 44)
+        }
+
+        Hairline()
+        Eyebrow("This week’s practice").padding(.top, 22)
+        Text(week.practice).textStyle(.todayBody).foregroundStyle(.ink).padding(.top, 8)
+        PrimaryPill("Begin") { onPractice(week.practicePage) }.padding(.top, 14)
+
+        if isPro {
+            Eyebrow("A question to write about").padding(.top, 30)
+            Text(reading.journalPrompt).textStyle(.ritual).foregroundStyle(.ink).padding(.top, 8)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Write about it") { onWrite(reading.journalPrompt) }
+                .textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink).underline()
+                .padding(.top, 12)
+        } else {
+            ProContinuation(title: "The rest of your week",
+                            line: "See all seven days, ask about the dates that matter to you, and get a journal prompt for your week.",
+                            onUnlock: { showPro = true })
+                .padding(.top, 30)
+        }
+    }
+
+    private func refreshPlan() {
+        plan = WeeklyMoonPlan(now: .now, zone: .current)
+    }
+
+    private func refreshPlanIfActive(_ phase: ScenePhase) {
+        if phase == .active { refreshPlan() }
+    }
+
+    private func dateStyle(zone: TimeZone) -> Date.FormatStyle {
+        var style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
+        style.timeZone = zone
+        return style
+    }
+
+    private func moonPeriods(_ periods: [WeeklyMoonPlan.Period]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow("The Moon day by day")
+            Text(canAsk ? "Sidereal placements at local noon. Tap a date to ask about it." : "Sidereal placements at local noon.")
+                .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 5)
+            ForEach(periods) { period in
+                let day = period.first
+                let style = dateStyle(zone: plan.zone)
+                let date = day.date.formatted(style)
+                let label = day == period.last ? date : "\(date) to \(period.last.date.formatted(style))"
+                let sign = SkyAhead.shared.SIGNS[day.sign]
+                let houseName = day.house.map { SkyAhead.shared.ordinal(n: Int32($0)) }
+                let theme = day.house.map { SkyAhead.shared.HOUSE_THEMES[$0 - 1] }
+                Hairline()
+                if canAsk {
+                    Button {
+                        guard canAsk else { return }
+                        onAsk(plan.periodQuestion(period, signName: sign, houseName: houseName, theme: theme))
+                    } label: {
+                        moonPeriodLabel(label, sign: sign, houseName: houseName, theme: theme)
+                    }
+                    .buttonStyle(.orbitaraRowPress)
+                    .accessibilityHint("Opens an editable draft in Ask")
+                } else {
+                    moonPeriodLabel(label, sign: sign, houseName: houseName, theme: theme)
+                }
+            }
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func moonPeriodLabel(_ dates: String, sign: String, houseName: String?, theme: String?) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(dates).textStyle(.todayCaption).foregroundStyle(.gold)
+                Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
+                if let houseName, let theme {
+                    Text("\(houseName) house · \(theme)").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if canAsk {
+                Image(systemName: "chevron.right").foregroundStyle(.gold).accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 }
 
@@ -337,7 +451,7 @@ struct MoonRitualPage: View {
         .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Moon ritual")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPro) { PaywallView(reason: .general) }
+        .sheet(isPresented: $showPro) { PaywallView(reason: .moonRitual) }
         .task(id: session) {
             let sign = ReaderRising.sign(for: profile)
             let zone = TimeZone.current.identifier

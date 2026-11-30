@@ -8,6 +8,12 @@ import Foundation
     static let shared = PurchaseService()
     var isPro = false
 }
+@MainActor final class ProfileStore {
+    struct Lease { let owner: String }
+    static let shared = ProfileStore()
+    var lease: Lease { Lease(owner: AuthService.shared.accountKey) }
+    func isCurrent(_ expected: Lease) -> Bool { expected.owner == lease.owner }
+}
 @MainActor enum BackendClient {
     struct Response { let status: Int; let data: Data }
     static var response: Response?
@@ -38,6 +44,9 @@ import Foundation
         state.apply(["isPremium": true, "questions": 4, "questionsAvailable": 4, "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 0])
         precondition(state.dailyQuestionsRemaining == 0 && state.questionsAvailable == 4 && state.walletQuestions == 4,
                      "Spent Pro allowance must remain distinct from usable bought/earned questions")
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        precondition(state.dailyQuestionsRemaining(on: tomorrow) == nil && state.walletQuestions == 4,
+                     "Yesterday’s Pro allowance must not carry over with the wallet")
         state.apply(["questions": true, "questionsAvailable": "5", "dailyQuestionsCap": 10, "dailyQuestionsRemaining": 11])
         precondition(state.walletQuestions == nil && state.questionsAvailable == nil && state.dailyQuestionsRemaining == nil)
         state.apply(["questions": 1.5, "dailyQuestionsRemaining": true])

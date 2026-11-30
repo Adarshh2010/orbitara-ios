@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The account's question balance and one-time packs, including extra questions for Pro readers.
 struct QuestionStoreView: View {
+    var fromAsk = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -11,6 +12,7 @@ struct QuestionStoreView: View {
     @State private var working = false
     @State private var message: String?
     @State private var showsPro = false
+    @State private var proSession: ProfileSessionLease?
     @State private var completedPurchase = false
     @State private var selected: QuestionPack?
 
@@ -34,21 +36,14 @@ struct QuestionStoreView: View {
                                 .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                         } else if store.hasPendingQuestionPurchase {
                             pendingPurchase
+                        } else if completedPurchase {
+                            PrimaryPill(fromAsk ? "Back to Ask" : "Done") { dismiss() }
                         } else {
-                            packChoices
-                            if !AccountPresentation.shared.isPremium {
-                                Button { showsPro = true } label: {
-                                    HStack(spacing: 12) {
-                                        Text("Explore Orbitara Pro").textStyle(.todayBody)
-                                        Spacer(minLength: 0)
-                                        Image(systemName: "arrow.right").accessibilityHidden(true)
-                                    }
-                                    .foregroundStyle(.inkSecondary)
-                                    .frame(maxWidth: .infinity, minHeight: 48)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain).disabled(working || store.checkoutInProgress)
+                            if !AccountPresentation.shared.isPremium,
+                               AccountPresentation.shared.walletQuestions != nil {
+                                proOption
                             }
+                            packChoices
                         }
 
                         if let message {
@@ -82,13 +77,22 @@ struct QuestionStoreView: View {
             }
             .navigationTitle("Questions").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(working) } }
-            .sheet(isPresented: $showsPro) { PaywallView(reason: .questions) }
+            .sheet(isPresented: $showsPro, onDismiss: closeProPlans) { PaywallView(reason: .questions, fromAsk: fromAsk) }
             .task(id: AuthService.shared.accountKey) {
+                let lease = ProfileStore.shared.lease
                 if AuthService.shared.isSignedIn {
                     await store.bind(uid: AuthService.shared.accountKey)
-                    _ = await store.checkPendingQuestions()
+                    guard !Task.isCancelled, ProfileStore.shared.isCurrent(lease) else { return }
+                    let hadReceipt = store.hasQuestionReceipt
+                    let synced = await store.checkPendingQuestions()
+                    guard !Task.isCancelled, ProfileStore.shared.isCurrent(lease) else { return }
+                    if synced, hadReceipt {
+                        completedPurchase = true
+                        message = "Your questions are ready."
+                    }
                 }
                 await store.loadPackages()
+                guard !Task.isCancelled, ProfileStore.shared.isCurrent(lease) else { return }
                 selectAvailablePack()
             }
             .onChange(of: store.questionPackages.keys.sorted()) { selectAvailablePack() }
@@ -97,14 +101,53 @@ struct QuestionStoreView: View {
                 message = nil
                 completedPurchase = false
                 selected = nil
+                proSession = nil
+                showsPro = false
             }
         }
         .interactiveDismissDisabled(working)
         .modifier(PaywallTelemetryModifier(surface: .credits, trigger: .credits, entitled: AccountPresentation.shared.isPremium || completedPurchase, converted: completedPurchase))
     }
 
+    private var proOption: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Orbitara Pro").textStyle(.editorialTitle).accessibilityAddTraits(.isHeader)
+            Text("\(ProBenefits.questionAllowance), Deep Readings and your full weekly forecast.")
+                .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let monthly = store.packages.first(where: { $0.packageType == .monthly }) {
+                Text("\(monthly.storeProduct.localizedPriceString) per month")
+                    .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+            }
+            Button {
+                proSession = ProfileStore.shared.lease
+                showsPro = true
+            } label: {
+                HStack(spacing: 10) {
+                    Text("View Pro plans").textStyle(.todayBody.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(.gold)
+            .disabled(working || store.checkoutInProgress)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline))
+    }
+
+    private func closeProPlans() {
+        let session = proSession
+        proSession = nil
+        if let session, ProfileStore.shared.isCurrent(session), AccountState.shared.serverPremium {
+            dismiss()
+        }
+    }
+
     private var canShowCheckout: Bool {
-        AuthService.shared.isSignedIn && !store.hasPendingQuestionPurchase && !store.questionPackages.isEmpty
+        AuthService.shared.isSignedIn && !completedPurchase && !store.hasPendingQuestionPurchase && !store.questionPackages.isEmpty
     }
     private var lowestPricePack: QuestionPack? {
         guard !store.loadingPackages else { return nil }
@@ -118,7 +161,7 @@ struct QuestionStoreView: View {
 
     private var packChoices: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Add a question pack").textStyle(.todayBody.weight(.semibold))
+            Text("One-time question packs").textStyle(.todayBody.weight(.semibold))
                 .accessibilityAddTraits(.isHeader).padding(.bottom, 14)
             Hairline()
             ForEach(QuestionPack.allCases) { pack in
@@ -215,11 +258,17 @@ struct QuestionStoreView: View {
         guard !working, !store.checkoutInProgress else { return }
         working = true
         let lease = ProfileStore.shared.lease
+        let hadReceipt = store.hasQuestionReceipt
         Task {
             let synced = await store.checkPendingQuestions()
             guard ProfileStore.shared.isCurrent(lease) else { return }
             working = false
-            message = synced ? "Your balance is up to date." : "We couldn’t confirm your questions yet. Please check again shortly, or contact support."
+            if synced, hadReceipt {
+                completedPurchase = true
+                message = "Your questions are ready."
+            } else {
+                message = synced ? "Your balance is up to date." : "We couldn’t confirm your questions yet. Please check again shortly, or contact support."
+            }
         }
     }
 }
@@ -231,21 +280,25 @@ private struct QuestionBalanceSummary: View {
         if let cap = account.dailyQuestionsCap, cap > 0 { return "\(remaining) of \(cap) left" }
         return "\(remaining) left"
     }
+    private var availableNow: String {
+        if account.isPremium && (!account.serverPremium || account.dailyQuestionsRemaining == nil) { return "Not confirmed" }
+        return account.questionsAvailable.map(String.init) ?? "Not confirmed"
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LabeledContent("Available now", value: account.questionsAvailable.map(String.init) ?? "Not confirmed")
+            LabeledContent("Available now", value: availableNow)
                 .textStyle(.todayBody.weight(.semibold))
             if account.isPremium { LabeledContent("Pro today", value: proRemaining).textStyle(.todayBody) }
             LabeledContent("Bought and earned", value: account.walletQuestions.map(String.init) ?? "Not confirmed")
                 .textStyle(.todayBody)
             VStack(alignment: .leading, spacing: 8) {
                 if account.isPremium {
-                    Text("Pro questions are used first. Your daily allowance resets at midnight and doesn't roll over.")
+                    Text("Your daily Pro questions are used first. Unused Pro questions don’t roll over.")
                     if !account.serverPremium || account.dailyQuestionsRemaining == nil {
                         Text("Today's Pro allowance hasn't been confirmed yet. Check your balance again to refresh it.")
                     }
                 }
-                Text("Bought and earned questions don't expire. With Pro, they're used after your daily allowance.")
+                Text("Bought and earned questions don’t expire.")
             }
             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)

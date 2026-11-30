@@ -77,7 +77,19 @@ nonisolated struct ProductEvent: Equatable, Sendable {
         let label = ["General", "Love", "Career", "Money", "Health", "Family", "Growth", "Timing"].first { $0 == category } ?? "General"
         return Self("question_asked", ["category": .text(label), "question_length": .integer(max(0, min(10000, length)))], ops: OpsEvent(.ask))
     }
-    static func answer(milliseconds: Int) -> Self { Self("answer_received", ["response_time_ms": .integer(max(0, min(600000, milliseconds)))]) }
+    static func answer(milliseconds: Int, followUp: Bool) -> Self {
+        Self("answer_received", ["response_time_ms": .integer(max(0, min(600000, milliseconds)))],
+             ops: OpsEvent(followUp ? .askFollowUpAnswered : .askAnswered))
+    }
+    enum AskProStart: CaseIterable { case trial, paid, unclassified }
+    static func askProStarted(_ kind: AskProStart) -> Self {
+        let step: OpsEvent.Name = switch kind {
+        case .trial: .askProTrialStarted
+        case .paid: .askProPaidStarted
+        case .unclassified: .askProActivated
+        }
+        return Self(step.rawValue, ops: OpsEvent(step))
+    }
     static func journalSaved(created: Bool) -> Self { Self(created ? "journal_entry_created" : "journal_entry_updated", ops: OpsEvent(.journal)) }
     static func notification(_ kind: TelemetryNotificationKind, source: TelemetryNotificationSource,
                              slot: TelemetryNotificationSlot, campaign: TelemetryCampaignID? = nil) -> Self {
@@ -148,6 +160,8 @@ nonisolated struct PaywallVisit: Sendable {
 nonisolated struct OpsEvent: Codable, Equatable, Sendable {
     enum Name: String, Codable, CaseIterable, Sendable {
         case firstOpen = "first_open", sessionStart = "session_start", signup, birthProfile = "birth_profile", firstInsight = "first_insight", ask
+        case askAnswered = "ask_answered", askFollowUpAnswered = "ask_followup_answered"
+        case askProActivated = "ask_pro_activated", askProTrialStarted = "ask_pro_trial_started", askProPaidStarted = "ask_pro_paid_started"
         case dailyCard = "daily_card", chart = "chart_viewed", tarot, compatibility, journal, palmistry, featureUsed = "feature_used"
         case paywallViewed = "paywall_viewed", paywallDismissed = "paywall_dismissed", checkoutStarted = "checkout_started", checkoutCancelled = "checkout_cancelled", purchase, purchaseFailed = "purchase_failed", restorePurchases = "restore_purchases"
         case readingStarted = "reading_started", readingCompleted = "reading_completed"

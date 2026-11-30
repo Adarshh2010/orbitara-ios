@@ -39,6 +39,12 @@ struct JournalReader: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                if current.isSavedReading {
+                    Button("Ask a follow-up", systemImage: "bubble.left") { onTalk(current) }
+                        .textStyle(.todayCaption.weight(.medium))
+                        .frame(minHeight: 44)
+                        .accessibilityHint("Opens an editable draft in Ask")
+                }
                 HStack(spacing: 16) {
                     Button { move(-1) } label: {
                         Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -62,9 +68,9 @@ struct JournalReader: View {
                                 if store.hasDraft(for: current.id) {
                                     Button("Discard draft", role: .destructive) { onDiscardDraft(current) }
                                 }
+                                Button("Talk it through", systemImage: "bubble.left") { onTalk(current) }
+                                    .accessibilityHint("Opens an editable draft in Ask")
                             }
-                            Button("Talk it through", systemImage: "bubble.left") { onTalk(current) }
-                                .accessibilityHint("Opens an editable draft in Ask")
                             Button("Delete entry", systemImage: "trash", role: .destructive) { onDelete(current) }
                         } label: {
                             Image(systemName: "ellipsis")

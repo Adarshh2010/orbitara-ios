@@ -99,6 +99,8 @@ struct TrialPromoView: View {
     private static let headlineStyle = OrbitaraTextStyle(face: .serif, weight: .regular, size: 42, lineHeight: 45, tracking: -0.7)
     private var scrollsFooter: Bool { dynamicTypeSize >= .xxLarge }
     private var ownsSession: Bool { ProfileStore.shared.isCurrent(session) }
+    private var readyToContinue: Bool { succeeded || (ownsSession && AccountState.shared.serverPremium) }
+    private var activationPending: Bool { ownsSession && !readyToContinue && store.needsProActivation }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -163,9 +165,13 @@ struct TrialPromoView: View {
             .ignoresSafeArea()
         }
         .tint(.gold)
+        .task {
+            guard ownsSession, AuthService.shared.isSignedIn else { return }
+            await AccountState.shared.refresh()
+        }
         .interactiveDismissDisabled(working)
         .fullScreenCover(isPresented: $showsWelcome, onDismiss: { if finishedWelcome { onClose() } }) {
-            ProConfirmationView { finishedWelcome = true; showsWelcome = false }
+            ProConfirmationView(continueTitle: "Continue") { finishedWelcome = true; showsWelcome = false }
         }
         .onChange(of: ProfileStore.shared.lease) { showsWelcome = false; finishedWelcome = false; succeeded = false; message = nil }
         .modifier(PaywallTelemetryModifier(surface: .subscription, trigger: .chart, entitled: AccountPresentation.shared.isPremium, converted: succeeded))
@@ -193,7 +199,7 @@ struct TrialPromoView: View {
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.gold.opacity(0.45), lineWidth: 1))
             Spacer()
-            Button(succeeded ? "Continue" : "Stay on free") { stayOnFree() }
+            Button(readyToContinue ? "Continue" : activationPending ? "Done" : "Stay on free") { stayOnFree() }
                 .textStyle(.todayCaption.size(13))
                 .foregroundStyle(.inkSecondary)
                 .frame(minHeight: 44)
@@ -206,30 +212,41 @@ struct TrialPromoView: View {
     }
 
     private var footer: some View {
+        Group {
+            if activationPending {
+                ProActivationFooter(working: working, message: message, onCheck: checkActivation)
+            } else {
+                checkoutFooter
+            }
+        }
+        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var checkoutFooter: some View {
         VStack(spacing: 0) {
             Hairline()
             VStack(spacing: 0) {
                 if let message {
                     Text(message)
                         .textStyle(.todayCaption.size(12))
-                        .foregroundStyle(succeeded ? Color.inkSecondary : Color.red)
+                        .foregroundStyle(readyToContinue ? Color.inkSecondary : Color.red)
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 8)
                 }
-                Button { succeeded ? onClose() : start() } label: {
+                Button { readyToContinue ? onClose() : start() } label: {
                     HStack(spacing: 10) {
                         if working { ProgressView().tint(.inkSecondary) }
-                        Text(working ? "Opening checkout…" : succeeded ? "Continue" : "Start my free trial")
+                        Text(working ? "Opening checkout…" : readyToContinue ? "Continue" : "Start my free trial")
                     }
                     .textStyle(.todayBody.size(16).weight(.semibold))
-                    .foregroundStyle(canStart || succeeded ? Color.primaryInk : Color.inkSecondary)
+                    .foregroundStyle(canStart || readyToContinue ? Color.primaryInk : Color.inkSecondary)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(canStart || succeeded ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
+                    .background(canStart || readyToContinue ? Color.primaryFill : Color.primaryFill.opacity(0.2), in: Capsule())
                 }
                 .buttonStyle(.orbitaraPress)
                 .buyGlow(active: canStart && !working && !succeeded)
-                .disabled(working || !(canStart || succeeded))
-                if !succeeded {
+                .disabled(working || !(canStart || readyToContinue))
+                if !readyToContinue {
                     Button("See all plans", action: onSeePlans)
                         .textStyle(.todayBody.size(14).weight(.semibold))
                         .foregroundStyle(.gold)
@@ -237,7 +254,7 @@ struct TrialPromoView: View {
                         .disabled(working)
                 }
                 VStack(spacing: 4) {
-                    Text(succeeded ? "Orbitara Pro is active on your account." : terms.disclosure)
+                    Text(readyToContinue ? "Orbitara Pro is active on your account." : terms.disclosure)
                         .textStyle(.todayCaption.size(11))
                         .foregroundStyle(.inkMuted)
                         .multilineTextAlignment(.center)
@@ -255,17 +272,17 @@ struct TrialPromoView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
         }
-        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
     }
 
     private var canStart: Bool {
-        ownsSession && AuthService.shared.isSignedIn && package != nil && !working && !store.checkoutInProgress && !succeeded
+        ownsSession && AuthService.shared.isSignedIn && package != nil && !working && !store.checkoutInProgress &&
+            !readyToContinue && !activationPending
     }
 
     private func stayOnFree() {
         guard !working else { return }
         // Closing an offer is not the moment to ask for a rating.
-        if !succeeded { EngagementStore.shared.noteSetback() }
+        if !readyToContinue && !activationPending { EngagementStore.shared.noteSetback() }
         onClose()
     }
 
@@ -285,10 +302,30 @@ struct TrialPromoView: View {
                 showsWelcome = true
                 message = "Orbitara Pro is active on your account."
                 await TrialReminder.schedule(startedAt: started, terms: terms)
+            case .pending:
+                await TrialReminder.schedule(startedAt: started, terms: terms)
             case .cancelled:
                 break
             case .failure(let text):
                 message = text
+            }
+        }
+    }
+
+    private func checkActivation() {
+        guard activationPending, !working, !store.checkoutInProgress else { return }
+        working = true
+        message = nil
+        let expected = session
+        Task {
+            let enabled = await store.checkProActivation(expected: expected)
+            working = false
+            guard ProfileStore.shared.isCurrent(expected) else { return }
+            if enabled {
+                succeeded = true
+                showsWelcome = true
+            } else {
+                message = "Pro is still syncing. You can check again in a moment."
             }
         }
     }

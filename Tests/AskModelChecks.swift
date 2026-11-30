@@ -1,5 +1,14 @@
 import Foundation
 
+@MainActor final class EngagementStore {
+    static let shared = EngagementStore()
+    func noteSetback() {}
+}
+
+@MainActor enum AskSuggestionMemory {
+    static func remember(_ questions: [String]) {}
+}
+
 @MainActor enum DailyLoopRuntime {
     static var onRecord: (() -> Void)?
     static func questionConsent(expected: ProfileSessionLease) -> UUID? { nil }
@@ -142,7 +151,9 @@ import Foundation
         let retry = fresh { measurement in
             switch measurement {
             case .started(let owner, _, let length): precondition(owner == "reader" && length > 0); startedMeasurements += 1
-            case .completed(let owner, let milliseconds): precondition(owner == "reader" && milliseconds >= 0); completedMeasurements += 1
+            case .completed(let owner, let milliseconds, let followUp):
+                precondition(owner == "reader" && milliseconds >= 0 && !followUp)
+                completedMeasurements += 1
             }
         }
         BackendClient.replies = [nil, reply(200)]
@@ -177,6 +188,17 @@ import Foundation
         let completion = retry.completedReading
         retry.retry(); precondition(retry.completedReading == completion, "A retry cannot emit another completed moment")
         precondition(startedMeasurements == 1 && completedMeasurements == 1, "Ask retries must report one intent and one real completion")
+
+        let releasedWithWait = fresh()
+        BackendClient.onSend = {
+            let id = BackendClient.requests.last!["requestId"] as! String
+            BackendClient.replies = [.init(status: 503, data: Data("{\"code\":\"ask_released\",\"requestId\":\"\(id)\"}".utf8), retryAfterSeconds: 5)]
+        }
+        releasedWithWait.submit(profile: profile, question: "What should I focus on?")
+        await finish(releasedWithWait)
+        precondition(releasedWithWait.notice?.retryAt != nil && releasedWithWait.notice?.text.contains("returned the credit") == true)
+        releasedWithWait.retry()
+        precondition(BackendClient.requests.count == 1, "A returned request must respect the retry delay")
 
         let released = fresh()
         BackendClient.onSend = {
@@ -384,11 +406,38 @@ import Foundation
         intimacy.submit(profile: profile, question: "A question")
         precondition(intimacy.notice?.kind == .allowance && BackendClient.requests.isEmpty)
         let long = fresh()
-        long.submit(profile: profile, question: Array(repeating: "word", count: 301).joined(separator: " "))
-        precondition(long.notice?.kind == .configuration && BackendClient.requests.isEmpty)
+        let fullDraft = Array(repeating: "word", count: 301).joined(separator: "\u{00A0}")
+        long.draft = fullDraft
+        long.submit(profile: profile)
+        precondition(long.notice?.kind == .configuration && BackendClient.requests.isEmpty && long.draft == fullDraft)
+        AccountState.shared.isPremium = true
+        BackendClient.replies = [reply(200)]
+        long.submit(profile: profile)
+        await finish(long)
+        precondition(BackendClient.requests.first?["prompt"] as? String == fullDraft, "Pro must send the whole draft without rewriting it")
         let unicode = fresh()
+        AccountState.shared.isPremium = true
         unicode.submit(profile: profile, question: String(repeating: "👩🏾‍🚀", count: 1_000))
         precondition(unicode.notice?.kind == .configuration && BackendClient.requests.isEmpty)
+
+        let expiredDeep = fresh()
+        AccountState.shared.isPremium = true
+        expiredDeep.deepAnalysis = true
+        let proRequired = try! JSONSerialization.data(withJSONObject: ["code": "deep_pro_required"])
+        BackendClient.replies = [.init(status: 403, data: proRequired), reply(200)]
+        BackendClient.onSend = { AccountState.shared.isPremium = false }
+        expiredDeep.submit(profile: profile, question: "What comes next for my career?")
+        await finish(expiredDeep)
+        precondition(expiredDeep.hasPendingRecovery)
+        precondition(expiredDeep.notice?.text.contains("you haven’t used a question") == true)
+        precondition(!expiredDeep.canContinueAfterFunding)
+        AccountState.shared.isPremium = true
+        precondition(expiredDeep.canContinueAfterFunding)
+        expiredDeep.retry()
+        await finish(expiredDeep)
+        precondition(BackendClient.requests.count == 2)
+        precondition(BackendClient.requests.allSatisfy { $0["depth"] as? String == "deep" })
+        precondition(BackendClient.requests[0]["requestId"] as? String == BackendClient.requests[1]["requestId"] as? String)
 
         for (status, kind) in [(401, AskNotice.Kind.retry), (402, .allowance), (403, .allowance), (409, .retry), (429, .retry), (503, .retry)] {
             let model = fresh(); BackendClient.replies = [reply(status)]
@@ -399,11 +448,28 @@ import Foundation
 
         let capped = fresh()
         AccountState.shared.isPremium = true
+        AccountState.shared.questionsAvailable = 0
         BackendClient.replies = [.init(status: 429, data: Data(#"{"code":"pro_daily_cap"}"#.utf8))]
         capped.submit(profile: profile, question: "Keep my original question")
         await finish(capped)
         precondition(capped.notice?.kind == .dailyCap && capped.hasPendingRecovery)
         precondition(capped.notice?.retryAt == nil)
+        precondition(!capped.canContinueAfterFunding)
+
+        let topUp = fresh()
+        AccountState.shared.questionsAvailable = 0
+        BackendClient.replies = [reply(402), reply(200)]
+        topUp.submit(profile: profile, question: "Keep the question I opened the wallet for")
+        await finish(topUp)
+        precondition(topUp.hasPendingRecovery && !topUp.canContinueAfterFunding)
+        AccountState.shared.questionsAvailable = 4
+        precondition(topUp.canContinueAfterFunding && BackendClient.requests.count == 1,
+                     "Adding questions must wait for the reader to continue")
+        topUp.retry(); await finish(topUp)
+        precondition(BackendClient.requests.count == 2)
+        precondition(BackendClient.requests[0]["requestId"] as? String == BackendClient.requests[1]["requestId"] as? String)
+        precondition(BackendClient.requests[0]["prompt"] as? String == BackendClient.requests[1]["prompt"] as? String)
+        precondition(topUp.completedReading != nil && !topUp.hasPendingRecovery)
 
         let throttled = fresh()
         BackendClient.replies = [.init(status: 429, data: Data("{}".utf8), retryAfterSeconds: 1), reply(200)]
@@ -433,7 +499,11 @@ import Foundation
         history.setCategory("Love"); precondition(history.messages.isEmpty)
         history.setCategory("Growth"); precondition(history.messages.count == 12)
 
-        let reread = fresh(); AccountState.shared.isPremium = true
+        var followUpMeasurements: [Bool] = []
+        let reread = fresh {
+            if case .completed(_, _, let followUp) = $0 { followUpMeasurements.append(followUp) }
+        }
+        AccountState.shared.isPremium = true
         BackendClient.replies = [reply(200), reply(200), reply(200), reply(200)]
         reread.submit(profile: profile, question: "What is holding me back at work?")
         await finish(reread)
@@ -455,6 +525,7 @@ import Foundation
         reread.submitDeeper(profile: profile, messageID: reread.messages.last!.id)
         await finish(reread)
         precondition(BackendClient.requests.last?["depth"] as? String == "deep" && reread.deepAnalysis)
+        precondition(followUpMeasurements == [false, false, true, false], "Re-reading the same question is not a new follow-up")
 
         let generalLove = fresh(); generalLove.setCategory("Love")
         BackendClient.replies = [reply(200)]

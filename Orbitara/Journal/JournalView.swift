@@ -16,6 +16,7 @@ struct JournalView: View {
     @State private var spotlightID: String?
     @State private var pagesMode = PagesMode.spotlight
     @State private var pageFilter = JournalPagePolicy.Filter()
+    @State private var listResetID = 0
     @State private var justSavedID: String?
     @State private var pendingReader: JournalDraftRequest?
     @AppStorage("orbitara.journal.theme") private var themeKey = JournalTheme.yourDay.rawValue
@@ -25,6 +26,7 @@ struct JournalView: View {
 
     private var theme: JournalTheme { JournalTheme(rawValue: themeKey) ?? .yourDay }
     private var prompt: String { theme.question(on: .now, offset: promptOffset) }
+    private var showingSavedReadings: Bool { pagesMode == .all && pageFilter.kind == .readings }
 
     var body: some View {
         let lease = ProfileStore.shared.lease
@@ -60,13 +62,13 @@ struct JournalView: View {
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                             .listRowBackground(Color.clear)
                     }
-                    if store.hasNewDraft {
+                    if !showingSavedReadings && store.hasNewDraft {
                         draftCard
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 16, trailing: 24))
                     }
-                    ForEach(store.orphanedDraftIDs, id: \.self) { id in
+                    ForEach(showingSavedReadings ? [] : store.orphanedDraftIDs, id: \.self) { id in
                         Button {
                             open(originalID: id, prompt: "")
                         } label: {
@@ -75,15 +77,17 @@ struct JournalView: View {
                         }
                         .listRowBackground(Color.clear)
                     }
-                    daily
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 28, trailing: 24))
+                    if !showingSavedReadings {
+                        daily
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 28, trailing: 24))
+                    }
                     pagesHeader
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 4, trailing: 24))
-                    if store.entries.isEmpty {
+                    if store.entries.isEmpty && !showingSavedReadings {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("A thought, a day, something to remember.")
                                 .textStyle(.todayReading.size(21, lineHeight: 30))
@@ -120,6 +124,14 @@ struct JournalView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .id(listResetID)
+            .onChange(of: router.savedReadingsRequest, initial: true) {
+                guard router.takeSavedReadingsRequest(for: ProfileStore.shared.lease) else { return }
+                reading = nil
+                pagesMode = .all
+                pageFilter = .init(kind: .readings)
+                listResetID += 1
+            }
             .background {
                 ZStack {
                     Color.canvas
@@ -227,7 +239,9 @@ struct JournalView: View {
         .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 6, trailing: 24))
 
         if matches.isEmpty {
-            Text("No entries match your search.")
+            Text(pageFilter.kind == .readings && pageFilter.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                 ? "When you save an answer in Ask, it appears here."
+                 : "No entries match your search.")
                 .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         }
@@ -512,7 +526,7 @@ private struct JournalEntryRow: View {
             .accessibilityValue(String(entry.content.prefix(240)))
             .accessibilityHint("Opens the full entry")
             Button(action: onTalk) {
-                Text("Talk it through")
+                Text(entry.isSavedReading ? "Ask a follow-up" : "Talk it through")
                     .textStyle(.todayCaption.weight(.medium))
                     .foregroundStyle(.gold)
                     .padding(.vertical, 6)

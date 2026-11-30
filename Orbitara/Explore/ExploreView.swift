@@ -380,7 +380,7 @@ struct ExploreView: View {
             SkyAheadPage(profile: profile, onAsk: router.askDraft)
         case .yourWeek:
             YourWeekPage(profile: profile, onPractice: { router.wellnessPage = $0; consumeWellnessPage() },
-                         onWrite: { router.writeAbout($0) })
+                         onWrite: { router.writeAbout($0) }, onAsk: router.askDraft)
         case .moonRitual:
             MoonRitualPage(profile: profile, onPractice: { router.wellnessPage = $0; consumeWellnessPage() },
                            onWrite: { router.writeAbout($0) })

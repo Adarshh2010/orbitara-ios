@@ -83,7 +83,7 @@ struct SoundView: View {
         .background(Color.canvas.ignoresSafeArea())
         .tint(.gold)
         .sheet(item: $panel) { sheet($0) }
-        .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
+        .sheet(isPresented: $paywall) { PaywallView(reason: .sound) }
         .task(id: audio.isPlaying) {
             while audio.isPlaying, !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }

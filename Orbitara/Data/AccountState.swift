@@ -25,7 +25,11 @@ final class AccountState {
     private var storedDailyQuestionsCap: Int?
     var dailyQuestionsCap: Int? { isCurrent ? storedDailyQuestionsCap : nil }
     private var storedDailyQuestionsRemaining: Int?
-    var dailyQuestionsRemaining: Int? { isCurrent ? storedDailyQuestionsRemaining : nil }
+    private var dailyBalanceDate: Date?
+    var dailyQuestionsRemaining: Int? { dailyQuestionsRemaining(on: .now) }
+    func dailyQuestionsRemaining(on date: Date) -> Int? {
+        isCurrent && dailyBalanceDate == Calendar.current.startOfDay(for: date) ? storedDailyQuestionsRemaining : nil
+    }
     private var storedCompatibilityReportsAvailable: Int?
     var compatibilityReportsAvailable: Int? { isCurrent ? storedCompatibilityReportsAvailable : nil }
     private var storedCompatibilityReportsGranted: Int?
@@ -78,6 +82,7 @@ final class AccountState {
         storedQuestionsAvailable = count(json["questionsAvailable"]) ?? questions
         storedDailyQuestionsCap = count(json["dailyQuestionsCap"])
         storedDailyQuestionsRemaining = count(json["dailyQuestionsRemaining"])
+        dailyBalanceDate = Calendar.current.startOfDay(for: .now)
         if let cap = storedDailyQuestionsCap, let remaining = storedDailyQuestionsRemaining, remaining > cap {
             storedDailyQuestionsRemaining = nil
         }
@@ -104,6 +109,7 @@ final class AccountState {
         storedWalletQuestions = nil
         storedDailyQuestionsCap = nil
         storedDailyQuestionsRemaining = nil
+        dailyBalanceDate = nil
         storedCompatibilityReportsAvailable = nil
         storedCompatibilityReportsGranted = nil
         storedReferralBonusesPaid = nil

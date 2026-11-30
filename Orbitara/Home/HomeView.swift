@@ -134,6 +134,8 @@ struct HomeView: View {
                             let chart = chartModel.current(for: profile)
                             ObservatorySignature(surface: .today, calculation: chart?.calculation, chartNote: chart?.note)
                                 .padding(.top, 6)
+                            SectionBreak()
+                            weekEntry
                             if personFirst {
                                 SectionBreak()
                                 TodayPersonCard(yourSign: sunSign) { router.askDraft($0, topic: "Love") }
@@ -204,7 +206,7 @@ struct HomeView: View {
                 }
             }
             .overlay(alignment: .top) { compactBar }
-            .background { HomeOfferHost(profile: profile, sign: sign) }
+            .background { HomeOfferHost(profile: profile) }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $moonHistory) { MoonHistoryView(history: $0, onAsk: router.ask) }
             .appliesNavigationInset()
@@ -313,6 +315,25 @@ struct HomeView: View {
     }
 
     // MARK: Moon
+
+    private var weekEntry: some View {
+        Button { router.open(.week) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your week").textStyle(.editorialTitle).foregroundStyle(.ink)
+                    Text("See the next seven days in your chart")
+                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.inkMuted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private var moonSection: some View {
         MoonCardView(sky: eveningMoon, onAsk: router.ask, onHistory: openMoonHistory)

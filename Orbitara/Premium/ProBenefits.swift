@@ -14,7 +14,7 @@ nonisolated enum ProBenefits {
     /// Android also lists no wait, longer questions and a free streak restore;
     /// add those here only when the iPhone app enforces them.
     static var inventory: [String] {
-        [questionAllowance, "Deep Readings", "Intimacy questions", chartReadings,
+        [questionAllowance, "Deep Readings", "Longer questions with more context", "Intimacy questions", chartReadings,
          "Three-card tarot", "Full palm reading: life line and mounts",
          "Numerology: Life Path, Soul Urge and Destiny", "Every sound frequency",
          skyAhead, "Your full week and every New and Full Moon ritual", "And many more"]

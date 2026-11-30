@@ -4,6 +4,7 @@ import Observation
 enum OfferKind: String, Codable, CaseIterable, Identifiable {
     case notifications = "NOTIFICATIONS", pro = "PRO", packs = "PACKS", birthChart = "BIRTH_CHART", compatibility = "COMPATIBILITY", invite = "INVITE"
     var id: String { rawValue }
+    var isHomeInvitation: Bool { self == .notifications || self == .invite }
 }
 struct OfferCounter: Codable {
     var visits = 0; var nextAt = 2; var last: OfferKind?; var invitedAt: Int64 = 0
@@ -28,6 +29,11 @@ struct OfferCounter: Codable {
 struct OfferHoldings: Codable {
     let notificationsOn: Bool; let isPro: Bool; let hasBirthChart: Bool; let hasCompatibilityReport: Bool
     var blocked: [OfferKind] = []
+
+    static func homeInvitations(notificationsOn: Bool) -> Self {
+        Self(notificationsOn: notificationsOn, isPro: false, hasBirthChart: false,
+             hasCompatibilityReport: false, blocked: OfferKind.allCases.filter { !$0.isHomeInvitation })
+    }
 }
 struct OfferPlan: Decodable { let state: OfferCounter; let offer: OfferKind? }
 struct SharePromptCounter: Codable { var lastShown: Int64 = 0; var shows = 0; var dismissals = 0; var shared = false }

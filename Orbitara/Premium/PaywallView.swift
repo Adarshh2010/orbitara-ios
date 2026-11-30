@@ -8,19 +8,24 @@ import SwiftUI
 struct PaywallView: View {
     /// Why the paywall opened, which picks its headline.
     enum Reason {
-        case general, onboarding, deepReading, intimacy, tarot, questions, palm, numerology, chart
+        case general, onboarding, deepReading, intimacy, tarot, questions, palm, numerology, chart, week, longerQuestions, skyAhead, moonRitual, sound
 
         var headline: String {
             switch self {
             case .general: "Everything your\nchart can answer."
             case .onboarding: "Get to know\nyour whole chart."
-            case .deepReading: "There’s more\nto your question."
+            case .deepReading: "See what changes\nthe reading."
             case .intimacy: "Understand how\nyou connect."
             case .tarot: "One question.\nA wider perspective."
             case .questions: "There’s more\nto your question."
             case .palm: "Your palm,\na closer reading."
             case .numerology: "Go deeper into\nyour numbers."
             case .chart: "Read the rest\nof your birth chart."
+            case .week: "Read the rest\nof your week."
+            case .longerQuestions: "Room for the\nwhole question."
+            case .skyAhead: "See more of\nyour sky ahead."
+            case .moonRitual: "Read the rest\nof your Moon ritual."
+            case .sound: "Find the right\nsound for today."
             }
         }
 
@@ -28,13 +33,18 @@ struct PaywallView: View {
             switch self {
             case .general: "Keep exploring love, work and what comes next with Orbitara Pro."
             case .onboarding: "Ask about the chart you just discovered, with more questions and deeper readings."
-            case .deepReading: "Longer answers with more personal context."
+            case .deepReading: "Ask about the same situation and see which chart factors carry the most weight. A Deep Reading uses one of your Ask questions."
             case .intimacy: "Explore your relationship questions with deeper, personal readings."
             case .tarot: "Open the three-card spread, with more ways to explore what’s on your mind."
             case .questions: "Keep exploring love, work and what comes next with Orbitara Pro."
             case .palm: "Open the life line and mounts chapters alongside your heart and head reading."
             case .numerology: "Explore each number’s turning point, a practice to try, and how your three numbers fit together."
             case .chart: "Explore the written readings for every planet and house, alongside your chart’s placements."
+            case .week: "See seven days of Moon placements, the week’s transits and a journal prompt."
+            case .longerQuestions: "Give your question more context. Pro supports longer drafts, and yours will be waiting when you return."
+            case .skyAhead: "See the next two years of changes in your chart and ask about any date."
+            case .moonRitual: "Open all three steps for the next New or Full Moon in your chart."
+            case .sound: "Open every frequency in the sound library."
             }
         }
     }
@@ -42,6 +52,7 @@ struct PaywallView: View {
     var reason: Reason = .general
     var onClose: (() -> Void)? = nil
     var onboardingProfile: UserProfile? = nil
+    var fromAsk = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -60,7 +71,7 @@ struct PaywallView: View {
     /// limit, tarot, a relationship question) keep their own words.
     private var headlineText: String {
         let focus = reason == .onboarding ? onboardingProfile?.coreFocus : ProfileStore.shared.profile?.coreFocus
-        if ![.questions, .tarot, .intimacy].contains(reason), let topic = ReaderFocus.primary(focus ?? "") {
+        if [.general, .onboarding, .palm, .numerology, .chart].contains(reason), let topic = ReaderFocus.primary(focus ?? "") {
             return ReaderFocus.paywallHeadline(topic)
         }
         return reason.headline
@@ -69,12 +80,27 @@ struct PaywallView: View {
     /// Large text keeps prices and terms in the same scroll view instead of covering the page.
     private var scrollsCheckout: Bool { dynamicTypeSize >= .xxLarge }
     private var ownsSession: Bool { ProfileStore.shared.isCurrent(session) }
-    private var alreadyPro: Bool { ownsSession && AccountState.shared.isPremium }
+    private var alreadyPro: Bool { ownsSession && AccountState.shared.serverPremium }
     private var readyToContinue: Bool { succeeded || alreadyPro }
+    private var activationPending: Bool { ownsSession && !readyToContinue && store.needsProActivation }
+    private var welcomeAction: String {
+        switch reason {
+        case .general: "Start asking"
+        case .onboarding: "Continue"
+        case .week, .skyAhead: "Back to my forecast"
+        case .moonRitual: "Back to my ritual"
+        case .sound: "Back to Sound"
+        case .longerQuestions: "Back to my draft"
+        case .deepReading: "Back to Ask"
+        case .questions: fromAsk ? "Back to Ask" : "Continue"
+        case .chart: "Back to my chart"
+        case .intimacy, .tarot, .palm, .numerology: "Back to my reading"
+        }
+    }
 
     private func close() {
         // A paywall closed without buying is not the moment to ask for a rating.
-        if !readyToContinue { EngagementStore.shared.noteSetback() }
+        if !readyToContinue && !activationPending { EngagementStore.shared.noteSetback() }
         if let onClose { onClose() } else { dismiss() }
     }
 
@@ -91,6 +117,9 @@ struct PaywallView: View {
                     Text(reason.line)
                         .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                         .padding(.top, 12)
+                    if reason == .deepReading {
+                        deepReadingExample.padding(.top, 22)
+                    }
                     Text("What Pro opens")
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 26, lineHeight: 31, tracking: 0))
                         .foregroundStyle(.ink)
@@ -142,7 +171,7 @@ struct PaywallView: View {
             if !alreadyPro, store.packages.isEmpty { await store.loadPackages() }
         }
         .task {
-            guard reason == .onboarding, ownsSession, AuthService.shared.isSignedIn else { return }
+            guard ownsSession, AuthService.shared.isSignedIn else { return }
             await AccountState.shared.refresh()
         }
         .onChange(of: store.packages.map(\.identifier), initial: true) {
@@ -151,9 +180,12 @@ struct PaywallView: View {
         }
         .interactiveDismissDisabled(working)
         .fullScreenCover(isPresented: $showsWelcome, onDismiss: {
-            if finishedWelcome { close() }
+            if finishedWelcome && ownsSession {
+                close()
+                if reason == .general { AppRouter.shared.tab = .ask }
+            }
         }) {
-            ProConfirmationView { finishedWelcome = true; showsWelcome = false }
+            ProConfirmationView(continueTitle: welcomeAction) { finishedWelcome = true; showsWelcome = false }
         }
         .onChange(of: ProfileStore.shared.lease) {
             showsWelcome = false; finishedWelcome = false; succeeded = false; message = nil
@@ -182,6 +214,7 @@ struct PaywallView: View {
 
     private var closeTitle: String {
         if readyToContinue { return "Continue" }
+        if activationPending { return "Done" }
         return reason == .onboarding ? "Continue without Pro" : "Not now"
     }
 
@@ -223,9 +256,48 @@ struct PaywallView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    private var deepReadingExample: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Eyebrow("Example question")
+                Text("Should I wait for a promotion or start applying?")
+                    .textStyle(.todayBody.weight(.semibold))
+                    .foregroundStyle(.ink)
+            }
+            exampleExcerpt("Standard reading",
+                "Start applying while you ask your manager for a clearer path. Mars sits in the part of your chart about work, so moving first suits you.")
+            Hairline()
+            exampleExcerpt("Deep Reading",
+                "Mars sits in the part of your chart about your career, so you do best when you move first. Saturn sits in the part about your daily work, which rewards steady effort over a quick jump. If your manager can name what a promotion needs and give you a date, give it that window. If the answer stays vague, look for a role with more ownership.")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1))
+    }
+
+    private func exampleExcerpt(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).textStyle(.todayCaption.weight(.semibold)).foregroundStyle(.gold)
+            Text(text).textStyle(.todayBody.size(15, lineHeight: 22)).foregroundStyle(.ink)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: - The pinned footer
 
     private var footer: some View {
+        Group {
+            if activationPending {
+                ProActivationFooter(working: working, message: message, onCheck: checkActivation)
+            } else {
+                checkoutFooter
+            }
+        }
+        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var checkoutFooter: some View {
         VStack(spacing: 0) {
             Hairline()
             VStack(spacing: 0) {
@@ -263,12 +335,12 @@ struct PaywallView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
         }
-        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
     }
 
     private var canBuy: Bool {
         ownsSession && (reason != .onboarding || AuthService.shared.isSignedIn) &&
-            !working && !store.checkoutInProgress && !store.loadingPackages && !readyToContinue && selectedPackage != nil
+            !working && !store.checkoutInProgress && !store.loadingPackages && !readyToContinue &&
+            !activationPending && selectedPackage != nil
     }
 
     private var buttonTitle: String {
@@ -480,7 +552,7 @@ struct PaywallView: View {
         message = nil
         let expected = session
         Task {
-            let outcome = await store.purchase(package, expected: expected)
+            let outcome = await store.purchase(package, expected: expected, fromAsk: fromAsk || reason == .deepReading)
             working = false
             guard ProfileStore.shared.isCurrent(expected), AuthService.shared.isSignedIn else { return }
             switch outcome {
@@ -488,10 +560,30 @@ struct PaywallView: View {
                 succeeded = true
                 showsWelcome = true
                 message = "Orbitara Pro is active on your account."
+            case .pending:
+                break
             case .cancelled:
                 break
             case .failure(let text):
                 message = text
+            }
+        }
+    }
+
+    private func checkActivation() {
+        guard activationPending, !working, !store.checkoutInProgress else { return }
+        working = true
+        message = nil
+        let expected = session
+        Task {
+            let enabled = await store.checkProActivation(expected: expected)
+            working = false
+            guard ProfileStore.shared.isCurrent(expected) else { return }
+            if enabled {
+                succeeded = true
+                showsWelcome = true
+            } else {
+                message = "Pro is still syncing. You can check again in a moment."
             }
         }
     }
@@ -516,6 +608,28 @@ struct PaywallView: View {
     }
 }
 
+struct ProActivationFooter: View {
+    let working: Bool
+    let message: String?
+    let onCheck: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Hairline()
+            Text(message ?? PurchaseService.proActivationMessage)
+                .textStyle(.todayBody)
+                .foregroundStyle(.inkSecondary)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.updatesFrequently)
+            ContinueButton(title: working ? "Checking Pro access…" : "Check Pro access", enabled: !working, action: onCheck)
+        }
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 extension PaywallView.Reason: Identifiable {
     var id: Self { self }
 }
@@ -523,12 +637,12 @@ extension PaywallView.Reason: Identifiable {
 extension PaywallView.Reason {
     var telemetryTrigger: TelemetryTrigger {
         switch self {
-        case .general: .general
+        case .general, .week, .skyAhead, .moonRitual, .sound: .general
         case .onboarding: .chart
         case .deepReading: .deepReading
         case .intimacy: .intimacy
         case .tarot: .tarot
-        case .questions: .askLimit
+        case .questions, .longerQuestions: .askLimit
         case .palm: .palm
         case .numerology: .other
         case .chart: .chart

@@ -2,12 +2,13 @@ import SwiftUI
 
 /// Shown after a verified Pro purchase/restore, and explicitly from the authorised QA panel.
 struct ProConfirmationView: View {
+    var continueTitle = "Continue exploring"
     let onContinue: () -> Void
     private static let lines = [
         "Up to \(ProBenefits.dailyQuestions) personal questions a day, read against your chart",
         "Your whole birth chart: every planet and all twelve houses",
         "Deep Readings, palm reading, three-card tarot and numerology",
-        "Every sound frequency in full",
+        "Your full seven-day forecast",
         "On every device you sign in to",
     ]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,12 +42,20 @@ struct ProConfirmationView: View {
                 Text("You can manage your subscription at any time from Profile.")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     .padding(.top, 18)
-                ContinueButton(title: "Continue exploring", enabled: true, action: onContinue)
-                    .padding(.top, 28)
             }
             .padding(28).padding(.top, 50).frame(maxWidth: 520, alignment: .leading).frame(maxWidth: .infinity)
             .opacity(appeared ? 1 : 0)
             .offset(y: appeared || reduceMotion ? 0 : 10)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Hairline()
+                ContinueButton(title: continueTitle, enabled: true, action: onContinue)
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .frame(maxWidth: .infinity)
+            .background(Color.canvas.ignoresSafeArea(edges: .bottom))
         }
         .background(Color.canvas.ignoresSafeArea()).interactiveDismissDisabled()
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { appeared = true } }

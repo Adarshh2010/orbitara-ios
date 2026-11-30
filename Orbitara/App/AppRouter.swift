@@ -26,6 +26,7 @@ final class AppRouter {
     var inviteRequested = false
     /// A question for a new Journal page ("Write about it"); the Journal takes it and clears it.
     var journalPrompt: String?
+    private(set) var savedReadingsRequest: ProfileSessionLease?
 
     @discardableResult
     func open(_ url: URL) -> Bool {
@@ -74,8 +75,21 @@ final class AppRouter {
 
     /// Opens the Journal on a new page that starts with [prompt].
     func writeAbout(_ prompt: String) {
+        savedReadingsRequest = nil
         journalPrompt = prompt
         tab = .journal
+    }
+
+    func openSavedReadings(for lease: ProfileSessionLease) {
+        journalPrompt = nil
+        savedReadingsRequest = lease
+        tab = .journal
+    }
+
+    func takeSavedReadingsRequest(for lease: ProfileSessionLease) -> Bool {
+        guard tab == .journal, let request = savedReadingsRequest else { return false }
+        savedReadingsRequest = nil
+        return request == lease
     }
 
     func openDailyLoop(_ destination: DailyLoopContent.Destination) {
@@ -127,6 +141,7 @@ final class AppRouter {
         skyEventID = nil; birthChartPoint = nil; inviteRequested = false
         dailyLoopStory = nil
         dailyLoopReadID = nil
+        savedReadingsRequest = nil
     }
 
     func resetForSignOut() {

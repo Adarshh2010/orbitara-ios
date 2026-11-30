@@ -2,6 +2,7 @@ import Foundation
 
 enum DebugLaunch { static let tab: String? = nil }
 enum MainTabView { enum Destination { case home, ask, journal, explore, profile } }
+struct UserProfile {}
 @MainActor final class ReferralStore {
     static let shared = ReferralStore()
     var codes: [String] = []
@@ -60,8 +61,17 @@ enum MainTabView { enum Destination { case home, ask, journal, explore, profile 
         precondition(router.birthChartPoint == "moon" && router.explorePage == "birthChart")
         router.open(.chartStudio)
         precondition(router.birthChartPoint == nil && router.explorePage == "chartStudio")
+        let lease = ProfileSessionLease(owner: "reader", epoch: UUID())
+        router.writeAbout("Earlier writing prompt")
+        router.openSavedReadings(for: lease)
+        precondition(router.tab == .journal && router.journalPrompt == nil)
+        precondition(router.takeSavedReadingsRequest(for: lease) && !router.takeSavedReadingsRequest(for: lease))
+        router.openSavedReadings(for: lease)
+        let newLease = ProfileSessionLease(owner: lease.owner, epoch: UUID())
+        precondition(!router.takeSavedReadingsRequest(for: newLease) && router.savedReadingsRequest == nil)
+        router.openSavedReadings(for: lease)
         router.resetForSignOut()
-        precondition(router.explorePage == nil && router.askDraftID == nil && router.tab == .home)
+        precondition(router.explorePage == nil && router.askDraftID == nil && router.savedReadingsRequest == nil && router.tab == .home)
         print("Router checks passed: activity destinations, latest route wins, draft-only URLs and preserved invite capture")
     }
 }

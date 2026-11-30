@@ -40,7 +40,7 @@ import Foundation
         expect(harness.events.isEmpty && harness.errors.isEmpty && !store.usageEnabled && !store.diagnosticsEnabled, "Disabled reporting collected events")
         store.setUsage(true); store.firstOpen(freshInstall: true); store.firstOpen(freshInstall: true)
         store.active(true); store.active(true); store.screen(.home); store.screen(.home)
-        store.record(.feature(.dailyCard)); store.record(.feature(.dailyCard)); store.record(.answer(milliseconds: 100))
+        store.record(.feature(.dailyCard)); store.record(.feature(.dailyCard)); store.record(.answer(milliseconds: 100, followUp: false))
         let saved = storage.read(harness.uid)!
         expect(saved.events.filter { $0.event.name == .firstOpen }.count == 1, "Duplicate first open")
         expect(saved.events.filter { $0.event.name == .sessionStart }.count == 1, "Duplicate foreground session")
@@ -245,6 +245,8 @@ import Foundation
 
         var contractQueue = TelemetryQueue(owner: "fictional-fixture")
         var events: [ProductEvent] = [.birthProfile, .authentication(.email, signup: true), .journalSaved(created: true), .restored(succeeded: true, entitlements: 1)]
+        events += [.answer(milliseconds: 500, followUp: false), .answer(milliseconds: 500, followUp: true)]
+        events += ProductEvent.AskProStart.allCases.map(ProductEvent.askProStarted)
         events += TelemetryFeature.allCases.map(ProductEvent.feature)
         for kind in TelemetryNotificationKind.allCases {
             for source in TelemetryNotificationSource.allCases {

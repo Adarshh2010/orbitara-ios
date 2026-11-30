@@ -9,6 +9,11 @@ struct AskAnswerChecks {
         precondition(answer.followUps == ["When?", "What next?"])
         precondition(answer.basis?.evidence?.first?.title == "Placement")
 
+        let deep = AskAnswer.parse("A closer look.\n[[ORBITARA_META]]\n{\"readingDepth\":\"deep\"}")
+        precondition(deep.text == "A closer look." && deep.readingDepth == .deep)
+        precondition(AskAnswer.parse("A standard reading.\n[[ORBITARA_META]]\n{\"readingDepth\":\"standard\"}").readingDepth == .standard)
+        precondition(answer.readingDepth == nil)
+
         let malformed = AskAnswer.parse("Keep the visible answer.\n[[ORBITARA_META]]\n{broken")
         precondition(malformed.text == "Keep the visible answer.")
         precondition(malformed.followUps.isEmpty && malformed.basis == nil)

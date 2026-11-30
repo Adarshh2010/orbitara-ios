@@ -14,13 +14,17 @@ struct AskView: View {
         case .started(let owner, let category, let length):
             Telemetry.shared.record(.reading(.ask, completed: false), owner: owner)
             Telemetry.shared.record(.question(category: category, length: length), owner: owner)
-        case .completed(let owner, let milliseconds):
+        case .completed(let owner, let milliseconds, let followUp):
             Telemetry.shared.record(.reading(.ask, completed: true), owner: owner)
-            Telemetry.shared.record(.answer(milliseconds: milliseconds), owner: owner)
+            Telemetry.shared.record(.answer(milliseconds: milliseconds, followUp: followUp), owner: owner)
         }
     })
     @AppStorage(ReadingPreferences.key) private var questionLanguage = ReadingPreferences.language
     @State private var questionDay = localQuestionDay()
+    private var shouldRefreshDailyBalance: Bool {
+        router.tab == .ask && scenePhase == .active && AccountState.shared.serverPremium &&
+            !model.isBusy && AccountState.shared.dailyQuestionsRemaining == nil
+    }
     /// A new order for the empty page's questions on every visit (as on Android): set when the
     /// tab is opened, the topic changes or the app returns to the foreground.
     @State private var questionShuffle = UInt64.random(in: 1...UInt64.max)
@@ -55,111 +59,15 @@ struct AskView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.canvas.ignoresSafeArea()
-                // The plate only on the welcome state; long answers sit on quiet paper (Android).
-                if model.messages.isEmpty {
-                    EngravedSky(plate: SkyRotation.forSlot("ask"), placement: .headerEnd, intensity: 0.22)
-                        .transition(.opacity)
-                }
-                VStack(spacing: 0) {
-                    topics
-                    conversation
-                }
-            }
-            .navigationTitle("Ask")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let available = model.questionsAvailable {
-                        Button { showsQuestions = true } label: {
-                            Text(available == 1 ? "1 question" : "\(available) questions")
-                                .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                                .frame(minHeight: 44)
-                        }
-                        .accessibilityHint("View your question balance and packs")
-                        .disabled(model.isBusy)
-                    }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    AskEraserButton(model: model)
-                    Button {
-                        composing = false
-                        showsLibrary = true
-                    } label: {
-                        Image(systemName: "books.vertical")
-                    }
-                    .accessibilityLabel("See all questions")
-                    .disabled(!model.canStartQuestion)
-                }
-            }
-            .sheet(item: $inputSheet, onDismiss: inputDismissed) { sheet in
-                Group {
-                    switch sheet {
-                    case .library:
-                        AskLibrary(category: model.category, isPremium: model.isPremium, day: questionDay,
-                                   questionLanguage: questionLanguage) { question, category in
-                            guard router.tab == .ask, scenePhase == .active else { return }
-                            showsLibrary = false
-                            router.askDraft(question, topic: category)
-                        }
-                    case .voice:
-                        VoiceInputSheet { words in
-                            guard model.canStartQuestion, router.tab == .ask, scenePhase == .active else { return }
-                            router.askDraft(words, topic: model.category)
-                        }
-                    case .person:
-                        let requestID = model.personRequestID
-                        PersonEditor(questionToResume: model.questionAwaitingPerson, onSaved: { savedSession in
-                            guard let requestID else { return }
-                            guard savedSession == ProfileStore.shared.lease, router.tab == .ask, scenePhase == .active else {
-                                model.cancelPersonRequest(expectedRequestID: requestID); return
-                            }
-                            model.resumeWithPerson(expectedRequestID: requestID)
-                        })
-                    }
-                }
-                .onAppear { presentedInput = PresentedInput(kind: sheet, lease: ProfileStore.shared.lease, requestID: model.personRequestID) }
-            }
-            .alert("Couldn’t save reading", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-                Button("OK", role: .cancel) { saveError = nil }
-            } message: { Text(saveError ?? "Please try again.") }
-            .alert("Replace your Ask draft?", isPresented: Binding(
-                get: { draftToReplace != nil && draftToReplace == router.askDraftID && router.tab == .ask },
-                set: { if !$0 { draftToReplace = nil } }), presenting: draftToReplace) { id in
-                Button("Keep current draft", role: .cancel) {
-                    if router.askDraftID == id { router.cancelAutomaticSend() }
-                }
-                Button("Use new question") {
-                    if router.askDraftID == id { consumePrefill(replacingDraft: true) }
-                }
-            } message: { _ in
-                Text("Keep what you were writing or replace it with the suggested question.")
-            }
-            .confirmationDialog("Remove this Ask recovery?", isPresented: Binding(
-                get: { recoveryToRemove != nil }, set: { if !$0 { recoveryToRemove = nil } }),
-                titleVisibility: .visible, presenting: recoveryToRemove) { lease in
-                Button("Remove recovery", role: .destructive) { model.removeRecovery(expected: lease) }
-            } message: { _ in
-                Text("This removes the saved request from this iPhone. An outstanding reply may become unavailable here.")
-            }
-            .sheet(isPresented: $showsQuestions) { QuestionStoreView() }
+            askContent
+            .sheet(isPresented: $showsQuestions) { QuestionStoreView(fromAsk: true) }
             .sheet(item: $reportTarget, onDismiss: {
                 presentPersonIfNeeded()
                 consumePrefill()
             }) { AnswerReportView(target: $0) }
             .onChange(of: ProfileStore.shared.lease) { reportTarget = nil }
             .sheet(item: $paywall) { PaywallView(reason: $0) }
-            .sheet(isPresented: $showsInvite, onDismiss: {
-                if offeredInviteOwner == AuthService.shared.accountKey, router.tab == .ask,
-                   scenePhase == .active, !InvitationStore.shared.shareCounter.shared { InvitationStore.shared.dismissed(.invite) }
-                offeredInviteOwner = nil
-            }) {
-                NavigationStack {
-                    InviteView(profile: profile, hostTab: .ask)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Not now") { showsInvite = false } } }
-                }
-            }
+            .sheet(isPresented: $showsInvite, onDismiss: dismissInvite) { inviteSheet }
             .fullScreenCover(isPresented: $showsLogin) {
                 AuthView(isSignup: false, onBack: { showsLogin = false }, onSuccess: { showsLogin = false },
                          onNeedsProfile: {
@@ -189,6 +97,10 @@ struct AskView: View {
                 }
             }
             .task(id: model.completedReading) { await readingDidComplete() }
+            .task(id: shouldRefreshDailyBalance ? questionDay : nil) {
+                guard shouldRefreshDailyBalance else { return }
+                await model.refreshAccount()
+            }
             .task(id: milestoneLine) {
                 guard milestoneLine != nil else { return }
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -203,6 +115,125 @@ struct AskView: View {
         .measuresNavigationInset()
         // Outside the navigation stack, so it sits above the app's dock rather than behind it.
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+    }
+
+    private var askContent: some View {
+        ZStack {
+            Color.canvas.ignoresSafeArea()
+            // The plate only on the welcome state; long answers sit on quiet paper (Android).
+            if model.messages.isEmpty {
+                EngravedSky(plate: SkyRotation.forSlot("ask"), placement: .headerEnd, intensity: 0.22)
+                    .transition(.opacity)
+            }
+            VStack(spacing: 0) {
+                topics
+                conversation
+            }
+        }
+        .navigationTitle("Ask")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                questionBalanceButton
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                AskEraserButton(model: model)
+                if RemoteConfigStore.shared.isEnabled("journal") {
+                    Button {
+                        composing = false
+                        router.openSavedReadings(for: ProfileStore.shared.lease)
+                    } label: {
+                        Image(systemName: "bookmark")
+                    }
+                    .accessibilityLabel("Saved readings")
+                }
+                Button {
+                    composing = false
+                    showsLibrary = true
+                } label: {
+                    Image(systemName: "books.vertical")
+                }
+                .accessibilityLabel("See all questions")
+                .disabled(!model.canStartQuestion)
+            }
+        }
+        .sheet(item: $inputSheet, onDismiss: inputDismissed) { sheet in
+            Group {
+                switch sheet {
+                case .library:
+                    AskLibrary(category: model.category, isPremium: model.isPremium, day: questionDay,
+                               questionLanguage: questionLanguage) { question, category in
+                        guard router.tab == .ask, scenePhase == .active else { return }
+                        showsLibrary = false
+                        router.askDraft(question, topic: category)
+                    }
+                case .voice:
+                    VoiceInputSheet { words in
+                        guard model.canStartQuestion, router.tab == .ask, scenePhase == .active else { return }
+                        router.askDraft(words, topic: model.category)
+                    }
+                case .person:
+                    let requestID = model.personRequestID
+                    PersonEditor(questionToResume: model.questionAwaitingPerson, onSaved: { savedSession in
+                        guard let requestID else { return }
+                        guard savedSession == ProfileStore.shared.lease, router.tab == .ask, scenePhase == .active else {
+                            model.cancelPersonRequest(expectedRequestID: requestID); return
+                        }
+                        model.resumeWithPerson(expectedRequestID: requestID)
+                    })
+                }
+            }
+            .onAppear { presentedInput = PresentedInput(kind: sheet, lease: ProfileStore.shared.lease, requestID: model.personRequestID) }
+        }
+        .alert("Couldn’t save reading", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button("OK", role: .cancel) { saveError = nil }
+        } message: { Text(saveError ?? "Please try again.") }
+        .alert("Replace your Ask draft?", isPresented: Binding(
+            get: { draftToReplace != nil && draftToReplace == router.askDraftID && router.tab == .ask },
+            set: { if !$0 { draftToReplace = nil } }), presenting: draftToReplace) { id in
+            Button("Keep current draft", role: .cancel) {
+                if router.askDraftID == id { router.cancelAutomaticSend() }
+            }
+            Button("Use new question") {
+                if router.askDraftID == id { consumePrefill(replacingDraft: true) }
+            }
+        } message: { _ in
+            Text("Keep what you were writing or replace it with the suggested question.")
+        }
+        .confirmationDialog("Remove this Ask recovery?", isPresented: Binding(
+            get: { recoveryToRemove != nil }, set: { if !$0 { recoveryToRemove = nil } }),
+            titleVisibility: .visible, presenting: recoveryToRemove) { lease in
+            Button("Remove recovery", role: .destructive) { model.removeRecovery(expected: lease) }
+        } message: { _ in
+            Text("This removes the saved request from this iPhone. An outstanding reply may become unavailable here.")
+        }
+    }
+
+    private var questionBalanceButton: some View {
+        let title: String = if model.isPremium {
+            (AccountState.shared.serverPremium ? AccountState.shared.dailyQuestionsRemaining : nil)
+                .map { "\($0) left today" } ?? "Questions"
+        } else {
+            model.questionsAvailable.map { $0 == 1 ? "1 question" : "\($0) questions" } ?? "Questions"
+        }
+        return Button { showsQuestions = true } label: {
+            Text(title).textStyle(.todayCaption).foregroundStyle(.inkSecondary).frame(minHeight: 44)
+        }
+        .accessibilityHint("View your question balance and packs")
+        .disabled(model.isBusy)
+    }
+
+    private var inviteSheet: some View {
+        NavigationStack {
+            InviteView(profile: profile, hostTab: .ask)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Not now") { showsInvite = false } } }
+        }
+    }
+
+    private func dismissInvite() {
+        if offeredInviteOwner == AuthService.shared.accountKey, router.tab == .ask,
+           scenePhase == .active, !InvitationStore.shared.shareCounter.shared { InvitationStore.shared.dismissed(.invite) }
+        offeredInviteOwner = nil
     }
 
     private func readingDidComplete() async {
@@ -326,10 +357,15 @@ struct AskView: View {
                         else { paywall = .deepReading }
                     } label: {
                         HStack(spacing: 12) {
-                            Text("Read this deeper")
-                                .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 18, lineHeight: 24, tracking: 0))
-                                .foregroundStyle(.gold)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Read this deeper")
+                                    .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 18, lineHeight: 24, tracking: 0))
+                                    .foregroundStyle(.gold)
+                                if model.isPremium {
+                                    Text("Uses 1 question").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "arrow.up.right").font(.system(size: 15)).foregroundStyle(.gold)
                         }
                         .padding(.vertical, 14)
@@ -351,11 +387,11 @@ struct AskView: View {
                 Image(systemName: "circle.circle")
                     .font(.system(size: 16))
                     .foregroundStyle(notice.kind == .allowance || notice.kind == .dailyCap || notice.kind == .signIn ? Color.gold : Color.inkMuted)
-                Text(notice.title)
+                Text(model.canContinueAfterFunding ? "Question ready" : notice.title)
                     .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 19, lineHeight: 24, tracking: 0))
                     .foregroundStyle(.ink)
             }
-            Text(notice.text)
+            Text(model.canContinueAfterFunding ? "Your saved question is ready to continue." : notice.text)
                 .textStyle(.bodyMedium.size(14.5, lineHeight: 21))
                 .foregroundStyle(.inkSecondary)
                 .padding(.top, 8)
@@ -375,16 +411,17 @@ struct AskView: View {
             case .signIn:
                 SecondaryPill(title: "Log In") { showsLogin = true }
                     .padding(.top, 16)
-            case .allowance:
-                PrimaryPill(notice.title == "You're out of questions" ? "Get Pro" : "See what's included") {
-                    paywall = notice.title == "You're out of questions" ? .questions : model.category == "Intimacy" ? .intimacy : .deepReading
+            case .allowance, .dailyCap:
+                if model.canContinueAfterFunding {
+                    PrimaryPill("Continue saved question", action: model.retry).padding(.top, 16)
+                } else if notice.funding == .question {
+                    PrimaryPill("View question options") { showsQuestions = true }.padding(.top, 16)
+                } else {
+                    PrimaryPill("See what's included") {
+                        paywall = model.category == "Intimacy" ? .intimacy : .deepReading
+                    }
+                    .padding(.top, 16)
                 }
-                .padding(.top, 16)
-                if notice.title == "You're out of questions", !model.isPremium {
-                    SecondaryPill(title: "Add questions") { showsQuestions = true }.padding(.top, 10)
-                }
-            case .dailyCap:
-                PrimaryPill("Add questions") { showsQuestions = true }.padding(.top, 16)
             case .configuration:
                 EmptyView()
             case .person:
@@ -395,7 +432,7 @@ struct AskView: View {
             case .recovery:
                 SecondaryPill(title: "Try again", action: model.retryRecoveryStorage).padding(.top, 16)
             }
-            if model.hasPendingRecovery, notice.kind != .retry, notice.kind != .recovery {
+            if model.hasPendingRecovery, notice.funding == nil, notice.kind != .retry, notice.kind != .recovery {
                 SecondaryPill(title: "Continue original question", action: model.retry).padding(.top, 10)
             }
             if model.needsRecoveryAttention {
@@ -465,7 +502,12 @@ struct AskView: View {
 
     /// Android's capsule: ideas, words, then voice for an empty draft or Send for written words.
     private var composer: some View {
-        VStack(spacing: 8) {
+        let draft = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let overLength = draft.utf16.count > AskModel.maxQuestionLength
+        let words = model.isPremium ? 0 : AskModel.wordCount(draft)
+        let needsShorterDraft = !model.isPremium && words > AskModel.freeQuestionWordLimit
+        let canSend = model.canStartQuestion && !overLength && !needsShorterDraft
+        return VStack(spacing: 8) {
             composerSuggestions
             if model.isPremium {
                 Toggle("Deep reading", isOn: $model.deepAnalysis)
@@ -488,10 +530,14 @@ struct AskView: View {
                     .textStyle(.todayBody)
                     .focused($composing)
                     .submitLabel(.send)
-                    .onSubmit { composing = false; model.submit(profile: profile) }
+                    .onSubmit {
+                        guard canSend else { return }
+                        composing = false
+                        model.submit(profile: profile)
+                    }
                     .padding(.vertical, 9)
                     .accessibilityLabel("Your question")
-                let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let empty = draft.isEmpty
                 Button {
                     composing = false
                     if empty {
@@ -500,11 +546,11 @@ struct AskView: View {
                 } label: {
                     Image(systemName: empty ? "mic" : "arrow.up.circle.fill")
                         .font(.system(size: empty ? 20 : 32))
-                        .foregroundStyle(model.isLoading ? Color.inkMuted : Color.gold)
+                        .foregroundStyle(canSend ? Color.gold : Color.inkMuted)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(empty ? "Ask with your voice" : "Send question")
-                .disabled(!model.canStartQuestion)
+                .disabled(!canSend)
                 .sensoryFeedback(.impact(weight: .light), trigger: model.messages.count)
             }
             .padding(.horizontal, 4)
@@ -512,11 +558,35 @@ struct AskView: View {
             .background(Color.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(composing ? Color.gold.opacity(0.7) : Color.hairline, lineWidth: 0.8))
+            questionLengthNote(words: words, overLength: overLength)
         }
         .foregroundStyle(.ink)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    @ViewBuilder private func questionLengthNote(words: Int, overLength: Bool) -> some View {
+        if overLength || words > 200 {
+            let caption = overLength ? "Keep your question to \(AskModel.maxQuestionLength.formatted()) characters or fewer."
+                : "\(words) / \(AskModel.freeQuestionWordLimit) words on the free plan"
+            VStack(alignment: .leading, spacing: 0) {
+                Text(caption).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                if words > AskModel.freeQuestionWordLimit && !overLength && AuthService.shared.isSignedIn {
+                    Button {
+                        composing = false
+                        paywall = .longerQuestions
+                    } label: {
+                        Text("See Pro for longer questions")
+                            .textStyle(.todayCaption.weight(.medium)).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.gold)
+                    .disabled(!model.canStartQuestion)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+        }
     }
 
     @ViewBuilder private var composerSuggestions: some View {
@@ -588,7 +658,7 @@ struct AskView: View {
 
     private func answerView(_ message: AskMessage) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            AstrologerHeader()
+            AstrologerHeader(confirmedDeep: message.answer?.readingDepth == .deep)
             // Selectable like a page, so a reader can still copy a line without a Copy button.
             // A little larger and airier than Today's reading: this is the part people read slowly.
             VStack(alignment: .leading, spacing: 16) {
@@ -916,27 +986,20 @@ private struct AskLibrary: View {
 }
 
 #if DEBUG
-/// Sample conversations for store screenshots, written as Orbitara answers for the sample reader
-/// (Capricorn Sun, Sagittarius Moon, Capricorn rising), in the reply shape the backend asks for:
-/// the answer, one or two chart reasons, one practical note, one warm question. Debug builds only.
+/// Fictional conversations for store screenshots. Debug builds only.
 enum AskDemo {
     struct Demo { let question: String; let answer: String; let category: String }
 
     static let all: [String: Demo] = [
         "ex": Demo(
-            question: "Does my ex still think about me?",
+            question: "My ex texted after six months. Should I hear her out?",
             answer: """
-            Yes. And more than they let on.
+            I’d hear her out once. Give yourself time before you make any plans to get back together.
 
-            Your Venus in Aquarius, in your 2nd house, loves in a way people don't forget: honest, a little out of reach. Your Moon in Sagittarius sits in the hidden 12th, so what you left behind runs deeper than either of you said.
+            I’d read your Sagittarius Moon in the 12th as a pull to work through the breakup in private. Venus in your 2nd brings the focus back to what you need to feel valued. After six months, I’d ask her what she wants to do differently and see if she follows through.
 
-            Saturn is crossing your 4th house, the house of what stays with us, and old bonds come back to mind there, theirs included. What keeps them quiet is pride.
-
-            Decide what you want before you answer anything they send.
-
-            Do you want that door open again?
             [[ORBITARA_META]]
-            {"followUps":["Will we get back together?","Should I message them first?","When will I meet someone new?"],"basis":{"label":"Read from your chart and today's sky","evidence":[{"title":"Venus in Aquarius, 2nd house","detail":"How you love and are remembered"},{"title":"Saturn crossing your 4th house","detail":"Old bonds coming back to mind"}]}}
+            {"followUps":["What should I say in my first reply?","How do I know whether anything has changed?","What do I need to feel valued in a relationship?","How do I tell if I want to get back together?"],"basis":{"label":"Western birth chart","evidence":[{"title":"Moon in Sagittarius, 12th house","detail":"Working through feelings in private"},{"title":"Venus in Aquarius, 2nd house","detail":"What helps you feel valued"}]}}
             """,
             category: "Love"),
         "attractive": Demo(

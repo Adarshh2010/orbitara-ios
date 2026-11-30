@@ -3,8 +3,8 @@
 
 Ten frames share one night sky, one orbit line and one set of glows, so the row reads as a single
 piece as the reader scrolls. Each frame is a two-line headline over one straight phone that runs off
-the bottom edge; a few frames lift one real piece of the screen out of the phone. Frame one is the
-brand frame: no phone, the offer on laurels, the wheel crossing into frame two.
+the bottom edge; a few frames lift one real piece of the screen out of the phone. Frame one pairs
+the Western wheel and Vedic kundali from the app's birth chart.
 
 Usage: python3 StoreArt/panorama.py   (screens are read from StoreArt/shots/<name>.png)
 Output: StoreArt/out/panorama/NN_<name>.png at 1290 x 2796 (App Store 6.9").
@@ -52,11 +52,6 @@ h1 b { font-weight: 300; color: #9A7B38; }
   font-family: 'OrbCaps'; font-size: 34px; letter-spacing: .55em; color: #1C1917; z-index: 5; }
 .brand img { height: 58px; filter: brightness(0); opacity: .9; }
 .hero { top: 360px; font-size: 184px; }
-.laurels { position: absolute; left: 0; right: 0; top: 990px; display: flex; justify-content: center; gap: 30px; z-index: 5; }
-.laurel { position: relative; width: 540px; height: 460px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.laurel svg { position: absolute; inset: 0; }
-.laurel .big { font-family: 'OrbSerif'; font-weight: 300; font-size: 190px; line-height: .9; color: #1C1917; }
-.laurel .cap { font-family: 'OrbSans'; font-weight: 600; font-size: 23px; letter-spacing: .22em; text-transform: uppercase; color: #6E5A2C; margin-top: 44px; margin-bottom: 80px; text-align: center; line-height: 1.35; }
 .plaque { position: absolute; left: 150px; right: 150px; top: 1560px; z-index: 5; text-align: center; font-family: 'OrbSans'; font-weight: 600;
   font-size: 29px; letter-spacing: .3em; text-transform: uppercase; color: #1C1917; opacity: .8; padding: 34px 0;
   border-top: 1.5px solid rgba(28,25,23,.18); border-bottom: 1.5px solid rgba(28,25,23,.18); }
@@ -94,33 +89,6 @@ def lift(shot: str, crop: tuple[float, float, float, float], x: int, y: int, w: 
     return (f'<div class="lift" style="left:{x}px; top:{y}px; width:{w}px; height:{h}px; '
             f'background-image:url(shots/{shot}.png); background-size:{100 / cw:.3f}% auto; '
             f'background-position:{pos_x:.3f}% {pos_y:.3f}%;"></div>')
-
-
-def laurel_svg() -> str:
-    """Two branches climbing from the base to the top, leaves alternating out and in along each stem."""
-    import math
-    cx, cy, rad = 235, 205, 175
-    leaves, stems = [], []
-    for side in (-1, 1):
-        start, end = (244, 108) if side < 0 else (-64, 72)
-        for i in range(10):
-            a = math.radians(start + (end - start) * i / 9)
-            out = 1 if i % 2 else -1
-            r = rad + out * 15
-            x, y = cx + math.cos(a) * r, cy - math.sin(a) * r
-            # Direction of travel up the stem, as a clockwise angle from straight up.
-            step = math.radians(start + (end - start) * (i + 1) / 9)
-            vx, vy = math.cos(step) - math.cos(a), -(math.sin(step) - math.sin(a))
-            rot = math.degrees(math.atan2(vx, -vy)) + side * out * -28
-            size = 1 - i * .035
-            leaves.append(f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{11 * size:.1f}" ry="{30 * size:.1f}" '
-                          f'transform="rotate({rot:.1f} {x:.1f} {y:.1f})"/>')
-        a0, a1 = math.radians(start), math.radians(end)
-        x0, y0 = cx + math.cos(a0) * rad, cy - math.sin(a0) * rad
-        x1, y1 = cx + math.cos(a1) * rad, cy - math.sin(a1) * rad
-        stems.append(f'<path d="M {x0:.1f} {y0:.1f} A {rad} {rad} 0 0 {1 if side < 0 else 0} {x1:.1f} {y1:.1f}" />')
-    return (f'<svg viewBox="0 0 470 400"><g fill="#9A7B38" opacity=".92">{"".join(leaves)}</g>'
-            f'<g fill="none" stroke="#9A7B38" stroke-width="3" opacity=".9">{"".join(stems)}</g></svg>')
 
 
 def wheel(cx: int, cy: int, r: int) -> str:
@@ -178,19 +146,17 @@ def rings(cx: int, cy: int) -> str:
 
 def strip() -> str:
     f = []
-    # 1. Frontispiece: Hevelius's plate, the title, the offer, and what the sky is worked out from.
+    # 1. Show both chart styles before introducing the free questions.
     f.append(frame(0,
-        art("pegasus", "left:-60px; top:250px; width:1410px; opacity:.5; -webkit-mask-image:linear-gradient(#000 40%, transparent 80%);")
+        art("pegasus", "left:-170px; top:180px; width:1560px; opacity:.13; -webkit-mask-image:linear-gradient(#000 35%, transparent 80%);")
         + '<div class="brand" style="top:150px">'
           '<img src="assets/logo.png"><span>ORBITARA</span></div>'
-        + t("Astrology", "left:0; right:0; top:930px; text-align:center; font-size:210px;")
-        + t("that works.", "left:0; right:0; top:1120px; text-align:center; font-size:210px;", "t it")
-        + f'<div class="laurels" style="top:1420px">'
-          f'<div class="laurel">{laurel_svg()}<div class="big">5</div><div class="cap">free<br>questions</div></div>'
-          f'<div class="laurel">{laurel_svg()}<div class="big">3</div><div class="cap">day free<br>trial</div></div></div>'
-        + '<div class="colophon"><div class="cap">Calculated with</div>'
-          '<p>NASA / JPL planetary ephemeris</p><p>The Yale Bright Star Catalogue</p>'
-          '<p>Hevelius’s star atlas, 1690</p><div class="cap">Western &amp; Vedic</div></div>'))
+        + t("Your birth chart", "left:0; right:0; top:350px; text-align:center; font-size:170px;")
+        + t("Western &amp; Vedic", "left:0; right:0; top:535px; text-align:center; font-size:160px;", "t it")
+        + phone("chart", 65, 858, 550)
+        + phone("kundali_light", 675, 858, 550)
+        + '<div class="colophon" style="top:2185px">'
+          '<p>Ask your chart a real question.</p><div class="cap">Start with 5 free questions</div></div>'))
     # 2. Ask: one huge italic verb, the rest of the line tucked beside it; the question lifted out.
     f.append(frame(1,
         t("Ask", "left:60px; top:70px; font-size:440px;", "t it")

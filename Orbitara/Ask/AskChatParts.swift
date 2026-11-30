@@ -21,10 +21,17 @@ struct AstrologerMark: View {
 
 /// The name line over each reply: the mark, then "Your astrologer".
 struct AstrologerHeader: View {
+    var confirmedDeep = false
+
     var body: some View {
         HStack(spacing: 10) {
             AstrologerMark()
-            Text("Your astrologer").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Your astrologer").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                if confirmedDeep {
+                    Text("Deep Reading").textStyle(.todayCaption).foregroundStyle(.gold)
+                }
+            }
         }
     }
 }
