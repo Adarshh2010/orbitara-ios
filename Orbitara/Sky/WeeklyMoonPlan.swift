@@ -40,25 +40,31 @@ nonisolated struct WeeklyMoonPlan: Equatable, Sendable {
         }
     }
 
+    // Reads like a person typed it: it shows in the chat as the reader's own question (Android:
+    // WeeklyMoonPlan.kt). Dates are local days; the Moon was sampled at local noon only.
     func periodQuestion(_ period: Period, signName: String, houseName: String?, theme: String?) -> String {
         let first = localDate(period.first.date)
         let last = localDate(period.last.date)
-        let dates = first == last ? "on \(first)" : "on each date from \(first) to \(last)"
-        let house = houseName.map { " in the \($0) house of my chart" } ?? ""
-        let focus = theme.map { " The forecast describes this house as “\($0)”." } ?? ""
-        return "My weekly forecast shows the sidereal Moon in \(signName)\(house) at local noon \(dates) (\(zone.identifier)).\(focus) What could that bring into focus for me?"
+        let dates = first == last ? "on \(first)" : "from \(first) to \(last)"
+        let house = houseName.map { " in my \($0) house" } ?? ""
+        let focus = theme.map { " The forecast says that part of my chart is about “\($0)”." } ?? ""
+        return "The Moon is in \(signName) (Vedic)\(house) \(dates).\(focus) What could that bring up for me?"
     }
 
     func weekQuestion(lead: String?) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let end = calendar.date(byAdding: .day, value: 6, to: start) ?? start
-        let highlight = lead.map { "My weekly forecast highlights “\($0)”. " } ?? ""
-        return "\(highlight)What deserves my attention in my chart from \(localDate(start)) to \(localDate(end)) (\(zone.identifier))?"
+        let highlight = lead.map { "This week's forecast highlights “\($0)”. " } ?? ""
+        return "\(highlight)What should I pay attention to from \(localDate(start)) to \(localDate(end))?"
     }
 
     private func localDate(_ date: Date) -> String {
-        date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day().dateSeparator(.dash))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.timeZone = zone
+        formatter.dateFormat = "EEE d MMM"
+        return formatter.string(from: date)
     }
 
     func periods(_ days: [Day]) -> [Period] {

@@ -18,7 +18,7 @@ import Foundation
         precondition(plan.periods(days).map(\.last.date) == [days[1].date, days[4].date, days[6].date])
         let period = plan.periods(days)[0]
         let question = plan.periodQuestion(period, signName: "Pisces", houseName: "12th", theme: "rest, endings and your inner life")
-        precondition(question == "My weekly forecast shows the sidereal Moon in Pisces in the 12th house of my chart at local noon on each date from 2027-03-13 to 2027-03-14 (America/New_York). The forecast describes this house as “rest, endings and your inner life”. What could that bring into focus for me?")
+        precondition(question == "The Moon is in Pisces (Vedic) in my 12th house from Sat 13 Mar to Sun 14 Mar. The forecast says that part of my chart is about “rest, endings and your inner life”. What could that bring up for me?")
 
         let incomplete = plan.days(rising: nil) { noon in
             calendar.component(.day, from: noon) == 15 ? nil : 2
@@ -30,8 +30,8 @@ import Foundation
         let next = WeeklyMoonPlan(now: newYear, zone: india)
         let day = next.days(rising: nil) { _ in 1 }[0]
         let noBirthTime = next.periodQuestion(.init(first: day, last: day), signName: "Taurus", houseName: nil, theme: nil)
-        precondition(noBirthTime == "My weekly forecast shows the sidereal Moon in Taurus at local noon on 2027-01-01 (Asia/Kolkata). What could that bring into focus for me?")
-        precondition(next.weekQuestion(lead: "Venus changes signs") == "My weekly forecast highlights “Venus changes signs”. What deserves my attention in my chart from 2027-01-01 to 2027-01-07 (Asia/Kolkata)?")
+        precondition(noBirthTime == "The Moon is in Taurus (Vedic) on Fri 1 Jan. What could that bring up for me?")
+        precondition(next.weekQuestion(lead: "Venus changes signs") == "This week's forecast highlights “Venus changes signs”. What should I pay attention to from Fri 1 Jan to Thu 7 Jan?")
         print("Weekly Moon checks passed for local noon, daylight saving, houses, missing placements and dated Ask drafts.")
     }
 }
