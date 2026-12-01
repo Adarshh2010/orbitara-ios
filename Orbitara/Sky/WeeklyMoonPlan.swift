@@ -51,6 +51,12 @@ nonisolated struct WeeklyMoonPlan: Equatable, Sendable {
         return "The Moon is in \(signName) (Vedic)\(house) \(dates).\(focus) What could that bring up for me?"
     }
 
+    /// A day's own question for Ask, written like a person typed it (Android: WeeklyMoonPlan.dayQuestion).
+    func dayQuestion(_ day: Day, signName: String, houseName: String?) -> String {
+        let house = houseName.map { " in my \($0) house" } ?? ""
+        return "The Moon is in \(signName) (Vedic)\(house) on \(localDate(day.date)). What will that day be like for me, and what is it good for?"
+    }
+
     func weekQuestion(lead: String?) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone

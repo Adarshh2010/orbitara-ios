@@ -282,9 +282,9 @@ struct YourWeekPage: View {
         }
         .padding(.top, 20)
 
-        let periods = plan.periods(reading.days)
-        if !periods.isEmpty {
-            moonPeriods(periods)
+        if !reading.days.isEmpty {
+            WeekDaysView(days: reading.days, events: week.items, plan: plan, profile: profile, isPro: isPro, canAsk: canAsk,
+                         onAsk: { onAsk($0) }, onPro: { showPro = true })
         }
         if canAsk {
             Button("Ask about this week") {
@@ -309,10 +309,11 @@ struct YourWeekPage: View {
                 .padding(.top, 12)
         } else {
             ProContinuation(title: "The rest of your week",
-                            line: "See all seven days, ask about the dates that matter to you, and get a journal prompt for your week.",
+                            line: "See every day in detail, ask about the dates that matter to you, and get a journal prompt for your week.",
                             onUnlock: { showPro = true })
                 .padding(.top, 30)
         }
+        YearAheadInvite()
     }
 
     private func refreshPlan() {
@@ -321,95 +322,6 @@ struct YourWeekPage: View {
 
     private func refreshPlanIfActive(_ phase: ScenePhase) {
         if phase == .active { refreshPlan() }
-    }
-
-    private func dateStyle(zone: TimeZone) -> Date.FormatStyle {
-        var style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
-        style.timeZone = zone
-        return style
-    }
-
-    /// The week day by day as the Moon moves: dates, sign and house, what the days are like,
-    /// what they suit and what to go easy on. Free readers see the first stretch in full and the
-    /// rest of the week's dates and signs, the detail of each behind Pro. Android: WeeklyMoonRows.
-    private func moonPeriods(_ periods: [WeeklyMoonPlan.Period]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Eyebrow("The Moon day by day")
-            ForEach(Array(periods.enumerated()), id: \.element.id) { index, period in
-                let day = period.first
-                let style = dateStyle(zone: plan.zone)
-                let date = day.date.formatted(style)
-                let label = day == period.last ? date : "\(date) to \(period.last.date.formatted(style))"
-                let sign = SkyAhead.shared.SIGNS[day.sign]
-                let houseName = day.house.map { SkyAhead.shared.ordinal(n: Int32($0)) }
-                let theme = day.house.map { SkyAhead.shared.HOUSE_THEMES[$0 - 1] }
-                let open = isPro || index == 0
-                Hairline()
-                if !open {
-                    Button { showPro = true } label: { lockedPeriod(label, sign: sign) }
-                        .buttonStyle(.orbitaraRowPress)
-                        .accessibilityHint("Opens Orbitara Pro")
-                } else if canAsk {
-                    Button {
-                        guard canAsk else { return }
-                        onAsk(plan.periodQuestion(period, signName: sign, houseName: houseName, theme: theme))
-                    } label: {
-                        moonPeriodLabel(label, sign: sign, signIndex: day.sign, single: day == period.last, houseName: houseName, theme: theme)
-                    }
-                    .buttonStyle(.orbitaraRowPress)
-                    .accessibilityHint("Opens an editable draft in Ask")
-                } else {
-                    moonPeriodLabel(label, sign: sign, signIndex: day.sign, single: day == period.last, houseName: houseName, theme: theme)
-                }
-            }
-        }
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
-
-    private func lockedPeriod(_ dates: String, sign: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(dates).textStyle(.todayCaption).foregroundStyle(.gold)
-                Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
-                Text("See what these days hold with Pro").textStyle(.todayCaption.weight(.semibold)).foregroundStyle(.gold)
-            }
-            Spacer(minLength: 0)
-            Text("PRO").font(.system(size: 12, weight: .semibold)).tracking(1.4).foregroundStyle(.gold)
-        }
-        .frame(minHeight: 44)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
-    }
-
-    private func moonPeriodLabel(_ dates: String, sign: String, signIndex: Int, single: Bool, houseName: String?, theme: String?) -> some View {
-        let days = SkyAhead.shared.MOON_DAYS
-        let moon = signIndex >= 0 && signIndex < days.count ? days[signIndex] : nil
-        return HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(dates).textStyle(.todayCaption).foregroundStyle(.gold)
-                Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
-                if let houseName, let theme {
-                    Text("Your \(houseName) house: \(theme).").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                }
-                if let moon {
-                    Text("\(single ? "A" : "Days that are") \(moon.mood).").textStyle(.todayReading).foregroundStyle(.ink)
-                        .padding(.top, 4)
-                    (Text("Good for  ").italic().foregroundColor(.gold) + Text(moon.goodFor).foregroundColor(.ink))
-                        .textStyle(.todayBody)
-                    (Text("Go easy on  ").italic().foregroundColor(.gold) + Text(moon.goEasyOn).foregroundColor(.ink))
-                        .textStyle(.todayBody)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if canAsk {
-                Image(systemName: "chevron.right").foregroundStyle(.gold).accessibilityHidden(true)
-            }
-        }
-        .frame(minHeight: 44)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
     }
 }
 
@@ -491,5 +403,129 @@ struct MoonRitualPage: View {
             ritual = await Task.detached { SkyAheadBridge.shared.nextRitual(risingSign: Int32(sign), epochMs: ms, zoneId: zone) }.value
             loaded = true
         }
+    }
+}
+
+/// The close of Your week: the year ahead, as the report it is (bought once), as on Android.
+struct YearAheadInvite: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        let owned = AccountPresentation.shared.forecast2027Unlocked
+        if RemoteConfigStore.shared.isEnabled("forecast2027") || owned {
+            VStack(alignment: .leading, spacing: 8) {
+                Hairline()
+                Eyebrow("The year ahead").padding(.top, 14)
+                Text("Your 2027, month by month").textStyle(.editorialTitle).foregroundStyle(.ink)
+                Text("Every month of next year read from your own chart: love, work, money and the dates that matter, as a book you keep.")
+                    .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(owned ? "Open your 2027" : "See your 2027") { router.open(.year2027) }
+                    .textStyle(.todayBody.weight(.semibold)).tint(.gold)
+                    .frame(minHeight: 44)
+            }
+            .padding(.top, 40)
+        }
+    }
+}
+
+/// The week as seven days in a row and the chosen day in full: the Moon's sign and the part of
+/// the reader's life it lights, its phase, any change in the sky that day, and the day's mood with
+/// what it is good for and what to go easy on (shared SkyAhead.MOON_DAYS, the weekly email's
+/// words). Free readers see today in full; the other days are Pro. Android: WeekDays.
+struct WeekDaysView: View {
+    let days: [WeeklyMoonPlan.Day]
+    let events: [SkyAhead.Item]
+    let plan: WeeklyMoonPlan
+    let profile: UserProfile
+    let isPro: Bool
+    let canAsk: Bool
+    var onAsk: (String) -> Void
+    var onPro: () -> Void
+    @State private var selected = 0
+
+    private func format(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = plan.zone
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+
+    var body: some View {
+        let index = min(selected, days.count - 1)
+        let day = days[index]
+        let open = isPro || index == 0
+        let sign = SkyAhead.shared.SIGNS[day.sign]
+        let houseName = day.house.map { SkyAhead.shared.ordinal(n: Int32($0)) }
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow("Day by day").padding(.top, 12)
+            HStack(spacing: 6) {
+                ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+                    let chosen = i == index
+                    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    Button { selected = i } label: {
+                        VStack(spacing: 2) {
+                            Text(format(d.date, "EEE")).textStyle(.todayCaption.size(12)).foregroundStyle(chosen ? Color.gold : Color.inkMuted)
+                            Text(format(d.date, "d")).textStyle(.editorialTitle.size(21, lineHeight: 26))
+                                .foregroundStyle(isPro || i == 0 ? Color.ink : Color.inkMuted)
+                            Text(String(SkyAhead.shared.SIGNS[d.sign].prefix(3))).textStyle(.todayCaption.size(12)).foregroundStyle(.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(chosen ? Color.ink.opacity(0.06) : Color.clear, in: shape)
+                        .overlay(shape.strokeBorder(chosen ? Color.gold : Color.hairline, lineWidth: 1))
+                        .contentShape(shape)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(format(d.date, "EEEE d MMMM") + (isPro || i == 0 ? "" : ", part of Pro"))
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+            .padding(.top, 12)
+
+            Eyebrow(index == 0 ? "Today" : format(day.date, "EEEE d MMMM")).padding(.top, 18)
+            Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink).padding(.top, 6)
+            if open {
+                detail(day)
+                if canAsk {
+                    Button("Ask about this day") { onAsk(plan.dayQuestion(day, signName: sign, houseName: houseName)) }
+                        .textStyle(.todayBody.weight(.semibold)).tint(.gold).frame(minHeight: 44)
+                }
+            } else {
+                detail(day)
+                    .blur(radius: 7)
+                    .accessibilityHidden(true)
+                Button("See every day with Pro", action: onPro)
+                    .textStyle(.todayBody.weight(.semibold)).tint(.gold).frame(minHeight: 44)
+                    .accessibilityHint("The detail for this day is part of Pro")
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func detail(_ day: WeeklyMoonPlan.Day) -> some View {
+        let sky = Sky.shared.moon(latitude: profile.latitude ?? 0, longitude: profile.longitude ?? 0,
+                                  zoneId: plan.zone.identifier, epochMs: Int64(day.date.timeIntervalSince1970 * 1000), placeLabel: "")
+        let key = format(day.date, "yyyy-MM-dd")
+        let happening = events.filter { $0.on.description() == key }
+        let moons = SkyAhead.shared.MOON_DAYS
+        let moon = day.sign >= 0 && day.sign < moons.count ? moons[day.sign] : nil
+        return VStack(alignment: .leading, spacing: 10) {
+            if let house = day.house {
+                Text("Your \(SkyAhead.shared.ordinal(n: Int32(house))) house: \(SkyAhead.shared.HOUSE_THEMES[house - 1]).")
+                    .textStyle(.todayReading).foregroundStyle(.ink)
+            }
+            Text("\(sky.phaseName), \(sky.illuminatedPercent)% lit.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+            ForEach(Array(happening.enumerated()), id: \.offset) { _, item in
+                Text("Also that day: \(item.title). \(item.body)").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+            }
+            if let moon {
+                Text("A \(moon.mood) day. Good for \(moon.goodFor).").textStyle(.todayBody).foregroundStyle(.ink)
+                Text("Go easy on \(moon.goEasyOn).").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 8)
     }
 }
