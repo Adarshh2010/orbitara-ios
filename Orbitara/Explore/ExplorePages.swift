@@ -47,9 +47,12 @@ struct SkyNowPage: View {
         NavigationLink(value: ExploreRoute.planet(body.id)) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text(body.symbol)
-                        .textStyle(.ritual.size(19, lineHeight: 22))
-                        .frame(width: 30)
+                    // The body itself, small; the nodes are points in the sky, so they keep a sign.
+                    ZStack {
+                        if hasSkyBody(body.id) { SkyThumb(id: body.id, size: 26) }
+                        else { Text(body.symbol).textStyle(.ritual.size(18, lineHeight: 21)) }
+                    }
+                    .frame(width: 30, height: 30)
                     Text(body.displayName)
                         .textStyle(.todayBody.size(16).weight(.medium))
                     Spacer()
@@ -111,31 +114,48 @@ struct PlanetPage: View {
     let sky: LiveSkyModel
     let id: String
     let userSign: String?
+    let profile: UserProfile
     let onAsk: (String) -> Void
+
+    /// From the rising sign when there is a birth time; otherwise from the Sun sign.
+    private func house(_ body: SkyBody) -> Int? {
+        let rising = ReaderRising.sign(for: profile)
+        if rising >= 0, let ayanamsa = Optional(PlanetaryTransitEngine.shared.ayanamsaAt(jd: PlanetaryTransitEngine.shared.julianDay(epochMs: Int64(sky.now.timeIntervalSince1970 * 1000)))) {
+            let sign = Int(SkyAheadBridge.shared.signOf(siderealLongitude: body.longitude - ayanamsa))
+            return Int(PlanetHouses.shared.house(planetSign: Int32(sign), risingSign: Int32(rising)))
+        }
+        return userSign.flatMap { WesternSky.house(from: $0, to: body.sign) }
+    }
 
     var body: some View {
         if let body = sky.bodies?.first(where: { $0.id == id }) {
+            let house = house(body)
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(body.symbol).textStyle(.ritual.size(44, lineHeight: 48))
-                        Text("\(body.displayName) in \(body.sign)")
-                            .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 32, lineHeight: 38, tracking: -0.3))
-                        Text("\(body.degree)° \(body.sign)" + (body.showsRetrograde ? " · retrograde" : ""))
-                            .textStyle(.todayCaption)
+                    VStack(spacing: 6) {
+                        if hasSkyBody(body.id) { SkyBodyPicture(id: body.id) }
+                        else { Text(body.symbol).textStyle(.ritual.size(44, lineHeight: 48)) }
+                        Text(body.displayName).textStyle(.heroHeadline.size(40, lineHeight: 46)).padding(.top, 12)
+                        Text("In \(body.sign)  ·  \(body.degree)°" + (body.showsRetrograde ? "  ·  retrograde" : ""))
+                            .textStyle(.ritual.size(21, lineHeight: 28))
                             .foregroundStyle(.inkSecondary)
                     }
                     .foregroundStyle(.ink)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                     Text(WesternSky.story(body))
                         .textStyle(.todayReading)
                         .foregroundStyle(.ink)
                 }
                 Section {
-                    if let line = WesternSky.forYouLine(body: body.displayName, sign: body.sign, userSign: userSign) {
+                    // The reader's own house first: what this planet is doing in their life now.
+                    if let house, let impact = PlanetHouses.shared.meaning(planetId: body.id, house: Int32(house)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("From your Sun sign").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                            Text(line).textStyle(.todayBody.size(15))
+                            Text("In your \(WesternSky.ordinal(house)) house").textStyle(.todayCaption).foregroundStyle(.inkMuted)
+                            Text(impact).textStyle(.todayBody.size(15, lineHeight: 24))
                         }
                     }
                     if let city = sky.horizonLabel, sky.upNow.contains(body.id) {
@@ -147,15 +167,13 @@ struct PlanetPage: View {
                             Text(astronomy).textStyle(.todayBody.size(15))
                         }
                     }
-                } footer: {
-                    Text("Tracked from the real sky, minute by minute.")
                 }
                 Section {
                     if let id = Readables.shared.planetId(planet: body.id), let guide = Readables.shared.get(id: id) {
                         NavigationLink("The story of \(guide.shortName) · \(guide.minutes) min read", value: ExploreRoute.read(id))
                     }
                     Button("Ask about \(body.displayName)") {
-                        onAsk("What does \(body.displayName) in \(body.sign) mean for me right now?")
+                        onAsk("What does \(body.displayName) in \(house.map { "my \(WesternSky.ordinal($0)) house" } ?? body.sign) mean for me right now?")
                     }
                     .textStyle(.todayBody.weight(.semibold))
                 }
@@ -234,8 +252,23 @@ struct EventPage: View {
     let event: CosmicEventsRepository.CelestialEvent
     let onAsk: (String) -> Void
 
+    /// The body an event is about, when one picture tells it: a Full Moon, the Sun, a planet.
+    private var pictured: String? {
+        let id: String? = switch event.type {
+        case .fullMoon, .supermoon: "moon"
+        case .equinox: "sun"
+        case .retrograde: RetrogradeGuide.shared.forEvent(event: event)?.planet.lowercased()
+        default: nil
+        }
+        return hasSkyBody(id) ? id : nil
+    }
+
     var body: some View {
         List {
+            if let pictured {
+                SkyBodyPicture(id: pictured, moonAngle: pictured == "moon" ? 180 : nil)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     let eventDates = SkyDates.display(event)
@@ -335,7 +368,11 @@ struct ReadablePage: View {
         if let page = Readables.shared.get(id: id) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let plate = page.plate, FeatureEngraving.image(plate, dark: true) != nil {
+                    // A planet's story opens on the planet itself; everything else on its engraving.
+                    let storyBody = page.id.replacingOccurrences(of: "planet_", with: "")
+                    if page.kind == .planet, hasSkyBody(storyBody) {
+                        SkyBodyPicture(id: storyBody).padding(.bottom, 12)
+                    } else if let plate = page.plate, FeatureEngraving.image(plate, dark: true) != nil {
                         FeatureEngraving(name: plate)
                             .frame(height: 160)
                             .frame(maxWidth: .infinity)

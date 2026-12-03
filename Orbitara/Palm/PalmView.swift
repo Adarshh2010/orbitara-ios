@@ -129,10 +129,11 @@ struct PalmView: View {
 
     private var captureGuide: some View {
         VStack(alignment: .leading, spacing: 20) {
+            LivingPalm().frame(maxWidth: .infinity)
             Text("Take a photo of your open palm. Orbitara reads your life, heart and head lines and the mounts, and writes up what palmistry traditionally sees in them.").textStyle(.todayBody)
             Eyebrow("For a clear reading")
             ForEach(["Use your dominant hand, palm facing the camera.", "Bright, even light. No flash.", "Fingers slightly apart, palm filling the frame."], id: \.self) { tip in
-                Text(tip).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text(tip).textStyle(.todayBody).foregroundStyle(.inkSecondary)
             }
             if cameraDenied {
                 Text("Camera access is turned off for Orbitara. Turn it on in Settings to photograph your palm, or choose a photo you already have.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
@@ -147,30 +148,19 @@ struct PalmView: View {
     private func photoView(_ photo: PalmPhoto) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let image = UIImage(data: photo.jpeg) {
-                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                    .overlay {
-                        if showsLines, let reading = model.reading, reading.isValidPalm {
-                            Canvas { context, size in
-                                for trace in reading.traces where selectedArea == nil || selectedArea?.rawValue == trace.id {
-                                    guard let area = PalmArea(rawValue: trace.id), trace.points.count >= 3 else { continue }
-                                    let points = trace.points.compactMap { p -> CGPoint? in
-                                        guard p.count == 2 else { return nil }
-                                        return CGPoint(x: p[0] * size.width, y: p[1] * size.height)
-                                    }
-                                    var path = Path(); path.addLines(points)
-                                    let dash: [CGFloat] = area == .head ? [7, 4] : area == .life ? [2, 4] : []
-                                    context.stroke(path, with: .color(.black.opacity(0.65)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round, dash: dash))
-                                    context.stroke(path, with: .color(area.color), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: dash))
-                                }
-                            }.accessibilityHidden(true)
-                        }
+                Group {
+                    if model.isLoading { ScanningPalm(image: image) }
+                    else {
+                        TracedPalm(image: image, traces: model.reading?.isValidPalm == true ? model.reading?.traces ?? [] : [],
+                                   selected: selectedArea, showsLines: showsLines)
                     }
+                }
                     .clipShape(RoundedRectangle(cornerRadius: 24))
                     .accessibilityLabel(model.reading?.traces.isEmpty == false && showsLines ? "Your palm photograph with approximate line annotations" : "Your palm photograph")
             }
             if let reading = model.reading, !reading.traces.isEmpty {
-                Toggle("Show approximate lines", isOn: $showsLines).textStyle(.todayCaption)
-                Text("Heart: solid · Head: dashed · Life: dotted").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Button(showsLines ? "See the photo" : "See the lines") { showsLines.toggle() }
+                    .textStyle(.todayCaption.weight(.semibold)).foregroundStyle(.gold).frame(minHeight: 48)
             }
         }
     }
@@ -267,11 +257,5 @@ struct PalmView: View {
             guard !Task.isCancelled, owner == AuthService.shared.accountKey else { return }
             model.showPhotoError(error.localizedDescription)
         }
-    }
-}
-
-private extension PalmArea {
-    var color: Color {
-        switch self { case .heart: Color("AreaRose"); case .head: Color("AccentBlue"); case .life: Color("AreaOchre"); case .mounts: Color("AreaLavender") }
     }
 }

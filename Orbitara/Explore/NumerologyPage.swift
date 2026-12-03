@@ -57,6 +57,8 @@ struct NumerologyPage: View {
 
     @ViewBuilder
     private func profileSections(_ reading: SoulNumbers.Reading, hasPro: Bool) -> some View {
+        SkyPhoto(name: "whirlpool", bleed: 0)
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
         Section {
             Text("Three traditional readings from your birth date and name. Explore how you make choices, what feels meaningful to you, and how you contribute.")
                 .textStyle(.todayBody)
@@ -109,7 +111,8 @@ struct NumerologyPage: View {
 
     private func chapterRow(_ result: SoulNumbers.Result, chapter: NumberStories.Chapter, hasPro: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            numberHeading(result.number, title: chapter.title)
+            if let steps = steps(for: result) { NumberForming(steps: steps) { numberHeading(result.number, title: chapter.title) } }
+            else { numberHeading(result.number, title: chapter.title) }
             Text(chapter.opening).textStyle(.todayReading)
             if let lore = NumberStories.shared.lore(number: result.number) {
                 DisclosureGroup("Worth knowing") {
@@ -197,6 +200,19 @@ struct NumerologyPage: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Only shown when it lands on the very number being read.
+    private func steps(for result: SoulNumbers.Result) -> NumberSteps.Steps? {
+        let name = profile.name.decomposedStringWithCanonicalMapping
+        let steps: NumberSteps.Steps? = switch result.kind {
+        case .lifePath: Int32(profile.birthYear.trimmingCharacters(in: .whitespaces)).map {
+            NumberSteps.shared.lifePath(day: Int32(clamping: profile.birthDay), month: Int32(clamping: profile.birthMonth), year: $0) }
+        case .soulUrge: NumberSteps.shared.soulUrge(name: name)
+        default: NumberSteps.shared.destiny(name: name)
+        }
+        guard let steps, steps.final == result.number else { return nil }
+        return steps
+    }
+
     private func detail(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -209,5 +225,44 @@ struct NumerologyPage: View {
     private func ask(_ question: String) {
         guard ownsSession, router.tab == .explore else { return }
         router.askDraft(question)
+    }
+}
+
+/// A number shown being worked out: what it starts from, what is added, and what is left. The
+/// finished line stays above the number as its working (Android: NumberForming).
+private struct NumberForming<Heading: View>: View {
+    let steps: NumberSteps.Steps
+    @ViewBuilder let heading: Heading
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    @State private var step = 0
+    @State private var shown = false
+
+    var body: some View {
+        let lines = steps.lines.map { $0.precomposedStringWithCanonicalMapping }
+        let at = reduceMotion ? lines.count - 1 : min(step, lines.count - 1)
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                // Holds the height of the longest line from the start, so a long name moves nothing.
+                Text(lines.max { $0.count < $1.count } ?? "").opacity(0).accessibilityHidden(true)
+                Text(lines[at]).foregroundStyle(.inkSecondary).id(at).transition(.opacity)
+            }
+            .textStyle(.ritual.size(18, lineHeight: 25))
+            .monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+            heading
+                .opacity(shown || reduceMotion ? 1 : 0)
+                .offset(y: shown || reduceMotion ? 0 : 10)
+        }
+        .onScreen($visible)
+        .task(id: visible) {
+            guard visible, !reduceMotion, !shown else { return }
+            while step < lines.count - 1 {
+                do { try await Task.sleep(for: .seconds(1.3)) } catch { return }
+                withAnimation(.easeInOut(duration: 0.6)) { step += 1 }
+            }
+            do { try await Task.sleep(for: .seconds(0.5)) } catch { return }
+            withAnimation(.timingCurve(0.22, 0.61, 0.2, 1, duration: 1.4)) { shown = true }
+        }
     }
 }

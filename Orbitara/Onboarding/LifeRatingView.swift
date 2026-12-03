@@ -44,8 +44,7 @@ struct LifeRatingView: View {
         ) {
             VStack(spacing: 0) {
                 Text("\(score)")
-                    .font(Font(OrbitaraFont.uiFont(.displaySans, .bold, size: 72)))
-                    .tracking(-2)
+                    .font(OrbitaraFont.custom(.serif, .medium, size: 72))
                     .foregroundStyle(score >= 8 ? Color.gold : Color.ink)
                     .contentTransition(reduceMotion ? .identity : .numericText(value: Double(score)))
                     .padding(.top, -16)
@@ -53,13 +52,12 @@ struct LifeRatingView: View {
                     .padding(.top, 12)
                 Rectangle().fill(Color.lineSeparator).frame(height: 1).padding(.top, 28)
                 let level = Self.levels[score]
-                let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(level.title)
                         .textStyle(OrbitaraTextStyle(face: .serif, weight: .medium, size: 26, lineHeight: 31, tracking: 0))
                         .foregroundStyle(.ink)
                     Text(level.recognition)
-                        .textStyle(OrbitaraTextStyle(face: .serif, weight: .regular, size: 18, lineHeight: 27, tracking: 0))
+                        .textStyle(.todayReading)
                         .foregroundStyle(.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
@@ -69,10 +67,8 @@ struct LifeRatingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 14)
                 }
-                .padding(20)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: 175, alignment: .topLeading)
-                .background(Color.cardElevated.opacity(0.9), in: shape)
-                .overlay(shape.strokeBorder(Color.gold.opacity(0.24), lineWidth: 1))
                 .id(score)
                 .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 8)))
                 .padding(.top, 20)

@@ -10,6 +10,11 @@ import UIKit
             sans: OrbitaraFont.uiFont(.sans, .regular, size: 1) as CTFont, mark: OrbitaraFont.uiFont(.wordmark, .regular, size: 1) as CTFont)
         let logo = UIImage(named: "OrbitaraLogo")?.cgImage
         return try await Task.detached(priority: .userInitiated) {
+            if source.isMoon {
+                let spec = source.moonSpec(includeNames: options.includeNames)
+                let assets = ShareCardRenderer.Assets.load(root: root, names: [], night: true, fonts: fonts, logo: logo, moonAngles: source.moonAngles)
+                return try ShareCardRenderer.render(spec, night: true, post: options.post, assets: assets).png
+            }
             var input = source
             if input.kind == .reading || input.kind == .journal { input.body = options.words }
             let encoded = try JSONEncoder().encode(input)

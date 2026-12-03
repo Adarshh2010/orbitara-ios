@@ -27,6 +27,7 @@ struct QuestionCardView: View {
     private var questions: [RecommendedQuestions.QuestionCard] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
+        _ = AskedMemory.shared.count // a question asked leaves this card at once
         // A different set every time Today opens, not only a new order (as on Android): each
         // topic picks afresh from its whole pool by this visit's seed instead of by the date.
         return RecommendedQuestions.shared.forToday(

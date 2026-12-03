@@ -29,6 +29,6 @@ enum ReportMailer {
         guard let response = await BackendClient.send("/report-email", method: "POST", json: body, timeout: 60),
               response.status == 200 else { return nil }
         let email = (try? JSONSerialization.jsonObject(with: response.data) as? [String: Any])?["email"] as? String
-        return email.map { "📩 We’ve also emailed the PDF to \($0)." } ?? "📩 We’ve also emailed the PDF to you."
+        return email.map { "We’ve also emailed the PDF to \($0)." } ?? "We’ve also emailed the PDF to you."
     }
 }

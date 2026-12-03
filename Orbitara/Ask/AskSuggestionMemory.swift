@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OrbitaraCore
 
 /// The questions Ask has recently suggested and the ones the reader asked, newest first, so the
@@ -29,5 +30,37 @@ enum AskSuggestionMemory {
 
     static func sameKey(_ question: String) -> String {
         FeaturedQuestions.shared.sameQuestionKey(question: question)
+    }
+}
+
+/// Every question this reader has asked, as fingerprints, so none is put in front of them again on
+/// Today, Ask or a notification (Android: AskedQuestions.kt). The library keeps every question.
+@MainActor @Observable
+final class AskedMemory {
+    static let shared = AskedMemory()
+    private(set) var count = 0
+    private var owner = ""
+
+    private var key: String { "orbitara.asked.\(owner)" }
+
+    private init() { activate(AuthService.shared.accountKey) }
+
+    func activate(_ account: String) {
+        guard account != owner else { return }
+        owner = account
+        AskedQuestions.shared.load(saved: UserDefaults.standard.stringArray(forKey: key) ?? [])
+        count = AskedQuestions.shared.keys.count
+    }
+
+    func record(_ question: String) {
+        activate(AuthService.shared.accountKey)
+        UserDefaults.standard.set(AskedQuestions.shared.record(question: question), forKey: key)
+        count = AskedQuestions.shared.keys.count
+    }
+
+    /// [questions] without the ones already asked; the whole list again once all have been.
+    func unasked(_ questions: [String]) -> [String] {
+        _ = count
+        return AskedQuestions.shared.unasked(questions: questions)
     }
 }

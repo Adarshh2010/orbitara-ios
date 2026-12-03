@@ -242,7 +242,7 @@ struct TarotReadingView: View {
                     }
                     for i in 0 ..< (spread == .daily ? 1 : 3) {
                         try? await Task.sleep(for: .seconds(1.2))
-                        if i < flipped.count { withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.7)) { flipped[i] = true } }
+                        if i < flipped.count { withAnimation(.timingCurve(0.45, 0.05, 0.2, 1, duration: 1.25)) { flipped[i] = true } }
                     }
                 }
             }
@@ -283,7 +283,7 @@ struct TarotReadingView: View {
             ForEach(TarotSynthesis.shared.SUGGESTIONS, id: \.self) { idea in
                 Button { model.draft = idea } label: {
                     Text(idea)
-                        .textStyle(.todayBody)
+                        .textStyle(.editorialTitle.size(21, lineHeight: 26))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 14)
@@ -315,7 +315,7 @@ struct TarotReadingView: View {
                               position: spread == .daily ? nil : ["PAST", "PRESENT", "FUTURE"][min(index, 2)],
                               flipped: index < flipped.count && flipped[index], showsCaption: stacked) {
                     guard active, index < flipped.count, !flipped[index] else { return }
-                    withAnimation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.7)) { flipped[index] = true }
+                    withAnimation(reduceMotion ? nil : .timingCurve(0.45, 0.05, 0.2, 1, duration: 1.25)) { flipped[index] = true }
                 }
                 .frame(maxWidth: stacked ? 460 : spread == .daily ? 220 : .infinity)
                 .disabled(!active)
@@ -464,7 +464,6 @@ private struct TarotFlipCard: View {
     let flipped: Bool
     let showsCaption: Bool
     let onTap: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var cardLabel: String { position.map { $0.capitalized + " card" } ?? "Card of the day" }
 
@@ -474,17 +473,11 @@ private struct TarotFlipCard: View {
                 Text(position).textStyle(.eyebrow).foregroundStyle(.gold).accessibilityHidden(true)
             }
             Button(action: onTap) {
-                ZStack {
-                    TarotCardBack().opacity(flipped ? 0 : 1)
-                    TarotCardFront(card: card, compact: position != nil && !showsCaption)
-                        .dynamicTypeSize(showsCaption ? .large : typeSize)
-                        .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
-                        .opacity(flipped ? 1 : 0)
-                }
+                TarotFaces(turned: flipped ? 1 : 0, back: TarotCardBack(), front: TarotCardFront(card: card))
                 .aspectRatio(0.58, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.gold.opacity(flipped ? 0.7 : 0.45), lineWidth: 1))
-                .rotation3DEffect(.degrees(flipped ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+                .modifier(TarotTurn(turned: flipped ? 1 : 0))
                 .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
             }
             .frame(maxWidth: showsCaption ? 280 : .infinity)
@@ -511,258 +504,87 @@ private struct TarotFlipCard: View {
 }
 
 private struct TarotCardBack: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let frame = CGRect(origin: .zero, size: size).insetBy(dx: 10, dy: 10)
-            ctx.stroke(Path(roundedRect: frame, cornerRadius: 6), with: .color(Color.gold.opacity(0.40)), lineWidth: 0.8)
-            ctx.stroke(Path(roundedRect: frame.insetBy(dx: 5, dy: 5), cornerRadius: 4), with: .color(Color.gold.opacity(0.20)), lineWidth: 0.5)
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let m = min(size.width, size.height) - 12
-            for (r, a) in [(m * 0.32, 0.30), (m * 0.20, 0.45)] {
-                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(Color.gold.opacity(a)), lineWidth: 0.7)
-            }
-            let d = m * 0.06
-            var diamond = Path()
-            diamond.move(to: CGPoint(x: c.x, y: c.y - d))
-            diamond.addLine(to: CGPoint(x: c.x + d, y: c.y))
-            diamond.addLine(to: CGPoint(x: c.x, y: c.y + d))
-            diamond.addLine(to: CGPoint(x: c.x - d, y: c.y))
-            diamond.closeSubpath()
-            ctx.stroke(diamond, with: .color(Color.gold.opacity(0.55)), lineWidth: 0.8)
-        }
-        .background(Color.cardElevated)
-    }
-}
-
-private struct TarotCardFront: View {
-    let card: TarotCard
-    let compact: Bool
-
-    private var numeral: String {
-        let n = Int(card.number)
-        guard card.type == .major else { return "\(n)" }
-        let numerals = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI"]
-        return n < numerals.count ? numerals[n] : "\(n)"
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(numeral)
-                .font(OrbitaraFont.sans(compact ? 8.5 : 12, .light)).tracking(compact ? 1 : 2)
-                .foregroundStyle(.gold)
-            Rectangle().fill(Color.gold.opacity(0.5)).frame(width: compact ? 16 : 24, height: 0.5).padding(.top, compact ? 2 : 4)
-            Spacer(minLength: 0)
-            TarotSigil(card: card).frame(width: compact ? 36 : 64, height: compact ? 36 : 64)
-            Spacer(minLength: 0)
-            Text(card.name.uppercased())
-                .font(compact ? OrbitaraFont.custom(.serif, .bold, size: 9) : OrbitaraFont.serif(18))
-                .tracking(compact ? 0.4 : 0.8)
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-            Text(card.shortMeaning)
-                .font(OrbitaraFont.custom(.sans, size: compact ? 7.5 : 12))
-                .foregroundStyle(.inkSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(compact ? 1 : 2)
-                .padding(.top, compact ? 2 : 4)
-        }
-        .padding(compact ? 6 : 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.cardElevated)
-    }
-}
-
-/// Line artwork for a card face (Android: TarotCardArtwork.kt): a gold mark for the best-known
-/// Major Arcana, one per Minor suit, and a ring crossed by a tilted orbit for the rest.
-struct TarotSigil: View {
-    let card: TarotCard
-
-    var body: some View {
-        Canvas { ctx, size in
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let maxR = min(size.width, size.height) / 2 - 2
-            let gold = Color.gold, ivory = Color(red: 0.96, green: 0.94, blue: 0.9)
-            let w: CGFloat = 1.1
-            func ring(_ r: CGFloat, _ color: Color, at p: CGPoint? = nil, stroke: CGFloat? = w) {
-                let o = p ?? c
-                let path = Path(ellipseIn: CGRect(x: o.x - r, y: o.y - r, width: r * 2, height: r * 2))
-                if let stroke { ctx.stroke(path, with: .color(color), lineWidth: stroke) } else { ctx.fill(path, with: .color(color)) }
-            }
-            func seg(_ a: CGPoint, _ b: CGPoint, _ width: CGFloat = w, _ color: Color = gold) {
-                var p = Path(); p.move(to: a); p.addLine(to: b)
-                ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
-            }
-            func pt(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint { CGPoint(x: c.x + dx, y: c.y + dy) }
-            ring(maxR, gold.opacity(0.40), stroke: 0.85)
-            if card.type == .major {
-                switch card.name.lowercased() {
-                case "the sun":
-                    ring(maxR * 0.42, gold)
-                    ring(maxR * 0.25, gold.opacity(0.35), stroke: nil)
-                    for i in 0 ..< 16 {
-                        let a = Double(i) * 22.5 * .pi / 180
-                        let r2 = i % 2 == 0 ? maxR * 0.88 : maxR * 0.68
-                        seg(pt(maxR * 0.48 * cos(a), maxR * 0.48 * sin(a)), pt(r2 * cos(a), r2 * sin(a)))
-                    }
-                case "the moon":
-                    let r = maxR * 0.60
-                    ring(r, ivory.opacity(0.20), stroke: nil)
-                    var p = Path()
-                    p.move(to: pt(0, -r))
-                    p.addCurve(to: pt(0, r), control1: pt(r * 0.9, -r * 0.5), control2: pt(r * 0.9, r * 0.5))
-                    p.addCurve(to: pt(0, -r), control1: pt(r * 0.3, r * 0.5), control2: pt(r * 0.3, -r * 0.5))
-                    ctx.fill(p, with: .color(gold))
-                case "the star":
-                    var p = Path()
-                    for i in 0 ..< 16 {
-                        let r = i % 2 == 0 ? maxR * 0.80 : maxR * 0.28
-                        let a = (Double(i) * 22.5 - 90) * .pi / 180
-                        if i == 0 { p.move(to: pt(r * cos(a), r * sin(a))) } else { p.addLine(to: pt(r * cos(a), r * sin(a))) }
-                    }
-                    p.closeSubpath()
-                    ctx.stroke(p, with: .color(gold), lineWidth: w)
-                case "the magician":
-                    let span = maxR * 0.65, h = maxR * 0.35
-                    var p = Path()
-                    p.move(to: c)
-                    p.addCurve(to: pt(-span, 0), control1: pt(-span * 0.5, -h), control2: pt(-span, -h))
-                    p.addCurve(to: c, control1: pt(-span, h), control2: pt(-span * 0.5, h))
-                    p.addCurve(to: pt(span, 0), control1: pt(span * 0.5, -h), control2: pt(span, -h))
-                    p.addCurve(to: c, control1: pt(span, h), control2: pt(span * 0.5, h))
-                    ctx.stroke(p, with: .color(gold), lineWidth: 1.3)
-                    seg(pt(0, -maxR * 0.75), pt(0, maxR * 0.75))
-                    ring(2, ivory, at: pt(0, -maxR * 0.75), stroke: nil)
-                case "wheel of fortune":
-                    ring(maxR * 0.65, gold)
-                    ring(maxR * 0.25, gold)
-                    for i in 0 ..< 8 {
-                        let a = Double(i) * 45 * .pi / 180
-                        seg(pt(maxR * 0.25 * cos(a), maxR * 0.25 * sin(a)), pt(maxR * 0.65 * cos(a), maxR * 0.65 * sin(a)))
-                    }
-                case "the lovers":
-                    let r = maxR * 0.42
-                    ring(r, gold, at: pt(-r * 0.4, 0))
-                    ring(r, gold, at: pt(r * 0.4, 0))
-                    ring(2.5, ivory, stroke: nil)
-                case "death":
-                    ring(maxR * 0.35, ivory)
-                    ring(maxR * 0.18, ivory.opacity(0.3), stroke: nil)
-                    var p = Path()
-                    p.move(to: pt(-maxR * 0.5, maxR * 0.6))
-                    p.addCurve(to: pt(maxR * 0.7, -maxR * 0.7), control1: pt(0, -maxR * 0.6), control2: pt(maxR * 0.7, -maxR * 0.4))
-                    ctx.stroke(p, with: .color(gold), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                case "the world":
-                    ring(maxR * 0.70, gold, stroke: 1.2)
-                    ring(maxR * 0.45, gold.opacity(0.55))
-                default:
-                    ring(maxR * 0.38, gold)
-                    var g = ctx
-                    g.translateBy(x: c.x, y: c.y)
-                    g.rotate(by: .degrees(-24))
-                    g.stroke(Path(ellipseIn: CGRect(x: -maxR * 0.75, y: -maxR * 0.25, width: maxR * 1.5, height: maxR * 0.5)), with: .color(gold.opacity(0.7)), lineWidth: w)
-                }
-            } else {
-                switch card.suit {
-                case .cups:
-                    let cw = maxR * 0.55, ch = maxR * 0.50
-                    var p = Path()
-                    p.move(to: pt(-cw, -ch))
-                    p.addCurve(to: pt(cw, -ch), control1: pt(-cw, ch * 0.5), control2: pt(cw, ch * 0.5))
-                    p.closeSubpath()
-                    ctx.fill(p, with: .color(gold.opacity(0.30)))
-                    ctx.stroke(p, with: .color(gold), lineWidth: w)
-                    seg(pt(0, maxR * 0.25), pt(0, maxR * 0.65))
-                    seg(pt(-maxR * 0.35, maxR * 0.65), pt(maxR * 0.35, maxR * 0.65))
-                case .swords:
-                    seg(pt(0, -maxR * 0.80), pt(0, maxR * 0.70), 1.5)
-                    seg(pt(-maxR * 0.40, maxR * 0.30), pt(maxR * 0.40, maxR * 0.30), 1.5)
-                    ring(2.2, ivory, at: pt(0, maxR * 0.70), stroke: nil)
-                case .pentacles:
-                    ring(maxR * 0.65, gold)
-                    var p = Path()
-                    for i in 0 ..< 5 {
-                        let a = (Double((i * 2) % 5) * 72 - 90) * .pi / 180
-                        let q = pt(maxR * 0.65 * cos(a), maxR * 0.65 * sin(a))
-                        if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
-                    }
-                    p.closeSubpath()
-                    ctx.stroke(p, with: .color(gold), lineWidth: w)
-                default:
-                    seg(pt(0, -maxR * 0.75), pt(0, maxR * 0.75), 1.4)
-                    var l1 = Path()
-                    l1.move(to: pt(0, -maxR * 0.2))
-                    l1.addCurve(to: pt(0, -maxR * 0.05), control1: pt(-maxR * 0.35, -maxR * 0.35), control2: pt(-maxR * 0.35, -maxR * 0.1))
-                    var l2 = Path()
-                    l2.move(to: pt(0, maxR * 0.1))
-                    l2.addCurve(to: pt(0, maxR * 0.25), control1: pt(maxR * 0.35, -maxR * 0.05), control2: pt(maxR * 0.35, maxR * 0.2))
-                    ctx.stroke(l1, with: .color(gold), lineWidth: w)
-                    ctx.stroke(l2, with: .color(gold), lineWidth: w)
-                    ring(2, ivory, at: pt(0, -maxR * 0.75), stroke: nil)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// A card face drawn in the app's own hand: a gold frame, the card's number, an emblem for its
-/// suit, and its name.
-struct TarotCardFace: View {
-    let card: TarotCard
-
     @Environment(\.colorScheme) private var colorScheme
 
-    private var numeral: String {
-        let n = Int(card.number)
-        if card.type == .major {
-            let numerals = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI"]
-            return n < numerals.count ? numerals[n] : "\(n)"
-        }
-        return n == 1 ? "A" : n > 10 ? ["P", "Kn", "Q", "K"][n - 11] : "\(n)"
-    }
-
-    private var emblem: String {
-        switch card.suit {
-        case .wands: "flame"
-        case .cups: "drop"
-        case .swords: "bolt"
-        case .pentacles: "circle.hexagongrid"
-        default: "sparkle"
-        }
-    }
-
     var body: some View {
+        // The deck's own engraving, Hevelius's Draco, as on Home's Tarot plate.
         GeometryReader { geo in
-            let w = geo.size.width
-            let shape = RoundedRectangle(cornerRadius: w * 0.1, style: .continuous)
             ZStack {
-                shape.fill(colorScheme == .dark ? Color(red: 0.08, green: 0.08, blue: 0.12) : Color(red: 0.98, green: 0.96, blue: 0.91))
-                shape.strokeBorder(Color.gold, lineWidth: 1.2)
-                shape.inset(by: w * 0.06).strokeBorder(Color.gold.opacity(0.45), lineWidth: 0.6)
-                VStack(spacing: w * 0.06) {
-                    Text(numeral)
-                        .font(.system(size: w * 0.14, weight: .medium, design: .serif))
-                        .foregroundStyle(Color.gold)
-                    Spacer(minLength: 0)
-                    Image(systemName: emblem)
-                        .font(.system(size: w * 0.3, weight: .ultraLight))
-                        .foregroundStyle(Color.gold)
-                    Spacer(minLength: 0)
-                    Text(card.name)
-                        .font(.system(size: w * 0.105, design: .serif))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .foregroundStyle(Color.ink)
+                Color.cardElevated
+                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.gold.opacity(0.40), lineWidth: 0.8).padding(10)
+                RoundedRectangle(cornerRadius: 4).strokeBorder(Color.gold.opacity(0.20), lineWidth: 0.5).padding(15)
+                if let image = FeatureEngraving.image("draco", dark: colorScheme == .dark) {
+                    Image(uiImage: image).resizable().renderingMode(.template).scaledToFit()
+                        .foregroundStyle(.gold).opacity(0.85)
+                        .padding(.horizontal, geo.size.width * 0.1).padding(.vertical, geo.size.height * 0.08)
                 }
-                .padding(w * 0.12)
             }
         }
-        .aspectRatio(0.6, contentMode: .fit)
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-        .accessibilityElement()
-        .accessibilityLabel(card.name)
+    }
+}
+
+/// The painting itself: Pamela Colman Smith's 1909 deck (public domain), in the app's own ink and
+/// paper. Nothing is printed over it; the card's name and meaning are set below, in full size.
+private struct TarotCardFront: View {
+    let card: TarotCard
+
+    var body: some View {
+        ZStack {
+            // The paper the deck is printed on: the same card by day and by night.
+            Color(red: 0.961, green: 0.937, blue: 0.890)
+            if let art = TarotArt.image(card) {
+                Image(uiImage: art).resizable().padding(4)
+            }
+        }
+    }
+}
+
+enum TarotArt {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func name(_ card: TarotCard) -> String {
+        guard card.type != .major else { return String(format: "tarot_major_%02d", Int(card.number)) }
+        let suit = switch card.suit {
+        case .cups: "cups"
+        case .swords: "swords"
+        case .pentacles: "pentacles"
+        default: "wands"
+        }
+        return String(format: "tarot_%@_%02d", suit, Int(card.number))
+    }
+
+    static func image(_ card: TarotCard) -> UIImage? {
+        let name = name(card)
+        if let kept = cache.object(forKey: name as NSString) { return kept }
+        guard let path = Bundle.main.path(forResource: name, ofType: "webp"), let image = UIImage(contentsOfFile: path) else { return nil }
+        cache.setObject(image, forKey: name as NSString)
+        return image
+    }
+}
+
+/// The turn itself: the card draws back a little as it turns, so its edges stay inside its place.
+private struct TarotTurn: ViewModifier, Animatable {
+    var turned: Double
+    var animatableData: Double { get { turned } set { turned = newValue } }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(1 - 0.04 * sin(min(max(turned, 0), 1) * .pi))
+            .rotation3DEffect(.degrees(turned * 180), axis: (x: 0, y: 1, z: 0), perspective: 0.3)
+    }
+}
+
+/// Which face shows: the back until the card is edge-on, then the front.
+private struct TarotFaces<Back: View, Front: View>: View, Animatable {
+    var turned: Double
+    let back: Back
+    let front: Front
+    var animatableData: Double { get { turned } set { turned = newValue } }
+
+    var body: some View {
+        ZStack {
+            back.opacity(turned < 0.5 ? 1 : 0)
+            front.rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0)).opacity(turned < 0.5 ? 0 : 1)
+        }
     }
 }

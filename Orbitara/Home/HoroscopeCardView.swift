@@ -220,14 +220,12 @@ struct HoroscopeCardView: View {
     }
 }
 
-/// Today at a glance: five areas from the shared reading, each a percentage with a thin bar that
-/// grows in once (Android: TodayAtAGlance, TodayScoreScale).
+/// Today at a glance: five areas from the shared reading, each a small round of water that
+/// rises to its number and keeps moving (Android: TodayAtAGlance, TodayScoreScale).
 struct TodayAtAGlance: View {
     let scores: [String: Double]
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var grown = false
 
     private static let areas: [(key: String, label: String, color: Color)] = [
         ("relationship", "Love", .areaRose),
@@ -242,26 +240,14 @@ struct TodayAtAGlance: View {
         let items = Self.areas.compactMap { a in shown[a.key].map { (a.label, a.color, $0) } }
         if !items.isEmpty {
             let columns = dynamicTypeSize.isAccessibilitySize ? 1 : dynamicTypeSize >= .xxLarge ? 2 : 5
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns), alignment: .leading, spacing: 16) {
-                ForEach(items, id: \.0) { label, color, percent in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(percent)%")
-                            .textStyle(.todayBody.size(15).weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.ink)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.inkMuted.opacity(0.18))
-                                Capsule().fill(color)
-                                    .frame(width: geo.size.width * CGFloat(percent) / 100 * (grown ? 1 : 0))
-                            }
-                        }
-                        .frame(height: 3)
-                        Text(label)
-                            .textStyle(.todayCaption.size(11))
-                            .foregroundStyle(.inkMuted)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 16) {
+                ForEach(Array(items.enumerated()), id: \.element.0) { order, item in
+                    let (label, color, percent) = item
+                    VStack(spacing: 8) {
+                        WaterCircle(percent: percent, color: color, order: order)
+                        Text(label).textStyle(.todayCaption.size(13)).foregroundStyle(.inkSecondary).lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label)
                     .accessibilityValue("\(percent) percent")
@@ -269,11 +255,6 @@ struct TodayAtAGlance: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Today at a glance")
-            .onAppear {
-                if reduceMotion { grown = true } else {
-                    withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1).delay(0.25)) { grown = true }
-                }
-            }
         }
     }
 }

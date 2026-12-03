@@ -15,8 +15,6 @@ struct PortraitPickerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("This picture appears on your profile.")
-                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                     if let failure {
                         Text(failure).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                             .accessibilityAddTraits(.updatesFrequently)

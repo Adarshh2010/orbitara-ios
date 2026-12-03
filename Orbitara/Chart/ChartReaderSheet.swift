@@ -66,7 +66,7 @@ struct ChartReaderSheet: View {
             switch route {
             case .intro(let start):
                 ChartIntroductionView(pages: snapshot.introduction, note: snapshot.note, start: start,
-                    canReadMore: snapshot.story != nil, onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
+                    canReadMore: snapshot.story != nil, birthMoon: BirthMoon(chart: CastChart(snapshot)), onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
             case .story:
                 if let story = snapshot.story { ChartStoryView(story: story, onDone: { dismiss() }) }
             case .planet(let name):
@@ -161,6 +161,11 @@ private struct LockedChartReadingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                // The planet itself, so the reader sees what the reading is about. A birth chart's
+                // Moon is shown whole, because tonight's phase is not theirs.
+                if case .planet(let planet) = subject, hasSkyBody(planet.name.lowercased()) {
+                    SkyBodyPicture(id: planet.name.lowercased(), moonAngle: 180)
+                }
                 Eyebrow(subject.eyebrow)
                 Text(subject.title).textStyle(.ritual.size(30, lineHeight: 36)).foregroundStyle(.ink)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
@@ -207,8 +212,13 @@ struct ChartPlanetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 16) {
-                    Text(WesternSky.symbol(planet.name)).font(.system(size: 36)).foregroundStyle(.gold)
-                        .frame(width: 52, height: 52).accessibilityHidden(true)
+                    // A birth chart's Moon is not tonight's Moon, so it keeps its sign here.
+                    if planet.name.lowercased() != "moon", hasSkyBody(planet.name.lowercased()) {
+                        SkyThumb(id: planet.name.lowercased(), size: 52).padding(.horizontal, planet.name == "Saturn" ? 10 : 0)
+                    } else {
+                        Text(WesternSky.symbol(planet.name)).font(.system(size: 36)).foregroundStyle(.gold)
+                            .frame(width: 52, height: 52).accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Eyebrow(planet.house.map { "House \($0)" } ?? "Placement")
                         Text(planet.name).textStyle(.ritual.size(30, lineHeight: 34)).foregroundStyle(.ink)

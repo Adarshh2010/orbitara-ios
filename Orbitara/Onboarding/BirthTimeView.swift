@@ -53,7 +53,7 @@ struct BirthTimeView: View {
                         withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { known.toggle() }
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: known ? "circle" : "largecircle.fill.circle")
+                            Image(systemName: known ? "circle" : "checkmark.circle")
                                 .font(.system(size: 20, weight: .light))
                                 .foregroundStyle(known ? Color.inkMuted : Color.gold)
                             VStack(alignment: .leading, spacing: 3) {
@@ -69,9 +69,8 @@ struct BirthTimeView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.vertical, 12)
-                        .padding(.horizontal, 14)
-                        .background(Color.cardInset, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(known ? Color.lineSeparator : Color.gold.opacity(0.4), lineWidth: 1))
+                        .frame(minHeight: 56)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.orbitaraPress)
                     .padding(.top, 16)
@@ -122,9 +121,8 @@ struct AstronomicalTimeInstrument: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 20) {
             readout
-            selector
             if standardPicker {
                 DatePicker("Birth time", selection: wheelTime, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
@@ -133,7 +131,7 @@ struct AstronomicalTimeInstrument: View {
             } else {
                 dial
             }
-            Button(standardPicker ? "Switch to astronomical dial" : "Switch to standard picker") {
+            Button(standardPicker ? "Use the dial" : "Set it with the wheel") {
                 tick += 1
                 withAnimation(OrbitaraMotion.animation(.standard, reduced: reduceMotion)) { standardPicker.toggle() }
             }
@@ -152,33 +150,38 @@ struct AstronomicalTimeInstrument: View {
 
     private var readout: some View {
         HStack(spacing: 4) {
-            digits(String(format: "%02d", hour), selected: !adjustingMinutes) { adjustingMinutes = false }
-            Text(":").font(OrbitaraFont.custom(.displaySans, .bold, size: 42)).foregroundStyle(Color.inkSecondary.opacity(0.7))
-            digits(String(format: "%02d", minute), selected: adjustingMinutes) { adjustingMinutes = true }
-            VStack(spacing: 6) {
+            digits(String(format: "%02d", hour), name: "Hour", selected: !adjustingMinutes) { adjustingMinutes = false }
+            Text(":").font(OrbitaraFont.custom(.serif, .medium, size: 44)).foregroundStyle(.inkSecondary)
+            digits(String(format: "%02d", minute), name: "Minute", selected: adjustingMinutes) { adjustingMinutes = true }
+            VStack(spacing: 0) {
                 period("AM", on: isAm) { isAm = true }
                 period("PM", on: !isAm) { isAm = false }
             }
             .padding(.leading, 12)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Selected time: \(hour) hours, \(minute) minutes \(isAm ? "AM" : "PM")")
     }
 
-    private func digits(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func digits(_ text: String, name: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button {
             tick += 1
             action()
         } label: {
-            Text(text)
-                .font(OrbitaraFont.custom(.displaySans, .bold, size: 44).monospacedDigit())
-                .foregroundStyle(selected ? Color.gold : Color.ink)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 2)
-                .background(selected ? Color.gold.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Color.gold : Color.lineSeparator.opacity(0.4), lineWidth: 1))
+            // Ink and a gold rule when the dial is setting it, quiet otherwise.
+            VStack(spacing: 4) {
+                Text(text)
+                    .font(OrbitaraFont.custom(.serif, .medium, size: 44).monospacedDigit())
+                    .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
+                Rectangle().fill(selected ? Color.gold : .clear).frame(width: 36, height: 1.6)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(name) \(text)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func period(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -188,33 +191,13 @@ struct AstronomicalTimeInstrument: View {
             action()
         } label: {
             Text(text)
-                .font(OrbitaraFont.sans(13, .bold))
-                .foregroundStyle(on ? Color(red: 0.05, green: 0.05, blue: 0.06) : Color.inkSecondary)
-                .frame(width: 56, height: 44)
-                .background(on ? Color.gold : (dark ? Color(red: 0.12, green: 0.13, blue: 0.19) : Color.cardInset), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .font(OrbitaraFont.sans(16, on ? .semibold : .regular))
+                .foregroundStyle(on ? Color.gold : Color.inkSecondary)
+                .frame(width: 52, height: 48)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var selector: some View {
-        HStack(spacing: 0) {
-            ForEach([false, true], id: \.self) { minutes in
-                Button {
-                    tick += 1
-                    adjustingMinutes = minutes
-                } label: {
-                    Text(minutes ? "Minute" : "Hour")
-                        .font(OrbitaraFont.sans(13, adjustingMinutes == minutes ? .semibold : .regular))
-                        .foregroundStyle(adjustingMinutes == minutes ? Color.gold : Color.inkSecondary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .background(adjustingMinutes == minutes ? Color.gold.opacity(0.22) : .clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(dark ? Color(red: 0.09, green: 0.09, blue: 0.13) : Color.cardInset, in: Capsule())
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var dial: some View {
@@ -266,7 +249,7 @@ struct AstronomicalTimeInstrument: View {
             dot(c, 3, dark ? Color(red: 0.06, green: 0.07, blue: 0.11) : .white)
         }
         .frame(width: size, height: size)
-        .background(dark ? Color(red: 0.08, green: 0.08, blue: 0.12) : Color.cardElevated, in: Circle())
+        .background(Color.cardElevated, in: Circle())
         .overlay(Circle().strokeBorder(Color.gold.opacity(0.45), lineWidth: 1.2))
         .contentShape(Circle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { value in

@@ -17,8 +17,10 @@ nonisolated enum ProBenefits {
         [questionAllowance, "Deep Readings", "Longer questions with more context", "Intimacy questions", chartReadings,
          "Three-card tarot", "Full palm reading: life line and mounts",
          "Numerology: Life Path, Soul Urge and Destiny", "Every sound frequency",
-         skyAhead, "Your full week and every New and Full Moon ritual", "Your whole Rising reading, every day", "And many more"]
+         skyAhead, "Your full week and every New and Full Moon ritual", "Your whole Rising reading, every day", "And many more", badge]
     }
+    /// Always the last line, with the seal itself after the words.
+    static let badge = "A golden badge"
     /// SkyAheadViews: the timeline past its first two dates.
     static let skyAhead = "Your sky ahead: the next two years in your chart"
 }

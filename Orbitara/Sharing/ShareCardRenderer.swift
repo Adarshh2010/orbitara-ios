@@ -11,7 +11,8 @@ nonisolated enum ShareCardRenderer {
         let charts: [String: Sky]
         let plates: [String: CGImage]
         let logo: CGImage?
-        static func load(root: URL, names: [String], night: Bool, fonts: Fonts, logo: CGImage?) -> Assets {
+        var moons: [CGImage] = []
+        static func load(root: URL, names: [String], night: Bool, fonts: Fonts, logo: CGImage?, moonAngles: [Double] = []) -> Assets {
             func resource(_ name: String, folder: String) -> URL {
                 let flat = root.appendingPathComponent(name)
                 return FileManager.default.fileExists(atPath: flat.path) ? flat : root.appendingPathComponent(folder).appendingPathComponent(name)
@@ -22,7 +23,12 @@ nonisolated enum ShareCardRenderer {
                 let url = resource("engraving_\(name)\(night ? "" : "_ink").webp", folder: "Engravings")
                 if let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) { plates[name] = image }
             }
-            return Assets(fonts: fonts, charts: charts, plates: plates, logo: logo)
+            let moons = moonAngles.compactMap { angle -> CGImage? in
+                let frame = ((Int((angle / 5).rounded()) % 72) + 72) % 72
+                let url = resource(String(format: "moon_%02d.webp", frame), folder: "Moon")
+                return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+            }
+            return Assets(fonts: fonts, charts: charts, plates: plates, logo: logo, moons: moons)
         }
     }
     struct PrintedText: Sendable { let words: String; let rect: CGRect }
@@ -131,11 +137,13 @@ nonisolated private final class CardCanvas {
     func draw() throws {
         c.setFillColor(paper); c.fill(CGRect(x: 0, y: 0, width: 1080, height: 1920))
         let short = spec.kind == .day || (spec.kind == .reading && spec.body.isEmpty)
-        if spec.kind == .synastry {
+        if spec.kind == .birthMoon || spec.kind == .twoMoons {
+            // The Moon stands alone on the dark.
+        } else if spec.kind == .synastry {
             sky(spec.plate, left: -43, top: 330, width: 626, intensity: 0.5)
             sky(spec.secondaryPlate, left: 497, top: 420, width: 626, intensity: 0.5)
         } else { sky(spec.plate, left: short ? 238 : 54, top: short ? 370 : 400, width: short ? 604 : 972, intensity: spec.kind == .streak ? 0.38 : short ? 1 : 0.45) }
-        sky("orion", left: -65, top: 1620, width: 562, intensity: 0.4)
+        if spec.moonAngles == nil { sky("orion", left: -65, top: 1620, width: 562, intensity: 0.4) }
         if let logo = assets.logo {
             c.saveGState(); c.translateBy(x: 96, y: 311); c.scaleBy(x: 1, y: -1)
             let rect = CGRect(x: 0, y: 0, width: 40, height: 31)
@@ -151,10 +159,36 @@ nonisolated private final class CardCanvas {
         case .journal: try journal()
         case .synastry: try synastry()
         case .tarot: try tarot()
+        case .birthMoon: try birthMoon()
+        case .twoMoons: try twoMoons()
         }
         rule(1490)
         try text(spec.footer, CGRect(x: 96, y: 1510, width: 590, height: 62), max: 36, min: 28, lines: 1)
         try text("myorbitara.app", CGRect(x: 730, y: 1518, width: 254, height: 40), max: 24, min: 19, lines: 1, sans: true, color: accent)
+    }
+    func moon(_ image: CGImage, cx: CGFloat, cy: CGFloat, r: CGFloat) {
+        c.saveGState()
+        c.addEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)); c.clip()
+        c.translateBy(x: cx - r, y: cy + r); c.scaleBy(x: 1, y: -1)
+        c.interpolationQuality = .high
+        c.draw(image, in: CGRect(x: 0, y: 0, width: r * 2, height: r * 2)); c.restoreGState()
+    }
+    func birthMoon() throws {
+        guard let image = assets.moons.first else { throw ShareCardRenderer.Failure.invalid }
+        moon(image, cx: 540, cy: 765, r: 362)
+        try text(spec.eyebrow.uppercased(), CGRect(x: 96, y: 1190, width: 888, height: 42), max: 23, min: 17, lines: 1, sans: true, color: accent, center: true, tracking: 0.12)
+        try text(spec.headline, CGRect(x: 96, y: 1240, width: 888, height: 150), max: 110, min: 72, lines: 1, center: true)
+        try text(spec.body, CGRect(x: 96, y: 1400, width: 888, height: 52), max: 34, min: 28, lines: 1, sans: true, color: muted, center: true)
+    }
+    func twoMoons() throws {
+        guard assets.moons.count == 2, spec.provenance.count == 2 else { throw ShareCardRenderer.Failure.invalid }
+        try text(spec.eyebrow.uppercased(), CGRect(x: 96, y: 480, width: 888, height: 42), max: 23, min: 17, lines: 1, sans: true, color: accent, center: true, tracking: 0.12)
+        for (n, words) in [(spec.headline, spec.body), (spec.provenance[0], spec.provenance[1])].enumerated() {
+            let left = 96 + CGFloat(n) * 444
+            moon(assets.moons[n], cx: left + 222, cy: 800, r: 200)
+            try text(words.0, CGRect(x: left + 12, y: 1050, width: 420, height: 90), max: 66, min: 40, lines: 1, center: true)
+            try text(words.1, CGRect(x: left + 12, y: 1150, width: 420, height: 60), max: 34, min: 26, lines: 1, sans: true, color: muted, center: true)
+        }
     }
     func streak() throws {
         let path = CGMutablePath(); path.move(to: CGPoint(x: 540, y: 440))

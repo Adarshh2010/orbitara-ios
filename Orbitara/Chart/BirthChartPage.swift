@@ -145,7 +145,6 @@ struct BirthChartPage: View {
                     onHouseTap: { house in if active && s.hasHouses { selection = .house(house) } })
                     .aspectRatio(1, contentMode: .fit)
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                ObservatorySignature(surface: .birthChart, calculation: s.calculation, chartNote: s.note)
             } else {
                 KundaliView(profile: profile) { route, snapshot in
                     guard active, system == .vedic else { return }
@@ -222,9 +221,7 @@ struct BirthChartPage: View {
                         }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
-            } header: { Text("Close angles") } footer: {
-                Text("Pairs of planets sitting at a classic angle to each other, tightest first. Measured from your own positions.")
-            }.listRowBackground(Color.card)
+            } header: { Text("Close angles") }.listRowBackground(Color.card)
         }
         Section {
             VStack(alignment: .leading, spacing: 10) {
@@ -239,6 +236,8 @@ struct BirthChartPage: View {
         Section {
             Text(s.hasHouses ? "Western (tropical) zodiac, whole-sign houses." : "Western (tropical) zodiac.")
                 .textStyle(.todayCaption).foregroundStyle(.inkMuted)
+            // The proof comes last.
+            ObservatorySignature(surface: .birthChart, calculation: s.calculation, chartNote: s.note)
         }
             .listRowBackground(Color.card)
     }

@@ -130,7 +130,7 @@ struct AskView: View {
                 conversation
             }
         }
-        .navigationTitle("Ask")
+        .navigationTitle("Orbitara astrologer")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -138,15 +138,6 @@ struct AskView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 AskEraserButton(model: model)
-                if RemoteConfigStore.shared.isEnabled("journal") {
-                    Button {
-                        composing = false
-                        router.openSavedReadings(for: ProfileStore.shared.lease)
-                    } label: {
-                        Image(systemName: "bookmark")
-                    }
-                    .accessibilityLabel("Saved readings")
-                }
                 Button {
                     composing = false
                     showsLibrary = true
@@ -665,7 +656,7 @@ struct AskView: View {
                 let parts = paragraphs(message.text)
                 ForEach(Array(parts.enumerated()), id: \.offset) { index, paragraph in
                     AnswerParagraph(text: paragraph, isLast: index == parts.count - 1)
-                        .textStyle(OrbitaraTextStyle(face: .note, weight: .regular, size: 19, lineHeight: 31, tracking: 0))
+                        .textStyle(OrbitaraTextStyle(face: .note, weight: .regular, size: 18, lineHeight: 30, tracking: 0))
                         .foregroundStyle(.ink)
                 }
             }
@@ -701,15 +692,8 @@ struct AskView: View {
                 }
             }
             if let basis = message.answer?.basis {
-                DisclosureGroup("What this reading draws on") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let label = basis.label { Text(label).bold() }
-                        ForEach(Array((basis.evidence ?? []).enumerated()), id: \.offset) { _, item in
-                            Text("\(item.title): \(item.detail)")
-                        }
-                        if let limitation = basis.limitation, !limitation.isEmpty { Text(limitation) }
-                    }
-                    .textStyle(.todayCaption).padding(.top, 8)
+                DisclosureGroup(basis.personalised == false ? "About this reading" : "The astrology behind this") {
+                    AskBasisRows(basis: basis).padding(.top, 8)
                 }
                 .textStyle(.todayCaption)
                 .tint(.gold)
@@ -822,13 +806,13 @@ struct AskView: View {
         var order = AskShuffle(seed: questionShuffle)
         if let topic = bank.topicForTab(tab: model.category), !topic.isPro || model.isPremium {
             // Recently shown or asked questions go last, so each visit leads with new ones.
-            return Array(AskSuggestionMemory.unseenFirst(FeaturedQuestions.shared.discovery(topic: topic, personName: person,
-                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order)).prefix(3))
+            return Array(AskSuggestionMemory.unseenFirst(AskedMemory.shared.unasked(FeaturedQuestions.shared.discovery(topic: topic, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max)).shuffled(using: &order)).prefix(3))
         }
         // A routed category outside the four tabs gets Android's round-robin free editions.
         let lists = bank.topics.filter { !$0.isPro && $0.askCategory != "Love" }.shuffled(using: &order).map {
-            Array(AskSuggestionMemory.unseenFirst(FeaturedQuestions.shared.discovery(topic: $0, personName: person,
-                language: questionLanguage, day: 0, count: Int32.max).shuffled(using: &order)).prefix(3))
+            Array(AskSuggestionMemory.unseenFirst(AskedMemory.shared.unasked(FeaturedQuestions.shared.discovery(topic: $0, personName: person,
+                language: questionLanguage, day: 0, count: Int32.max)).shuffled(using: &order)).prefix(3))
         }
         var seen = Set<String>()
         return Array((0..<3).flatMap { index in lists.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
@@ -881,6 +865,10 @@ private struct AskLibrary: View {
     let onPick: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+
+    private static let headings: [String: String] = Dictionary(
+        QuestionLibrary.shared.sections.compactMap { section in section.questions.first.map { ($0, section.title) } },
+        uniquingKeysWith: { first, _ in first })
 
     private struct QuestionSection: Identifiable {
         let topic: AskQuestionBank.Topic
@@ -943,7 +931,7 @@ private struct AskLibrary: View {
                    let firstSection = sections.first {
                     Button {
                         guard ProfileStore.shared.isCurrent(session) else { dismiss(); return }
-                        if let question = firstSection.questions.randomElement() {
+                        if let question = AskedMemory.shared.unasked(firstSection.questions).randomElement() {
                             onPick(question, firstSection.topic.askCategory)
                         }
                     } label: {
@@ -958,6 +946,12 @@ private struct AskLibrary: View {
                 ForEach(sections) { section in
                     Section(section.topic.label) {
                         ForEach(section.questions, id: \.self) { question in
+                            // A short heading where a new part of the topic begins, so a long list
+                            // can be scanned instead of read.
+                            if let heading = Self.headings[question] {
+                                Text(heading).textStyle(.editorialTitle.size(24, lineHeight: 30)).foregroundStyle(.ink)
+                                    .padding(.top, 18).accessibilityAddTraits(.isHeader)
+                            }
                             Button {
                                 guard ProfileStore.shared.isCurrent(session) else { dismiss(); return }
                                 onPick(question, section.topic.askCategory)

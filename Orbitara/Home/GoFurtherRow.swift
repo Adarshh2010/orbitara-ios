@@ -5,11 +5,7 @@ struct ProBadge: View {
     var size: CGFloat = 20
 
     var body: some View {
-        Image(systemName: "checkmark.seal.fill")
-            .font(.system(size: size))
-            .foregroundStyle(Color.canvas, Color.gold)
-            .symbolRenderingMode(.palette)
-            .accessibilityLabel("Orbitara Pro")
+        ProSeal(size: size)
     }
 }
 

@@ -25,6 +25,7 @@ struct IntimacyPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                SkyPhoto(name: "horsehead").padding(.bottom, 22)
                 Text("The things you wonder about and never ask.")
                     .textStyle(.ritual).foregroundStyle(.inkSecondary)
                     .padding(.bottom, 22)
@@ -52,6 +53,7 @@ struct IntimacyPage: View {
         .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Intimacy")
         .navigationBarTitleDisplayMode(.large)
+        .onChange(of: AskedMemory.shared.count) { order = AskQuestionBank.shared.intimacyShuffled(count: Int32.max) }
     }
 }
 

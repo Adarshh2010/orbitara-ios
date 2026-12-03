@@ -9,6 +9,11 @@ import Foundation
     static func remember(_ questions: [String]) {}
 }
 
+@MainActor final class AskedMemory {
+    static let shared = AskedMemory()
+    func record(_ question: String) {}
+}
+
 @MainActor enum DailyLoopRuntime {
     static var onRecord: (() -> Void)?
     static func questionConsent(expected: ProfileSessionLease) -> UUID? { nil }

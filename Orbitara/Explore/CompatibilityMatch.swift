@@ -54,6 +54,8 @@ struct CompatibilityMatch {
     let userSign: String
     let reading: CompatibilityReading
     let story: MatchStory.Story?
+    /// The Moons they were born under: from the chart where the birth minute is known, else the date.
+    let moons: (yours: BirthMoon, theirs: BirthMoon)?
 
     init?(profile: UserProfile, subject: CompatibilitySubject) {
         guard let userSign = Self.readerSign(profile: profile) else { return nil }
@@ -62,6 +64,10 @@ struct CompatibilityMatch {
             userDay: Int32(profile.birthDay), userMonth: Int32(profile.birthMonth),
             partnerDay: Int32(subject.day), partnerMonth: Int32(subject.month)
         )
+        let chart = profile.mayAddBirthTime ? nil : ChartSnapshotBridge.calculate(ChartBirthInput(profile)).map(CastChart.init)
+        let yours = BirthMoon(chart: chart) ?? Int(profile.birthYear).flatMap { BirthMoon(year: $0, month: profile.birthMonth, day: profile.birthDay) }
+        if let yours, let theirs = BirthMoon(year: subject.year, month: subject.month, day: subject.day) { moons = (yours, theirs) }
+        else { moons = nil }
         self.profile = profile
         self.subject = subject
         self.userSign = userSign

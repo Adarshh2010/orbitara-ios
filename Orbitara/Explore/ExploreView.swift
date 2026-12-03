@@ -396,7 +396,7 @@ struct ExploreView: View {
         case .sky:
             SkyNowPage(sky: sky, userSign: userSign, path: $path)
         case .planet(let id):
-            PlanetPage(sky: sky, id: id, userSign: userSign, onAsk: router.askDraft)
+            PlanetPage(sky: sky, id: id, userSign: userSign, profile: profile, onAsk: router.askDraft)
         case .events:
             EventsPage(events: upcoming, path: $path)
         case .event(let id):
@@ -495,7 +495,7 @@ private struct TonightSection: View {
                     : AnyLayout(HStackLayout(spacing: 22))
                 layout {
                     OrbitRing(bodies: sky.bodies ?? [], ascendant: sky.ascendant, upNow: sky.upNow)
-                        .frame(width: 136, height: 136)
+                        .frame(width: 148, height: 148)
                     VStack(alignment: .leading, spacing: 0) {
                         Mark(text: WesternSky.momentLabel(sky.now))
                         if let bodies = sky.bodies, !bodies.isEmpty {
@@ -516,11 +516,6 @@ private struct TonightSection: View {
                                     .textStyle(.todayCaption.size(12, lineHeight: 17))
                                     .foregroundStyle(.inkSecondary)
                                     .padding(.top, 2)
-                            }
-                            if let city = sky.horizonLabel {
-                                Text("Horizon estimated near \(city)")
-                                    .textStyle(.todayCaption.size(12, lineHeight: 17))
-                                    .foregroundStyle(.inkSecondary)
                             }
                             HStack(spacing: 4) {
                                 Text("All planets")
@@ -547,10 +542,6 @@ private struct TonightSection: View {
                     Text(sky.mercuryLine)
                         .textStyle(.ritual.size(16, lineHeight: 22))
                         .foregroundStyle(.ink)
-                    Text("Tradition: Double-check travel, contracts and messages.")
-                        .textStyle(.todayCaption.size(12, lineHeight: 16))
-                        .italic()
-                        .foregroundStyle(Color.gold.opacity(0.9))
                 }
             } action: {
                 if let rx = CosmicEventsRepository.shared.allEvents.first(where: { $0.type == .retrograde && $0.title.hasPrefix("Mercury") && $0.isUpcoming }) {
@@ -621,6 +612,8 @@ struct OrbitRing: View {
     let bodies: [SkyBody]
     let ascendant: Double?
     let upNow: Set<String>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = 0.0
 
     var body: some View {
         Canvas { context, size in
@@ -656,14 +649,51 @@ struct OrbitRing: View {
             }
             for body in bodies where WesternSky.visible.contains(body.id) {
                 let up = ascendant == nil || upNow.contains(body.id)
-                let at = point(body.longitude, inner * 0.72)
-                let glyph = Text(body.symbol)
-                    .font(.system(size: body.id == "sun" || body.id == "moon" ? 13 : 11))
-                    .foregroundStyle(ink.opacity(up ? 1 : 0.35))
-                context.draw(glyph, at: at)
+                let on = point(body.longitude, inner)
+                context.fill(Path(ellipseIn: CGRect(x: on.x - 1.6, y: on.y - 1.6, width: 3.2, height: 3.2)), with: .color(ink.opacity(up ? 1 : 0.35)))
             }
         }
+        .overlay { planets }
         .accessibilityHidden(true)
+        .onAppear { arrive() }
+        .onChange(of: bodies.isEmpty) { arrive() }
+    }
+
+    private func arrive() {
+        guard !bodies.isEmpty else { return }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.16, 1, 0.3, 1, duration: 1.8)) { settled = 1 }
+    }
+
+    /// The planets themselves at their true places: they sweep in from the horizon once. Below the
+    /// horizon they are dim. Bodies that crowd the same degrees step inward, one behind the other.
+    private var planets: some View {
+        GeometryReader { geo in
+            let shown = bodies.filter { WesternSky.visible.contains($0.id) }
+            let inner = (min(geo.size.width, geo.size.height) / 2 - 1) * 0.74
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, body in
+                let crowd = shown.prefix(index).filter { abs(((($0.longitude - body.longitude + 540).truncatingRemainder(dividingBy: 360)) - 180)) < 13 }.count
+                let lit = ascendant == nil || upNow.contains(body.id)
+                SkyThumb(id: body.id, size: body.id == "sun" || body.id == "moon" ? 18 : 15, still: true)
+                    .modifier(RingPlace(longitude: body.longitude - (ascendant ?? 0), radius: inner * max(0.82 - 0.27 * CGFloat(crowd), 0.28),
+                                        center: CGPoint(x: geo.size.width / 2, y: geo.size.height / 2), settled: settled))
+                    .opacity(settled * (lit ? 1 : 0.4))
+            }
+        }
+    }
+}
+
+/// A place on the ring; it travels along the ring, not across it.
+private struct RingPlace: ViewModifier, Animatable {
+    let longitude: Double
+    let radius: CGFloat
+    let center: CGPoint
+    var settled: Double
+    var animatableData: Double { get { settled } set { settled = newValue } }
+
+    func body(content: Content) -> some View {
+        let turned = longitude.truncatingRemainder(dividingBy: 360)
+        let a = (180 + (turned < 0 ? turned + 360 : turned) * settled) * .pi / 180
+        content.position(x: center.x + radius * cos(a), y: center.y - radius * sin(a))
     }
 }
 
@@ -684,7 +714,6 @@ private struct BigThreeRow: View {
             headingLayout {
                 Text("Your big three").textStyle(.editorialTitle.size(18, lineHeight: 24)).foregroundStyle(.ink)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                Text("Western zodiac").textStyle(.todayCaption.size(11)).foregroundStyle(.inkMuted)
             }
             .padding(.top, 18)
             let placementLayout = dynamicTypeSize.isAccessibilitySize
@@ -791,6 +820,7 @@ private struct BigThreeSheet: View {
                     .textStyle(.ritual.size(22, lineHeight: 29))
                     .foregroundStyle(.ink)
                     .padding(.top, 18)
+                if point == .moon, let birthMoon = BirthMoon(chart: chart) { BirthMoonRow(moon: birthMoon) }
                 Text(reading.body)
                     .textStyle(.todayBody)
                     .foregroundStyle(.inkSecondary)

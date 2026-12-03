@@ -35,7 +35,7 @@ struct ShareImageStudio: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel("The image that will be shared")
                 } else if model.working { ProgressView("Drawing your card…").frame(maxWidth: .infinity, minHeight: 200) }
                 Picker("Format", selection: option(\.post)) { Text("Story · 9:16").tag(false); Text("Post · 4:5").tag(true) }.pickerStyle(.segmented)
-                Toggle("Night", isOn: option(\.night))
+                if !input.isMoon { Toggle("Night", isOn: option(\.night)) }
                 if namesAllowed { Toggle("Include names", isOn: option(\.includeNames)) }
                 if editable {
                     if input.kind == .reading {
@@ -124,8 +124,8 @@ struct ShareImageStudio: View {
 }
 
 extension ShareCardInput {
-    var studioTitle: String { switch kind { case .streak: "Look how far you've come"; case .reading: "Did this sound like you?"; case .day: "Today's card"; case .synastry: "This is so us"; case .tarot: "A card worth keeping"; case .journal: "A little of you, shared" } }
-    var studioSubtitle: String { switch kind { case .streak: "Small rituals feel even better together."; case .reading: "Your reading"; case .day: "For your story"; case .synastry: "Send it to your partner. Ask what they think."; case .tarot: "Send a little perspective to someone you love."; case .journal: "Your journal, your choice" } }
+    var studioTitle: String { switch kind { case .streak: "Look how far you've come"; case .reading: "Did this sound like you?"; case .day: "Today's card"; case .synastry: "This is so us"; case .tarot: "A card worth keeping"; case .journal: "A little of you, shared"; case .birthMoon: "Your birth Moon"; case .twoMoons: "Your two Moons" } }
+    var studioSubtitle: String { switch kind { case .streak: "Small rituals feel even better together."; case .reading: "Your reading"; case .day: "For your story"; case .synastry: "Send it to your partner. Ask what they think."; case .tarot: "Send a little perspective to someone you love."; case .journal: "Your journal, your choice"; case .birthMoon, .twoMoons: "For your story" } }
     var defaultCaption: String { switch kind {
     case .streak: "\(current) days of showing up for myself. Join me?"
     case .reading: "This one is so me. What does yours say? Ask your chart on Orbitara."
@@ -133,5 +133,7 @@ extension ShareCardInput {
     case .synastry: "I explored our chart patterns on Orbitara. See what draws us together and how we handle our differences."
     case .tarot: "My card today. What does it bring to mind for you?"
     case .journal: "A little moment from my journal."
+    case .birthMoon: "The Moon when I was born: \(title.lowercased()). Orbitara."
+    case .twoMoons: "The Moons we were born under. Orbitara."
     } }
 }

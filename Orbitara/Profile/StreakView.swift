@@ -15,6 +15,8 @@ struct StreakView: View {
     @State private var reviewOpportunity: ReviewOpportunity?
     @State private var owner = AuthService.shared.accountKey
     @State private var visit = UUID()
+    @State private var grown = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The next milestone ahead (or the last one, once every milestone is behind).
     private var nextMilestone: StreakMilestone? {
@@ -23,7 +25,7 @@ struct StreakView: View {
     }
 
     /// Open type on the canvas, as on Android's rebuilt streak page: the count as a sentence over
-    /// a rule to the next milestone, a short ledger, the month as plain numerals, freezes and
+    /// a Moon that fills toward the next milestone, a short ledger, the month as plain numerals, freezes and
     /// holds as gold words, and milestones as dated lines between hairlines.
     var body: some View {
         ScrollView {
@@ -40,7 +42,13 @@ struct StreakView: View {
                         .padding(.top, 6)
                 }
                 restore
-                Eyebrow("This month").padding(.top, 34)
+                HStack {
+                    Eyebrow("This month")
+                    Spacer()
+                    Text(streak.monthDays.count == 1 ? "1 day so far" : "\(streak.monthDays.count) days so far")
+                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
+                .padding(.top, 34)
                 MonthGrid(days: streak.monthDays).padding(.top, 14)
                 freezesAndHold.padding(.top, 34)
                 milestones.padding(.top, 34)
@@ -81,39 +89,12 @@ struct StreakView: View {
         let current = StreakPresentation.current
         let next = nextMilestone?.day ?? max(current, 1)
         let previous = StreakStore.milestones(for: current).last { $0.day <= current && $0.day < next }?.day ?? 0
-        let progress = next > previous ? min(max(Double(current - previous) / Double(next - previous), 0), 1) : 1
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(current == 0 ? "Your streak starts today" : current == 1 ? "1 day in a row" : "\(current) days in a row")
-                .textStyle(.heroHeadline.size(44, lineHeight: 48))
-                .foregroundStyle(.ink)
-                .contentTransition(.numericText())
-                .accessibilityAddTraits(.isHeader)
-            GeometryReader { proxy in
-                let x = min(max(proxy.size.width * progress, 5), proxy.size.width - 5)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.inkMuted.opacity(0.28)).frame(height: 1.2)
-                    Capsule().fill(Color.gold).frame(width: proxy.size.width * progress, height: 2)
-                    Circle().fill(Color.canvas).frame(width: 10, height: 10)
-                        .overlay(Circle().strokeBorder(Color.gold, lineWidth: 1.4))
-                        .offset(x: x - 5)
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: 14)
-            .padding(.top, 26)
-            .accessibilityHidden(true)
-            HStack {
-                Text(previous == 0 ? "Start" : "Day \(previous)")
-                Spacer()
-                Text("Day \(next)")
-            }
-            .textStyle(.todayCaption.size(12, lineHeight: 16))
-            .foregroundStyle(.inkMuted)
-            .padding(.top, 8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Next milestone: day \(next)")
-        }
-        .padding(.top, 12)
+        let share = next > previous ? min(max(Double(current - previous) / Double(next - previous), 0), 1) : 1
+        // The Moon is the progress: new at the last milestone, full at the next.
+        return StreakHero(current: current, next: next, share: share, grown: reduceMotion ? 1 : grown)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+            .onAppear { withAnimation(.timingCurve(0.3, 0.1, 0.15, 1, duration: 3.2).delay(0.2)) { grown = 1 } }
     }
 
     private var ledger: some View {
@@ -248,10 +229,13 @@ struct StreakView: View {
     }
 }
 
-/// This month as a small calendar: a gold dot on each day the reading was opened.
+/// This month as a small calendar: a gold disc on each day the reading was opened.
 private struct MonthGrid: View {
     let days: Set<Int>
     @ScaledMetric(relativeTo: .caption) private var dayCellSize: CGFloat = 28
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    @State private var lit = false
 
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -270,6 +254,7 @@ private struct MonthGrid: View {
         let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
         let offset = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let opened = days.sorted()
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 8) {
             ForEach(0 ..< 7, id: \.self) { index in
                 Text(symbols[(calendar.firstWeekday - 1 + index) % 7])
@@ -277,19 +262,55 @@ private struct MonthGrid: View {
             }
             ForEach(0 ..< offset, id: \.self) { _ in Color.clear.frame(height: dayCellSize).accessibilityHidden(true) }
             ForEach(1 ... count, id: \.self) { day in
-                // Plain numerals: the opened days in gold, today over a short rule.
-                VStack(spacing: 3) {
-                    Text("\(day)")
-                        .font(OrbitaraFont.sans(13, days.contains(day) ? .semibold : .regular))
-                        .foregroundStyle(days.contains(day) ? Color.gold : Color.inkMuted)
-                    Rectangle().fill(day == today ? Color.ink : Color.clear).frame(width: 12, height: 1)
-                }
-                .frame(minHeight: dayCellSize)
+                // An opened day is in a gold disc; today wears a gold ring.
+                let open = days.contains(day) && (lit || reduceMotion)
+                let order = Double(opened.firstIndex(of: day) ?? 0)
+                Text("\(day)")
+                    .textStyle(.editorialTitle.size(18, lineHeight: 22))
+                    .monospacedDigit()
+                    .foregroundStyle(open ? Color.canvas : Color.inkSecondary)
+                    .frame(width: max(dayCellSize, 38), height: max(dayCellSize, 38))
+                    .background { Circle().fill(Color.gold).padding(4).scaleEffect(open ? 1 : 0.6).opacity(open ? 1 : 0) }
+                    .overlay { if day == today { Circle().strokeBorder(Color.gold, lineWidth: 1) } }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4).delay(0.15 + order * 1.8 / Double(opened.count + 3)), value: lit)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(day) \(calendar.monthSymbols[calendar.component(.month, from: now) - 1]): \(days.contains(day) ? "opened" : "not recorded")\(day == today ? ", today" : "")")
             }
         }
+        // The opened days light one after another when the month is scrolled to.
+        .onScreen($visible)
+        .onChange(of: visible, initial: true) { if visible { lit = true } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Opened on \(days.count) days this month")
+    }
+}
+
+private struct StreakHero: View, Animatable {
+    let current: Int
+    let next: Int
+    let share: Double
+    var grown: Double
+    var animatableData: Double { get { grown } set { grown = newValue } }
+
+    var body: some View {
+        let shown = Int(Double(current) * grown + 0.5)
+        VStack(spacing: 0) {
+            // A little light from the first day, so a new streak is never a black disc.
+            MoonFilm(elongation: (28 + 152 * share) * grown, size: 196)
+            Image(systemName: current > 0 ? "flame.fill" : "flame").font(.system(size: 26)).foregroundStyle(.gold)
+                .padding(.top, 16).accessibilityHidden(true)
+            Text(current == 0 ? "Your streak starts today" : current == 1 ? "1 day in a row" : "\(shown) days in a row")
+                .textStyle(.heroHeadline.size(40, lineHeight: 46))
+                .monospacedDigit()
+                .foregroundStyle(.ink)
+                .padding(.top, 10)
+                .accessibilityLabel(current == 1 ? "1 day in a row" : "\(current) days in a row")
+                .accessibilityAddTraits(.isHeader)
+            Text("Your Moon is full on day \(next)")
+                .textStyle(.ritual.size(18, lineHeight: 24))
+                .foregroundStyle(.gold)
+                .padding(.top, 6)
+        }
+        .multilineTextAlignment(.center)
     }
 }

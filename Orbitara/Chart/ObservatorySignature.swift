@@ -47,6 +47,13 @@ private struct CalculationMethodSheet: View {
     let chartNote: String?
     @Environment(\.dismiss) private var dismiss
 
+    private static let credits = [
+        "The Moon: NASA’s Scientific Visualization Studio. Public domain.",
+        "Planet surface maps: Solar System Scope (solarsystemscope.com/textures), based on NASA imagery, resized. Licensed under CC BY 4.0.",
+        "Space photographs. Cosmic Cliffs: NASA, ESA, CSA, STScI. Whirlpool Galaxy and Horsehead Nebula: NASA, ESA and the Hubble Heritage Team (STScI/AURA). Earthset: NASA. Cropped and toned. NASA does not endorse Orbitara.",
+        "Palm engraving: F. H. van Houe, 1600s, from a book of palmistry, via DPLA and Wikimedia Commons. Ink lifted from the page. Public domain.",
+        "Tarot cards: Pamela Colman Smith, 1909, via Wikimedia Commons, toned to ink and paper. Six cards lightly retouched. Public domain.",
+    ]
     private static let orbitalSource = URL(string: "https://ssd.jpl.nasa.gov/planets/approx_pos.html")!
 
     var body: some View {
@@ -79,6 +86,13 @@ private struct CalculationMethodSheet: View {
                             .accessibilityAddTraits(.isHeader)
                         Text("In our private beta in November 2026, every tester said Orbitara Pro is worth it, and they told us they came away clearer about their lives and less confused about what to do next.")
                             .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Hairline()
+                        Eyebrow("Image credits")
+                        ForEach(Self.credits, id: \.self) { Text($0).textStyle(.todayCaption).foregroundStyle(.inkSecondary) }
+                        Link("Planet maps licence (CC BY 4.0)", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                            .textStyle(.todayCaption.weight(.semibold)).frame(minHeight: 44)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Eyebrow("Available offline")

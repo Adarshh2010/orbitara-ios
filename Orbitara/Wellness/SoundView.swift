@@ -337,7 +337,6 @@ struct SoundView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch shown {
                     case .timer:
-                        note("The tone stops when your time is up.")
                         ForEach(Self.timers, id: \.self) { minutes in
                             choice(minutes == 0 ? "No timer" : "\(minutes) minutes", selected: minutes == timerMinutes) {
                                 timerMinutes = minutes
@@ -346,7 +345,6 @@ struct SoundView: View {
                             }
                         }
                     case .volume:
-                        note("Start low and find a comfortable level.")
                         HStack(spacing: 14) {
                             Image(systemName: "speaker").foregroundStyle(.inkSecondary)
                             Slider(value: $volume, in: 0 ... 1).tint(.ink).accessibilityLabel("Sound volume")

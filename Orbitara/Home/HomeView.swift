@@ -24,7 +24,7 @@ struct HomeView: View {
     @State private var chartModel = ChartPageModel.live()
     @State private var loadFinished = false
     @State private var loadID = UUID()
-    @State private var moonHistory: MoonHistory?
+    @State private var moonHistory: MoonNights?
     @State private var today = DebugLaunch.readingPreviewDate ?? .now
     @State private var previewBasis = "SUN"
     @State private var compactProgress: CGFloat = 0
@@ -132,9 +132,6 @@ struct HomeView: View {
                                 .tint(.gold).padding(.top, 12)
                             }
                             Hairline().padding(.top, 22)
-                            let chart = chartModel.current(for: profile)
-                            ObservatorySignature(surface: .today, calculation: chart?.calculation, chartNote: chart?.note)
-                                .padding(.top, 6)
                             SectionBreak()
                             GoFurtherRow(isPro: AccountPresentation.shared.isPremium)
                             if personFirst {
@@ -155,15 +152,19 @@ struct HomeView: View {
                                 SectionBreak()
                                 TodayPersonCard(yourSign: sunSign) { router.askDraft($0, topic: "Love") }
                             }
-                            SectionBreak()
-                            NavigationLink("Put today's reading on your home screen") { WidgetGuideView() }
-                                .textStyle(.todayBody).tint(.gold).frame(minHeight: 44)
                             ReadingTimelineView(sign: sign, today: dateKey).padding(.top, 32)
                             SectionBreak()
                             moonSection.id("moon")
                             SectionBreak()
                             QuestionCardView(profile: profile, date: today, timeZone: moonZone,
                                 isPremium: AccountPresentation.shared.isPremium).id("questions")
+                            SectionBreak()
+                            NavigationLink("Put today's reading on your home screen") { WidgetGuideView() }
+                                .textStyle(.todayBody).tint(.gold).frame(minHeight: 44)
+                            // The proof comes last, after everything the reader came for.
+                            let chart = chartModel.current(for: profile)
+                            ObservatorySignature(surface: .today, calculation: chart?.calculation, chartNote: chart?.note)
+                                .padding(.top, 6)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
@@ -209,7 +210,7 @@ struct HomeView: View {
             .overlay(alignment: .top) { compactBar }
             .background { HomeOfferHost(profile: profile) }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $moonHistory) { MoonHistoryView(history: $0, onAsk: router.ask) }
+            .fullScreenCover(item: $moonHistory) { MoonNightsView(nights: $0, onAsk: router.ask) }
             .appliesNavigationInset()
         }
         .measuresNavigationInset()
@@ -256,10 +257,11 @@ struct HomeView: View {
         Text("Today")
             .textStyle(.todayBody.weight(.semibold))
             .foregroundStyle(.ink)
+            // The paper closes over the greeting first, then the title arrives on it.
+            .opacity(min(max((compactProgress - 0.5) * 2, 0), 1))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color.canvas.opacity(0.94).ignoresSafeArea(edges: .top))
-            .overlay(alignment: .bottom) { Hairline() }
-            .opacity(compactProgress)
+            .background(Color.canvas.opacity(min(compactProgress * 2, 1)).ignoresSafeArea(edges: .top))
+            .overlay(alignment: .bottom) { Hairline().opacity(compactProgress) }
             .allowsHitTesting(false)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHidden(compactProgress < 0.95)
@@ -327,7 +329,7 @@ struct HomeView: View {
 
     private func openMoonHistory() {
         guard profile == ProfileStore.shared.profile else { return }
-        moonHistory = MoonHistory(plan: moonPlan, tonight: eveningMoon)
+        moonHistory = MoonNights(plan: moonPlan, tonight: eveningMoon)
     }
 
     // MARK: Loading

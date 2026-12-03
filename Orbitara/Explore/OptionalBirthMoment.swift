@@ -45,24 +45,19 @@ extension YourPersonStore.Person {
 struct OptionalBirthMomentSection: View {
     @Binding var time: Date?
     @Binding var place: BirthPlace?
-    var forFullReportOnly = false
     @State private var choosingTime = false
     @State private var timeDraft = Date.now
     @State private var choosingPlace = false
 
     var body: some View {
         Section {
-            row("Their birth time", value: time?.formatted(date: .omitted, time: .shortened), placeholder: "Add a time") {
+            row("Their birth time (optional)", value: time?.formatted(date: .omitted, time: .shortened), placeholder: "Add a time") {
                 timeDraft = time ?? Self.date("12:00") ?? .now
                 choosingTime = true
             }
             .swipeActions { if time != nil { Button("Remove", role: .destructive) { time = nil } } }
-            row("Their birth place", value: place?.name, placeholder: "Add a place") { choosingPlace = true }
+            row("Their birth place (optional)", value: place?.name, placeholder: "Add a place") { choosingPlace = true }
                 .swipeActions { if place != nil { Button("Remove", role: .destructive) { place = nil } } }
-        } footer: {
-            Text(forFullReportOnly
-                 ? "Optional. A birth time and place add their rising sign and exact Moon to the full report."
-                 : "Both optional. With a birth time and place, the reading gets sharper: their rising sign and exact Moon.")
         }
         .sheet(isPresented: $choosingPlace) {
             BirthPlacePicker { place = $0 }

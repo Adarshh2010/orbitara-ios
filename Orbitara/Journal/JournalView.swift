@@ -92,9 +92,6 @@ struct JournalView: View {
                             Text("A thought, a day, something to remember.")
                                 .textStyle(.todayReading.size(21, lineHeight: 30))
                                 .foregroundStyle(.inkSecondary)
-                            Text("Your saved words will appear here.")
-                                .textStyle(.todayCaption)
-                                .foregroundStyle(.inkMuted)
                         }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)

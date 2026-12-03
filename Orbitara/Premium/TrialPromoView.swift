@@ -137,7 +137,7 @@ struct TrialPromoView: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(.gold)
                                     .frame(width: 18)
-                                Text(item)
+                                ProBenefitText(item: item)
                                     .textStyle(.todayBody.size(17, lineHeight: 22).weight(.semibold))
                                     .foregroundStyle(.ink)
                             }

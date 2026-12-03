@@ -88,18 +88,25 @@ private struct SkyAheadRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(SkyAheadDates.label(item).uppercased())
-                .textStyle(.eyebrow).foregroundStyle(.gold)
-            Text(item.title).textStyle(.editorialTitle).foregroundStyle(.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(SkyAheadDates.label(item).uppercased())
+                        .textStyle(.eyebrow).foregroundStyle(.gold)
+                    Text(item.title).textStyle(.editorialTitle).foregroundStyle(.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !SkyAheadBridge.shared.isNewMoon(item: item), hasSkyBody(item.planet.lowercased()) {
+                    SkyThumb(id: item.planet.lowercased(), size: 40, moonAngle: item.kind == .fullMoon ? 180 : nil).padding(.trailing, 8)
+                }
+            }
             Text(item.body).textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let onAsk {
                 Button("Ask about this") { onAsk("What will \(item.title.lowercased()) mean for me?") }
-                    .textStyle(.todayCaption.weight(.semibold))
-                    .foregroundStyle(.ink)
-                    .underline()
-                    .padding(.top, 4)
+                    .textStyle(.todayCaption.size(15))
+                    .foregroundStyle(.gold)
+                    .frame(minHeight: 44)
             }
         }
         .padding(.vertical, 18)
@@ -151,10 +158,9 @@ struct SkyAheadPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                SkyPhoto(name: "cliffs", bleed: 20).padding(.bottom, 26)
                 Eyebrow("Your sky ahead")
                 Text("What’s coming\nfor you").textStyle(.heroHeadline).foregroundStyle(.ink).padding(.top, 10)
-                Text("The planets that matter most, moving through your chart. Each one changes a part of your life for weeks, months or years.")
-                    .textStyle(.todayBody).foregroundStyle(.inkSecondary).padding(.top, 12)
                 if rising < 0 { BirthTimeNote().padding(.top, 18) }
                 let shown = isPro ? items : Array(items.prefix(2))
                 VStack(alignment: .leading, spacing: 0) {
@@ -173,7 +179,7 @@ struct SkyAheadPage: View {
                                     onUnlock: { showPro = true })
                         .padding(.top, 8)
                 }
-                PageEnd(line: "Dates from the planets’ real positions, in your whole-sign houses.").padding(.top, 48)
+                PageEnd().padding(.top, 48)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -228,6 +234,7 @@ struct YourWeekPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                SkyPhoto(name: "earthset", bleed: 20).padding(.bottom, 26)
                 Eyebrow("Your week")
                 if let reading, reading.plan == plan {
                     weekContent(reading)
@@ -295,7 +302,7 @@ struct YourWeekPage: View {
             .frame(minHeight: 44)
         }
 
-        Hairline()
+        Hairline().padding(.top, 24)
         Eyebrow("This week’s practice").padding(.top, 22)
         Text(week.practice).textStyle(.todayBody).foregroundStyle(.ink).padding(.top, 8)
         PrimaryPill("Begin") { onPractice(week.practicePage) }.padding(.top, 14)
@@ -305,8 +312,7 @@ struct YourWeekPage: View {
             Text(reading.journalPrompt).textStyle(.ritual).foregroundStyle(.ink).padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Write about it") { onWrite(reading.journalPrompt) }
-                .textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink).underline()
-                .padding(.top, 12)
+                .textStyle(.todayCaption.size(15)).foregroundStyle(.gold).frame(minHeight: 44)
         } else {
             ProContinuation(title: "The rest of your week",
                             line: "See every day in detail, ask about the dates that matter to you, and get a journal prompt for your week.",
@@ -344,6 +350,10 @@ struct MoonRitualPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let ritual {
                     let item = ritual.item
+                    // A Full Moon is worth a page; a New Moon is a dark disc, so its page stays words.
+                    if !SkyAheadBridge.shared.isNewMoon(item: item) {
+                        SkyBodyPicture(id: "moon", moonAngle: 180).padding(.bottom, 12)
+                    }
                     Eyebrow(SkyAheadDates.label(item))
                     Text(item.title).textStyle(.heroHeadline).foregroundStyle(.ink).padding(.top, 10)
                         .fixedSize(horizontal: false, vertical: true)
@@ -357,7 +367,7 @@ struct MoonRitualPage: View {
                         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                             Hairline()
                             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                                Text("\(index + 1)").textStyle(.ritual).foregroundStyle(.gold)
+                                if isPro { Text("\(index + 1)").textStyle(.ritual).foregroundStyle(.gold) }
                                 Text(step).textStyle(.todayBody).foregroundStyle(.ink)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -373,8 +383,7 @@ struct MoonRitualPage: View {
                         Button(SkyAheadBridge.shared.isNewMoon(item: item) ? "Write your intention" : "Write what you’re letting go") {
                             onWrite(item.prompt)
                         }
-                        .textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink).underline()
-                        .padding(.top, 14)
+                        .textStyle(.todayCaption.size(15)).foregroundStyle(.gold).frame(minHeight: 44)
                     } else {
                         ProContinuation(title: "The full ritual",
                                         line: "All three steps for every New and Full Moon, written for your chart.",
@@ -387,7 +396,7 @@ struct MoonRitualPage: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 }
-                PageEnd(line: "A New Moon and a Full Moon every month.").padding(.top, 48)
+                PageEnd().padding(.top, 48)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -443,6 +452,17 @@ struct WeekDaysView: View {
     var onAsk: (String) -> Void
     var onPro: () -> Void
     @State private var selected = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Each day's Moon, degrees past new, only ever growing so the light never runs backwards.
+    private var angles: [Double] {
+        days.reduce(into: []) { out, day in
+            var a = Sky.shared.moon(latitude: 0, longitude: 0, zoneId: plan.zone.identifier,
+                epochMs: Int64(day.date.timeIntervalSince1970 * 1000), placeLabel: "").elongationDeg
+            while let last = out.last, a < last { a += 360 }
+            out.append(a)
+        }
+    }
 
     private func format(_ date: Date, _ pattern: String) -> String {
         let formatter = DateFormatter()
@@ -454,6 +474,7 @@ struct WeekDaysView: View {
 
     var body: some View {
         let index = min(selected, days.count - 1)
+        let angles = angles
         let day = days[index]
         let open = isPro || index == 0
         let sign = SkyAhead.shared.SIGNS[day.sign]
@@ -469,7 +490,8 @@ struct WeekDaysView: View {
                             Text(format(d.date, "EEE")).textStyle(.todayCaption.size(12)).foregroundStyle(chosen ? Color.gold : Color.inkMuted)
                             Text(format(d.date, "d")).textStyle(.editorialTitle.size(21, lineHeight: 26))
                                 .foregroundStyle(isPro || i == 0 ? Color.ink : Color.inkMuted)
-                            Text(String(SkyAhead.shared.SIGNS[d.sign].prefix(3))).textStyle(.todayCaption.size(12)).foregroundStyle(.inkSecondary)
+                            // That day's own Moon; the sign is spelled out below.
+                            MoonFilm(elongation: angles[i], size: 20).padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -484,8 +506,17 @@ struct WeekDaysView: View {
             }
             .padding(.top, 12)
 
-            Eyebrow(index == 0 ? "Today" : format(day.date, "EEEE d MMMM")).padding(.top, 18)
-            Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink).padding(.top, 6)
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Eyebrow(index == 0 ? "Today" : format(day.date, "EEEE d MMMM"))
+                    Text("Moon in \(sign)").textStyle(.editorialTitle).foregroundStyle(.ink)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Choosing a day moves the light across the Moon from the last day to this one.
+                MoonFilm(elongation: angles[index], size: 60)
+                    .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 1.1), value: index)
+            }
+            .padding(.top, 18)
             if open {
                 detail(day)
                 if canAsk {
@@ -518,7 +549,7 @@ struct WeekDaysView: View {
             }
             Text("\(sky.phaseName), \(sky.illuminatedPercent)% lit.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
             ForEach(Array(happening.enumerated()), id: \.offset) { _, item in
-                Text("Also that day: \(item.title). \(item.body)").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                Text("Also that day: \(item.title).").textStyle(.todayBody).foregroundStyle(.inkSecondary)
             }
             if let moon {
                 Text("A \(moon.mood) day. Good for \(moon.goodFor).").textStyle(.todayBody).foregroundStyle(.ink)

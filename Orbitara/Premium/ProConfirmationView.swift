@@ -13,14 +13,19 @@ struct ProConfirmationView: View {
     ]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    @State private var sealed = 0.0
+    @State private var sealDone = 0
     var body: some View {
         ScrollView {
-            // The mark, an eyebrow, a serif headline, ticked lines and the app's own button, as
-            // on Android's PremiumUnlockSuccess (no seal, no numbered card, no gold slab).
+            // The seal, an eyebrow, a serif headline, ticked lines and the app's own button, as
+            // on Android's PremiumUnlockSuccess.
             VStack(alignment: .leading, spacing: 0) {
-                Image("OrbitaraLogo").renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: 30, height: 30).foregroundStyle(.gold)
-                    .accessibilityHidden(true)
+                // Their golden badge, made in front of them: the first thing they own.
+                ProSeal(size: 84, drawn: reduceMotion ? 1 : sealed)
+                    .onAppear {
+                        withAnimation(.timingCurve(0.4, 0, 0.25, 1, duration: 2.4).delay(0.35)) { sealed = 1 } completion: { sealDone += 1 }
+                    }
+                    .sensoryFeedback(.impact(weight: .light), trigger: sealDone)
                 Eyebrow("Welcome to Orbitara Pro").padding(.top, 28)
                 Text("The whole sky\nis open")
                     .textStyle(.heroHeadline.size(40, lineHeight: 44)).foregroundStyle(.ink)

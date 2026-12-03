@@ -188,6 +188,7 @@ final class AskModel {
         guard !text.isEmpty else { return }
         AskSuggestionMemory.remember([text])
         guard canSubmit(profile: profile, text: text, requiresPro: isReread) else { return }
+        AskedMemory.shared.record(text)
         let deep = isPremium && (isReread || deepAnalysis)
         let language = ReadingPreferences.language
         if AskPersonAccess.requiresPerson(category: category, question: text), !AskPersonAccess.hasPerson {

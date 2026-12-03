@@ -17,10 +17,8 @@ struct CompatibilityMatchResult: View {
             if ownsSession {
                 CompatibilityResultSections(match: match)
                 Section {
-                    Button(action: askAboutMatch) {
-                        Label("Ask about this match", systemImage: "bubble.left")
-                    }
-                    .textStyle(.todayBody.weight(.semibold))
+                    Button("Ask about this match", action: askAboutMatch)
+                        .textStyle(.todayBody.weight(.semibold))
                 }
                 .listRowBackground(Color.card)
                 Section("Full compatibility report") {

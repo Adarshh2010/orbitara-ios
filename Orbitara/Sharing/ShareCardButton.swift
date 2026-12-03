@@ -6,6 +6,7 @@ struct ShareCardButton: View {
     var iconOnly = false
     /// A plain word, as in Ask's answer footer (Android ActionWord).
     var asWord = false
+    var wordColor = Color.inkSecondary
     var explanation: String?
     @Environment(AppRouter.self) private var router
     @State private var owner = AuthService.shared.accountKey
@@ -26,7 +27,7 @@ struct ShareCardButton: View {
                     }.frame(minHeight: 48)
                 }
             } else if asWord {
-                Text(title).font(OrbitaraFont.sans(15, .medium)).foregroundStyle(.inkSecondary).frame(minHeight: 48)
+                Text(title).font(OrbitaraFont.sans(15, .medium)).foregroundStyle(wordColor).frame(minHeight: 48)
             } else if iconOnly { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
             else { Label(title, systemImage: "square.and.arrow.up").frame(minHeight: 44) }
         }.buttonStyle(.plain).accessibilityLabel(asWord ? "Share as a card" : title).accessibilityHint(explanation ?? "Preview and edit an image before sharing")

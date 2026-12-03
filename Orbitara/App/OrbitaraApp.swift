@@ -51,6 +51,7 @@ struct OrbitaraApp: App {
                     let key = AuthService.shared.accountKey
                     PalmSessionStore.pruneExpired()
                     AccountState.shared.reset(for: key)
+                    AskedMemory.shared.activate(key)
                     ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
                 }

@@ -74,14 +74,24 @@ struct CompatibilityEntry: View {
         .modifier(RemoteFeatureGate(key: "compatibility", title: title))
     }
 
+    private var theirSign: String? {
+        guard birthday != Self.initialDate || confirmedDate != nil else { return nil }
+        let date = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: birthday)
+        guard let month = date.month, let day = date.day else { return nil }
+        return SunSign.name(month: month, day: day)
+    }
+
     private var entryForm: some View {
         Form {
             Section {
-                Text("The story of you two").textStyle(.heroHeadline)
-                Text(mode == .match
-                     ? "See where your Sun signs connect and where you might approach things differently."
-                     : "What pulls you two together, where you clash, and what keeps it going.")
-                    .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                if mode == .match, let sign = CompatibilityMatch.readerSign(profile: profile) {
+                    // Their sign appears as soon as a birthday is chosen.
+                    MatchPair(yourSign: sign, theirSign: theirSign)
+                } else {
+                    Text("The story of you two").textStyle(.heroHeadline)
+                    Text("What pulls you two together, where you clash, and what keeps it going.")
+                        .textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                }
             }.listRowBackground(Color.clear)
             Section {
                 TextField("Their name", text: $name).textInputAutocapitalization(.words).textContentType(.givenName)
@@ -103,7 +113,7 @@ struct CompatibilityEntry: View {
             } footer: {
                 if mode == .match { Text("These details apply to this reading. Manage My person separately in Profile.") }
             }.listRowBackground(Color.card)
-            OptionalBirthMomentSection(time: $time, place: $place, forFullReportOnly: mode == .match)
+            OptionalBirthMomentSection(time: $time, place: $place)
                 .listRowBackground(Color.card)
             Section {
                 Button(mode == .match ? "Check compatibility" : "Read the free preview") { prepare() }
@@ -241,7 +251,7 @@ struct ReportReaderView: View {
                 Text("The full reading").textStyle(.heroHeadline)
                 Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }.buyGlow()
-                Text("One-time purchase. No subscription. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text("One-time purchase. No subscription. The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 // One reader's words in the action area; never on the birth chart report (as on Android).
                 if model.prepared.kind == .year2027 {
                     ReaderVoiceLine(topic: .year).padding(.top, 8)
@@ -254,7 +264,7 @@ struct ReportReaderView: View {
                 Text("The private patterns and intimacy in your love: chemistry, desire and what makes each of you feel wanted. Then attraction, feelings, how you talk, friction and repair, the long run, things to do together, questions and a closing letter.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                 PrimaryPill("Get one report") { showsPurchase = true }.buyGlow()
-                Text("One-time purchase. 📩 The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                Text("One-time purchase. The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 ReaderVoiceLine(topic: .love).padding(.top, 8)
             }
             Button("Restore purchase") {

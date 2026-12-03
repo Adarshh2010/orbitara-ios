@@ -6,8 +6,6 @@ struct CompatibilityResultSections: View {
     let match: CompatibilityMatch
     var onAsk: ((String) -> Void)? = nil
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     private var reading: CompatibilityReading { match.reading }
     private var userSign: String { match.userSign }
 
@@ -15,8 +13,6 @@ struct CompatibilityResultSections: View {
         let story = match.story
         Section {
             header
-        } footer: {
-            Text("This comparison uses your Sun signs.")
         }
         .listRowBackground(Color.card)
 
@@ -38,17 +34,10 @@ struct CompatibilityResultSections: View {
         }
 
         Section("How you fit") {
-            ForEach(reading.facets, id: \.label) { facet in
+            ForEach(Array(reading.facets.enumerated()), id: \.element.label) { order, facet in
                 NavigationLink { CompatibilityFacetReading(facet: facet, story: story, onAsk: onAsk) } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        LabeledContent {
-                            Text("\(facet.score)%").monospacedDigit().foregroundStyle(.inkSecondary)
-                        } label: {
-                            Text(facet.label).textStyle(.todayBody.weight(.medium)).foregroundStyle(.ink)
-                        }
-                        ProgressView(value: Double(facet.score), total: 100)
-                            .tint(.gold)
-                            .accessibilityHidden(true)
+                        ScoreLine(label: facet.label, score: Int(facet.score), order: order)
                         Text(facet.note).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     }
                     .padding(.vertical, 4)
@@ -56,6 +45,14 @@ struct CompatibilityResultSections: View {
             }
         }
         .listRowBackground(Color.card)
+
+        if let moons = match.moons {
+            Section {
+                TwoMoons(yourName: match.profile.name.split(separator: " ").first.map(String.init) ?? "You",
+                         theirName: match.subject.firstName, yours: moons.yours, theirs: moons.theirs)
+            }
+            .listRowBackground(Color.card)
+        }
 
         Section("The two of you") {
             Text(CompatibilityPoetry.shared.aspectNarrative(aspect: reading.aspect))
@@ -88,28 +85,9 @@ struct CompatibilityResultSections: View {
     }
 
     private var header: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 12))
-            : AnyLayout(HStackLayout(spacing: 18))
-        return VStack(spacing: 14) {
-            layout {
-                signColumn(name: "You", sign: userSign)
-                ZStack {
-                    Circle().stroke(Color.hairline, lineWidth: 6)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(reading.overall) / 100)
-                        .stroke(Color.gold, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(reading.overall)%")
-                        .font(.system(size: 26, weight: .light, design: .serif))
-                        .foregroundStyle(.ink)
-                        .contentTransition(.numericText())
-                }
-                .frame(width: 96, height: 96)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Compatibility score, \(reading.overall) percent")
-                signColumn(name: match.subject.firstName, sign: match.subject.sign)
-            }
+        VStack(spacing: 14) {
+            MatchPair(yourSign: userSign, theirSign: match.subject.sign,
+                      yourName: match.profile.name.split(separator: " ").first.map(String.init) ?? "You", theirName: match.subject.firstName)
             Text(CompatibilityPoetry.shared.titleLine(overallScore: reading.overall))
                 .textStyle(.ritual.size(22, lineHeight: 28))
                 .foregroundStyle(.ink)
@@ -118,6 +96,7 @@ struct CompatibilityResultSections: View {
                 .textStyle(.todayBody.size(15))
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)
+            LivingHeart(score: Int(reading.overall)).padding(.top, 10)
             Text("\(reading.aspect) · \(reading.aspectNote)")
                 .textStyle(.todayCaption)
                 .foregroundStyle(.inkMuted)
@@ -125,16 +104,5 @@ struct CompatibilityResultSections: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-    }
-
-    private func signColumn(name: String, sign: String) -> some View {
-        VStack(spacing: 4) {
-            FeatureEngraving(name: sign.lowercased())
-                .frame(width: 64, height: 58)
-            Text(name).textStyle(.todayCaption.weight(.medium)).foregroundStyle(.inkSecondary)
-                .multilineTextAlignment(.center)
-            Text(sign).textStyle(.editorialTitle.size(17, lineHeight: 21)).foregroundStyle(.ink)
-        }
-        .frame(maxWidth: .infinity)
     }
 }

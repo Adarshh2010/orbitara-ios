@@ -68,7 +68,7 @@ extension DailyLoopFactsProvider {
         let goal = RecommendedQuestions.shared.categoryForGoal(goal: identity.profile.coreFocus)
         let fallback: [AskQuestionBank.Topic] = [.work, .selfTopic, .social]
         let topic = AskQuestionBank.shared.topicForTab(tab: goal.askTab) ?? fallback[day.dayOfYear % 3]
-        let questions = AskQuestionBank.shared.questions(topic: topic, personName: nil)
+        let questions = AskedQuestions.shared.unasked(questions: AskQuestionBank.shared.questions(topic: topic, personName: nil))
         if !questions.isEmpty {
             let question = questions[Int(day.epochDay) % questions.count]
             if !DailyLoopContent.isSensitive(question) { value.curiosity = question }

@@ -103,7 +103,7 @@ struct WordTabs: View {
                     Text(item.label)
                         .textStyle(.editorialTitle)
                         .lineLimit(1)
-                        .foregroundStyle(chosen ? Color.ink : Color.inkMuted)
+                        .foregroundStyle(chosen ? Color.ink : Color.inkSecondary)
                         .opacity(item.enabled ? 1 : 0.45)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .contentShape(Rectangle())
