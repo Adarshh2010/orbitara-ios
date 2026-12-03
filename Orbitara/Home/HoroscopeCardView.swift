@@ -11,6 +11,11 @@ struct HoroscopeCardView: View {
     let picks: DailyReading?
     let day: String
     let profile: UserProfile
+    var choice: DailyReadingChoice? = nil
+    /// A paragraph about this reader's own chart today, and the question it leads to.
+    var personal: String? = nil
+    var moonWindow: String? = nil
+    var onAskWhy: (() -> Void)? = nil
     var risingLocked = false
     @State private var showPro = false
     private struct PracticeKey: Equatable { let profile: UserProfile; let day: String; let uid: String; let expanded: Bool; let todo: String? }
@@ -27,24 +32,13 @@ struct HoroscopeCardView: View {
     @State private var owner = AuthService.shared.accountKey
     @State private var explanation: DailyReadingViewData.Explanation?
 
-    private var firstName: String {
-        profile.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !isSun {
-                Text("\(signName), today")
-                    .textStyle(.ritual.size(17, lineHeight: 22))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.bottom, 16)
-            }
             if let reading {
                 content(reading)
             } else {
-                SkeletonLines(lines: 2, lastLineFraction: 0.55, lineHeight: 22)
-                SkeletonLines(lines: 4)
-                    .padding(.top, 18)
+                SkeletonLines(lines: 6)
+                basis("").padding(.top, 16)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,23 +59,15 @@ struct HoroscopeCardView: View {
     @ViewBuilder
     private func content(_ r: DailyReading) -> some View {
         let presentation = DailyReadingPresentationBridge.present(r, picks: picks, day: day)
+        // The page opens on the reading itself: no label, date or headline above it.
         if r.isGeneralGuidance {
             Eyebrow(r.why.isEmpty ? "Daily reflection" : "On-device reading").padding(.bottom, 12)
-        } else if !r.focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Eyebrow(r.focus).padding(.bottom, 12)
         }
-        // 40, not 44: at 44 a line like "Say the thing you keep" broke after "you" and left the
-        // right side empty; the headline now runs to the margin.
-        Text(TodayText.headline(r))
-            .textStyle(.heroHeadline.size(40, lineHeight: 45).tracking(-0.5))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(.ink)
-            .accessibilityAddTraits(.isHeader)
         let paragraphs = TodayText.paragraphs(r.text)
         if risingLocked && !r.isGeneralGuidance {
             let parts = Self.halfReading(paragraphs.joined(separator: "\n\n"))
             VStack(alignment: .leading, spacing: 14) {
-                Text(parts.open).textStyle(.todayReading).foregroundStyle(Color.ink)
+                Text(Self.raisedInitial(parts.open)).textStyle(.todayReading).foregroundStyle(Color.ink)
                 if !parts.rest.isEmpty {
                     Text(parts.rest)
                         .textStyle(.todayReading)
@@ -99,30 +85,28 @@ struct HoroscopeCardView: View {
                     .accessibilityHint("The rest of your Rising reading is part of Pro")
                 }
             }
-            .padding(.top, 20)
             .sheet(isPresented: $showPro) { PaywallView(reason: .rising) }
         } else {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
                 if i == 0 || expanded || r.isGeneralGuidance || presentation?.shortReading == true {
-                    Text(i == 0 && isSun && r.isPublished ? r.sunOpening(firstName: firstName) + " " + para : para)
+                    Text(i == 0 ? Self.raisedInitial(para) : AttributedString(para))
                         .textStyle(.todayReading)
                         .foregroundStyle(i == 0 ? Color.ink : Color.inkSecondary)
                 }
             }
         }
-        .padding(.top, 20)
         }
 
-        if !r.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            HStack(alignment: .top, spacing: 10) {
-                OrbitMark().frame(width: 13, height: 13).padding(.top, 3)
-                Text(r.why).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+        if let personal {
+            Text(personal).textStyle(.todayReading).foregroundStyle(.ink).padding(.top, 16)
+            if let onAskWhy {
+                Button("Ask why", action: onAskWhy)
+                    .textStyle(.todayCaption.size(15).weight(.medium)).tint(.gold).frame(minHeight: 48)
             }
-            .padding(.top, 16)
-            // No "How to read this" link: the ⓘ beside the sign already explains how the reading
-            // is made, so the receipt line stands alone (as on Android).
         }
+        basis([r.why.trimmingCharacters(in: .whitespacesAndNewlines), moonWindow ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
+            .padding(.top, 16)
 
         // The day at a glance, on the first screen rather than behind "More for today": the five
         // areas from the day's real sky, then mood and number, then what to wear, carry and try.
@@ -161,6 +145,30 @@ struct HoroscopeCardView: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .padding(.top, 6)
         }
+    }
+
+    /// What the reading rests on, with the one place to learn more about that sign.
+    private func basis(_ why: String) -> some View {
+        HStack(spacing: 10) {
+            if !why.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    OrbitMark().frame(width: 13, height: 13).padding(.top, 3)
+                    Text(why).textStyle(.todayCaption).foregroundStyle(.inkSecondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if let choice { ReadingBasisButton(choice: choice).padding(.trailing, -12) }
+        }
+    }
+
+    /// The first letter as an old book sets it: larger, in gold, standing on the same line.
+    private static func raisedInitial(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        guard text.first?.isLetter == true else { return result }
+        let first = result.startIndex ..< result.characters.index(after: result.startIndex)
+        result[first].font = OrbitaraFont.custom(.serif, .regular, size: 40)
+        result[first].foregroundColor = .gold
+        return result
     }
 
     @ViewBuilder

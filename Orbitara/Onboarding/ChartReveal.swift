@@ -310,13 +310,14 @@ enum RevealLedgers {
         var lines = [LedgerLine(label: "Place", value: place.isEmpty ? f.placeShort : place, at: 400)]
         guard let offset = f.utcOffset else { return lines }
         lines.append(LedgerLine(label: "Clock offset on that date", value: "UTC \(offset)", at: 2200))
-        if let utc = f.utc {
+        // Only a birth time the reader gave is ever written out.
+        if f.knownTime, let utc = f.utc {
             let sameDay = f.birthDay.map { $0.year == utc.year && $0.month == utc.month && $0.day == utc.day } ?? true
             var time = String(format: "%02d:%02d UT", utc.hour, utc.minute)
             if !sameDay, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: utc.year, month: utc.month, day: utc.day)) {
                 time += ", " + date.formatted(date: .abbreviated, time: .omitted)
             }
-            lines.append(LedgerLine(label: f.knownTime ? "Birth moment in UT" : "Noon, in UT", value: time, at: 2700, emphasis: true))
+            lines.append(LedgerLine(label: "Birth moment in UT", value: time, at: 2700, emphasis: true))
         }
         return lines
     }
@@ -330,7 +331,7 @@ enum RevealLedgers {
         }
         return [
             LedgerLine(label: j.shifted ? "Y, M   (Jan, Feb count as 13, 14)" : "Y, M", value: "\(j.year), \(j.month)", at: 900),
-            LedgerLine(label: f.knownTime ? "D   day + fraction, UT" : "D   day + noon, in UT", value: ChartMath.fixed(j.day, 5), at: 1350),
+            LedgerLine(label: "D   day + fraction, UT", value: ChartMath.fixed(j.day, 5), at: 1350),
             LedgerLine(label: "⌊365.25 (Y + 4716)⌋", value: "\(j.yearTerm)", at: 1800, rollFrom: "0", rollMs: 500),
             LedgerLine(label: "⌊30.6001 (M + 1)⌋", value: "\(j.monthTerm)", at: 2250),
             LedgerLine(label: "B = 2 − A + ⌊A ÷ 4⌋", value: signed(j.b), at: 2700),

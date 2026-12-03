@@ -20,7 +20,7 @@ beat = source_block(loop, 'enum class LoopBeat(')
 beats = re.findall(r'^    ([A-Z_]+)\(NotificationCategory\.', beat, re.M)
 categories = sorted(set(re.findall(r'NotificationCategory\.([A-Z_]+)', beat)))
 channels = sorted(set(re.findall(r'NotificationChannels\.([A-Z_]+)', beat)))
-assert len(beats) == 16
+assert len(beats) == 17
 sensitive = next(line.strip() for line in signals.splitlines() if line.strip().startswith('private val SENSITIVE ='))
 sensitive_fun = source_block(signals, 'fun isSensitive(')
 lord_fun = source_block(lucky, 'fun lordOf(')

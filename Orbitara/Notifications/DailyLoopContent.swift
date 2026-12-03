@@ -11,6 +11,8 @@ nonisolated enum DailyLoopContent {
     struct Event: Equatable, Sendable { let id: String; let title: String; let subtitle: String; let impact: String }
     struct SignStory: Equatable, Sendable { let point: Point; let sign: String; let inLife: [String] }
     struct Read: Equatable, Sendable { let id: String; let shortName: String; let quote: String?; let minutes: Int; let planet: Bool }
+    /// A planet's real house in their chart today, and one thing they may recognise.
+    struct Notice: Equatable, Sendable { let planet: String; let house: String; let line: String; let ask: String }
     struct Facts: Sendable {
         let day: DailyLoopPolicy.Day
         var firstName: String?
@@ -34,6 +36,7 @@ nonisolated enum DailyLoopContent {
         /// Resolved from the shared library by the owned-facts adapter.
         var read: Read?
         var tension: String?
+        var notice: Notice?
     }
     enum Destination: Codable, Equatable, Sendable {
         case today, tarot, journal, compatibility, sky
@@ -115,6 +118,11 @@ nonisolated enum DailyLoopContent {
             let life = trim(story.inLife[moment]), s = upperFirst(trim(story.sign).lowercased())
             let title = switch story.point { case .sun: "You're a \(s) Sun"; case .moon: "Your Moon is in \(s)"; case .rising: "Your Rising sign is \(s)" }
             return [Line(title: title, body: clip("That's why " + lowerFirst(life), max: 110)), Line(title: "\(story.point.label) in \(s), in real life", body: clip(life, max: 110))]
+        case .notice:
+            // Trust and secrets stay off a lock screen set to private.
+            guard let n = f.notice, f.privacy == .full else { return [] }
+            return [Line(title: "\(n.planet) is in your \(n.house) house", body: n.line, ask: n.ask),
+                    Line(title: name.map { "\($0), does this sound like you?" } ?? "Does this sound like you?", body: "\(n.line) \(n.planet), your \(n.house) house.", ask: n.ask)]
         case .tense:
             guard let t = f.tension.map(trim), !t.isEmpty else { return [] }
             return [Line(title: "A tense sky today", body: clip(t, max: 110)), Line(title: name.map { "Go gently today, \($0)" } ?? "Go gently today", body: clip(t, max: 110))]
@@ -278,7 +286,7 @@ nonisolated enum DailyLoopContent {
             case .sky: destination = (f.eventToday ?? f.eventTomorrow).map { .skyEvent($0.id) } ?? .sky
             case .selfNote: destination = selfPick(f).map { .signStory($0.0.point, upperFirst(trim($0.0.sign).lowercased())) } ?? .today
             case .read: destination = f.read.map { .read($0.id) } ?? .today
-            case .askHook, .person, .askThread, .weekAhead: destination = .ask(f.privacy == .full ? line.ask ?? prefill(beat, facts: f) : nil)
+            case .askHook, .notice, .person, .askThread, .weekAhead: destination = .ask(f.privacy == .full ? line.ask ?? prefill(beat, facts: f) : nil)
             }
             guard f.privacy != .full else {
                 return Candidate(line: Line(title: clip(line.title, max: 48), body: clip(line.body, max: 120), ask: line.ask), destination: destination)
@@ -289,7 +297,7 @@ nonisolated enum DailyLoopContent {
                 title = switch beat {
                 case .card: "Your card is ready"
                 case .journal: "A moment for your journal"
-                case .person, .askThread, .askHook, .weekAhead: "A question for today"
+                case .person, .askThread, .askHook, .notice, .weekAhead: "A question for today"
                 case .match: "Your compatibility"
                 case .sky, .tense: "A moment in the sky"
                 case .read: "A story for today"

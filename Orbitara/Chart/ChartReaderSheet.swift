@@ -66,7 +66,7 @@ struct ChartReaderSheet: View {
             switch route {
             case .intro(let start):
                 ChartIntroductionView(pages: snapshot.introduction, note: snapshot.note, start: start,
-                    canReadMore: snapshot.story != nil, birthMoon: BirthMoon(chart: CastChart(snapshot)), onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
+                    canReadMore: snapshot.story != nil, birthMoon: BirthMoon(chart: CastChart(snapshot)), birthStar: ReaderRising.birthStar(for: ProfileStore.shared.profile), onDone: { onIntroductionFinished(); dismiss() }, onReadMore: { path.append(.story) })
             case .story:
                 if let story = snapshot.story { ChartStoryView(story: story, onDone: { dismiss() }) }
             case .planet(let name):
@@ -208,6 +208,13 @@ struct ChartPlanetView: View {
     var vedic = false
     let onAsk: (String) -> Void
 
+    /// Only the Moon's own star, and only from a chart with a real birth time.
+    private var star: BirthStars.Star? {
+        guard planet.name.caseInsensitiveCompare("Moon") == .orderedSame else { return nil }
+        if let named = planet.nakshatra.flatMap({ BirthStars.shared.named(name: $0) }) { return named }
+        return vedic && planet.house != nil && planet.degree != nil ? BirthStars.shared.at(siderealLongitude: planet.longitude) : nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -228,11 +235,20 @@ struct ChartPlanetView: View {
                     Text([planet.sign, planet.degree, planet.motion].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .textStyle(.todayBody).foregroundStyle(.ink)
                     Text(vedic ? "Vedic (sidereal Lahiri)" : "Western (tropical)").textStyle(.todayCaption).foregroundStyle(.inkMuted)
-                    if let nakshatra = planet.nakshatra {
+                    // The Moon's star has its own reading below, so it is not named twice.
+                    if let nakshatra = planet.nakshatra, star == nil {
                         Text("Nakshatra \(nakshatra)" + (planet.nakshatraLord.map { ", ruled by \($0)" } ?? ""))
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     }
                     if let dignity = planet.dignity { Text(dignity).textStyle(.todayCaption).foregroundStyle(.gold) }
+                }
+                if let star { BirthStarReading(star: star) }
+                if planet.retrograde, let inward = BirthRetrogrades.shared.meaning(planet: planet.name) {
+                    Hairline()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Eyebrow("\(planet.name) was retrograde at your birth")
+                        Text(inward).textStyle(.todayReading).foregroundStyle(.ink)
+                    }
                 }
                 if let house {
                     Hairline()

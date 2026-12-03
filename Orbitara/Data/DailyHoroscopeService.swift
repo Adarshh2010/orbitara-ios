@@ -15,8 +15,6 @@ nonisolated struct DailyReading: Codable, Equatable, Sendable {
     var luckyColor = ""
     var luckyNumber = 0
     var focus = ""
-    /// A short phrase that completes "Today may feel like …" on the Sun tab.
-    var sunLead = ""
     /// A generic fallback must not be described as a measured reading for this sign/day.
     var isGeneralGuidance = false
     /// Life-area bars, 0...1, keyed by the server's category names. Empty when the sky could not
@@ -25,29 +23,6 @@ nonisolated struct DailyReading: Codable, Equatable, Sendable {
 
     var isPublished: Bool {
         !isGeneralGuidance && ReadingText.isUsable(text)
-    }
-
-    func sunOpening(firstName: String) -> String {
-        let name = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let prefix = "Today may feel like"
-        let raw = sunLead.trimmingCharacters(in: .whitespacesAndNewlines)
-        let separator = raw.dropFirst(prefix.count).first
-        let repeatsPrefix = raw.lowercased().hasPrefix(prefix.lowercased()) &&
-            (separator == nil || separator?.isWhitespace == true || separator == ":" || separator == "—")
-        let suffix = repeatsPrefix
-            ? String(raw.dropFirst(prefix.count).drop(while: { $0.isWhitespace || $0 == ":" || $0 == "—" }))
-            : raw
-        // No phrase (a reading made before the server wrote one): the day's own theme finishes the
-        // sentence, so the opener still changes daily. Only with neither, the stock phrase.
-        let theme = focus.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?,;:")).trimmingCharacters(in: .whitespaces)
-        let themePhrase: String? = theme.contains(where: \.isLetter) && theme.count <= 60
-            ? "it's all about " + theme.prefix(1).lowercased() + theme.dropFirst() + "." : nil
-        let phrase = suffix.contains(where: \.isLetter) ? suffix
-            : themePhrase ?? "a day to pause and notice what needs your attention."
-        let opening = name.isEmpty ? prefix : "\(name), today may feel like"
-        let ending = phrase.last.map { ".!?".contains($0) } == true ? "" : "."
-        return "\(opening) \(phrase)\(ending)"
     }
 
     init(guidanceHeadline: String, text: String, why: String, todo: String) {
@@ -59,10 +34,8 @@ nonisolated struct DailyReading: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case headline, text, embrace, release, why, todo, mood, luckyColor, luckyNumber, focus, sunLead, scores, isGeneralGuidance
+        case headline, text, embrace, release, why, todo, mood, luckyColor, luckyNumber, focus, scores, isGeneralGuidance
     }
-
-    private enum LegacyKeys: String, CodingKey { case risingLead }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,11 +55,6 @@ nonisolated struct DailyReading: Codable, Equatable, Sendable {
         luckyColor = field(.luckyColor)
         luckyNumber = (try? c.decode(Int.self, forKey: .luckyNumber)) ?? 0
         focus = field(.focus)
-        sunLead = field(.sunLead)
-        if sunLead.isEmpty, let legacy = try? decoder.container(keyedBy: LegacyKeys.self),
-           let lead = try? legacy.decode(String.self, forKey: .risingLead) {
-            sunLead = ReadingText.optional(lead)
-        }
         isGeneralGuidance = try c.decodeIfPresent(Bool.self, forKey: .isGeneralGuidance) ?? false
         scores = (try? c.decode([String: Double].self, forKey: .scores)) ?? [:]
     }

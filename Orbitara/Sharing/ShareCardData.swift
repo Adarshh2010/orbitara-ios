@@ -18,12 +18,12 @@ nonisolated struct ShareCardInput: Codable, Equatable, Sendable {
 
     var isMoon: Bool { kind == .birthMoon || kind == .twoMoons }
 
-    /// The Moon cards: one or two real Moons, and names only when the sender chooses to show them.
+    /// The Moon cards: one or two real Moons, each with its own person's name.
     func moonSpec(includeNames: Bool) -> ShareCardSpec {
         ShareCardSpec(kind: kind, label: "", eyebrow: kind == .birthMoon ? "The Moon when I was born" : "The Moons we were born under",
-            headline: kind == .birthMoon ? title : includeNames ? name : "Me", body: kind == .birthMoon ? "\(current)% lit" : title,
+            headline: kind == .birthMoon ? title : name, body: kind == .birthMoon ? "\(current)% lit" : title,
             footer: "See yours in Orbitara", plate: "", accent: "gold",
-            provenance: kind == .birthMoon ? [] : [includeNames ? partner : "You", body], embrace: [], release: [], metrics: [], score: nil,
+            provenance: kind == .birthMoon ? [] : [partner, body], embrace: [], release: [], metrics: [], score: nil,
             current: current, longest: 0, numeral: "", arcana: "", secondaryPlate: "", picks: nil, dayFocus: nil, moonAngles: moonAngles)
     }
 }

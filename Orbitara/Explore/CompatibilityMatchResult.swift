@@ -9,10 +9,29 @@ struct CompatibilityMatchResult: View {
     @State private var prepared: PreparedCompatibilityReport?
     @State private var showReport = false
     @State private var reportError: String?
+    /// Played once after Check, never when returning to this page.
+    @State private var ritualDone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ownsSession: Bool { ProfileStore.shared.isCurrent(session) }
 
     var body: some View {
+        Group {
+            if ownsSession, !ritualDone, !reduceMotion {
+                MatchRitual(yourSign: match.userSign, theirSign: match.subject.sign) {
+                    withAnimation(.easeInOut(duration: 0.5)) { ritualDone = true }
+                }
+                .transition(.opacity)
+            } else {
+                result.transition(.opacity)
+            }
+        }
+        .sensoryFeedback(.success, trigger: ritualDone)
+        .navigationTitle("Your match")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var result: some View {
         List {
             if ownsSession {
                 CompatibilityResultSections(match: match)
@@ -45,8 +64,6 @@ struct CompatibilityMatchResult: View {
         .listStyle(.insetGrouped)
         .orbitaraList()
         .tint(.gold)
-        .navigationTitle("Your match")
-        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showReport) {
             if ownsSession, let prepared { ReportReaderView(prepared: prepared) }
         }

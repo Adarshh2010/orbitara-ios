@@ -38,6 +38,7 @@ import Foundation
         var eventToday: DailyLoopContent.Event?
         var eventTomorrow: DailyLoopContent.Event?
         var practice: String?
+        var notice: DailyLoopContent.Notice?
         var enabled = Set(DailyLoopPolicy.Beat.allCases)
     }
     struct Sky {
@@ -167,6 +168,7 @@ import Foundation
         facts.streak = max(0, local.streak); facts.recentQuestion = local.recentQuestion; facts.openQuestion = local.openQuestion
         facts.privacy = privacy; facts.signStories = shared.stories; facts.read = shared.read; facts.curiosity = shared.curiosity
         facts.eventToday = shared.eventToday; facts.eventTomorrow = shared.eventTomorrow
+        facts.notice = shared.notice
         let reference = max(now, interval.start)
         let lastOpen = local.lastOpen.flatMap { (0...253_402_300_799).contains($0.timeIntervalSince1970) ? min($0, now) : nil } ?? now
         facts.daysAway = max(0, Int(reference.timeIntervalSince(lastOpen) / 86_400))

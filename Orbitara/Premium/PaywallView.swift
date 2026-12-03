@@ -411,7 +411,7 @@ struct PaywallView: View {
                     .lineLimit(scrollsCheckout ? nil : 1)
                     .padding(.top, 1)
                 Text(package.storeProduct.localizedPriceString)
-                    .font(OrbitaraFont.sans(16, .semibold).monospacedDigit())
+                    .font(OrbitaraFont.sans(16, .semibold)).tracking(-0.3)
                     .foregroundStyle(.ink)
                     .lineLimit(scrollsCheckout ? nil : 1)
                     .minimumScaleFactor(scrollsCheckout ? 1 : 0.7)

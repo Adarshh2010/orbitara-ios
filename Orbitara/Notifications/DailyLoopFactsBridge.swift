@@ -74,6 +74,10 @@ extension DailyLoopFactsProvider {
             if !DailyLoopContent.isSensitive(question) { value.curiosity = question }
         }
         let dayKey = DailyLoopFactsProvider.dateKey(interval.start, zone: zone)
+        let rising = ReaderRising.sign(for: identity.profile)
+        if let n = YourSkyBridge.shared.notice(risingSign: Int32(rising), isoDate: dayKey, zoneId: identity.zoneID) {
+            value.notice = .init(planet: n.planet, house: SkyAhead.shared.ordinal(n: n.house), line: n.line, ask: n.ask)
+        }
         let tomorrow = DailyLoopFactsProvider.dateKey(interval.end, zone: zone)
         for event in CosmicEventsRepository.shared.allEvents {
             let key: String

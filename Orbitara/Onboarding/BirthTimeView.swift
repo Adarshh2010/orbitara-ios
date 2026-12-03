@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The birth time (Android: ui/onboarding/BirthTimeScreen.kt): the astronomical time instrument,
 /// with the native time wheel one tap away as the standard picker. Not knowing it is a real
-/// answer: the chart is then cast for noon.
+/// answer, and an untouched clock saves nothing: a time is kept only once an hour is chosen.
 struct BirthTimeView: View {
     @Binding var profile: UserProfile
     let onNext: () -> Void
@@ -12,6 +12,7 @@ struct BirthTimeView: View {
     @State private var minute: Int
     @State private var isAm: Bool
     @State private var known: Bool
+    @State private var hourChosen: Bool
 
     init(profile: Binding<UserProfile>, onNext: @escaping () -> Void) {
         _profile = profile
@@ -19,6 +20,7 @@ struct BirthTimeView: View {
         let saved = profile.wrappedValue.birthTime
         let parts = saved.split(separator: ":").compactMap { Int($0) }
         let h24 = parts.count == 2 ? parts[0] : 12
+        _hourChosen = State(initialValue: parts.count == 2)
         _hour = State(initialValue: h24 % 12 == 0 ? 12 : h24 % 12)
         _minute = State(initialValue: parts.count == 2 ? parts[1] : 0)
         _isAm = State(initialValue: h24 < 12)
@@ -44,7 +46,7 @@ struct BirthTimeView: View {
                         .padding(.top, 6)
 
                     if known {
-                        AstronomicalTimeInstrument(hour: $hour, minute: $minute, isAm: $isAm)
+                        AstronomicalTimeInstrument(hour: $hour, minute: $minute, isAm: $isAm, hourChosen: $hourChosen)
                             .padding(.top, 14)
                             .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                     }
@@ -61,7 +63,7 @@ struct BirthTimeView: View {
                                     .textStyle(.todayBody.size(15).weight(known ? .regular : .semibold))
                                     .foregroundStyle(known ? Color.inkSecondary : Color.ink)
                                 if !known {
-                                    Text("No problem. Your chart is read from noon for now. Add the time later and your houses settle to the minute.")
+                                    Text("No problem. You can add it later to see your Rising sign and houses.")
                                         .textStyle(.bodySmall.size(13, lineHeight: 16))
                                         .foregroundStyle(Color.gold.opacity(0.85))
                                 }
@@ -80,8 +82,8 @@ struct BirthTimeView: View {
             }
             .scrollIndicators(.hidden)
 
-            ContinueButton {
-                profile.birthTime = known ? Self.format(hour: hour, minute: minute, isAm: isAm) : ""
+            ContinueButton(title: known && !hourChosen ? "Continue without a time" : "Continue") {
+                profile.birthTime = known && hourChosen ? Self.format(hour: hour, minute: minute, isAm: isAm) : ""
                 onNext()
             }
             .padding(.horizontal, 24)
@@ -103,6 +105,8 @@ struct AstronomicalTimeInstrument: View {
     @Binding var hour: Int
     @Binding var minute: Int
     @Binding var isAm: Bool
+    /// False until an hour is picked: no time is shown that was not chosen.
+    @Binding var hourChosen: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -150,9 +154,9 @@ struct AstronomicalTimeInstrument: View {
 
     private var readout: some View {
         HStack(spacing: 4) {
-            digits(String(format: "%02d", hour), name: "Hour", selected: !adjustingMinutes) { adjustingMinutes = false }
+            digits(hourChosen ? String(format: "%02d", hour) : "--", name: "Hour", selected: !adjustingMinutes) { adjustingMinutes = false }
             Text(":").font(OrbitaraFont.custom(.serif, .medium, size: 44)).foregroundStyle(.inkSecondary)
-            digits(String(format: "%02d", minute), name: "Minute", selected: adjustingMinutes) { adjustingMinutes = true }
+            digits(hourChosen ? String(format: "%02d", minute) : "--", name: "Minute", selected: adjustingMinutes) { adjustingMinutes = true }
             VStack(spacing: 0) {
                 period("AM", on: isAm) { isAm = true }
                 period("PM", on: !isAm) { isAm = false }
@@ -160,7 +164,7 @@ struct AstronomicalTimeInstrument: View {
             .padding(.leading, 12)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Selected time: \(hour) hours, \(minute) minutes \(isAm ? "AM" : "PM")")
+        .accessibilityLabel(hourChosen ? "Selected time: \(hour) hours, \(minute) minutes \(isAm ? "AM" : "PM")" : "No time chosen yet")
     }
 
     private func digits(_ text: String, name: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -223,7 +227,7 @@ struct AstronomicalTimeInstrument: View {
             for h in 1 ... 12 {
                 let a = Double(h * 30 - 90) * .pi / 180
                 let p = CGPoint(x: c.x + rInner * cos(a), y: c.y + rInner * sin(a))
-                let selected = hour == h
+                let selected = hourChosen && hour == h
                 let color: Color = selected ? .gold : !adjustingMinutes ? Color.gold.opacity(0.5) : Color.ink.opacity(0.25)
                 let r: CGFloat = selected ? 3.5 : 2
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
@@ -234,11 +238,32 @@ struct AstronomicalTimeInstrument: View {
             var hand = Path()
             hand.move(to: c)
             hand.addLine(to: tip)
-            ctx.stroke(hand, with: .color(Color.gold.opacity(0.75)), style: StrokeStyle(lineWidth: adjustingMinutes ? 1.8 : 2.4, lineCap: .round))
+            // The other hand, quiet. Before a time is chosen both rest faintly at ten past ten, as a
+            // watch is shown, so the dial is a clock and claims no time.
+            func rest(_ degrees: Double, _ radius: CGFloat, _ width: CGFloat, _ strength: Double) {
+                let r = (degrees - 90) * .pi / 180
+                var p = Path()
+                p.move(to: c)
+                p.addLine(to: CGPoint(x: c.x + radius * cos(r), y: c.y + radius * sin(r)))
+                ctx.stroke(p, with: .color(Color.gold.opacity(strength)), style: StrokeStyle(lineWidth: width, lineCap: .round))
+            }
+            if !hourChosen {
+                rest(305, rInner * 0.72, 2.4, 0.45)
+                rest(60, rOuter - 10, 1.8, 0.45)
+            } else if adjustingMinutes {
+                rest((Double(hour % 12) + Double(minute) / 60) * 30, rInner * 0.72, 2.4, 0.4)
+            } else {
+                rest(Double(minute) * 6, rOuter - 10, 1.8, 0.4)
+            }
+            if hourChosen {
+                ctx.stroke(hand, with: .color(Color.gold.opacity(0.75)), style: StrokeStyle(lineWidth: adjustingMinutes ? 1.8 : 2.4, lineCap: .round))
+            }
             func dot(_ p: CGPoint, _ r: CGFloat, _ color: Color) {
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
             }
-            if isDaytime {
+            if !hourChosen {
+                // Nothing to point at yet.
+            } else if isDaytime {
                 dot(tip, 5, .gold)
                 dot(tip, 2, .white)
             } else {
@@ -265,17 +290,21 @@ struct AstronomicalTimeInstrument: View {
             } else {
                 let raw = Int((deg / 30).rounded()) % 12
                 let h = raw == 0 ? 12 : raw
-                if h != hour {
+                if h != hour || !hourChosen {
                     tick += 1
                     hour = h
+                    hourChosen = true
                 }
             }
         })
         .accessibilityElement()
-        .accessibilityLabel(adjustingMinutes ? "Minute dial: \(minute) minutes" : "Hour dial: \(hour) o'clock")
+        .accessibilityLabel(adjustingMinutes ? "Minute dial: \(minute) minutes" : hourChosen ? "Hour dial: \(hour) o'clock" : "Hour dial, nothing chosen")
         .accessibilityAdjustableAction { direction in
             let step = direction == .increment ? 1 : -1
-            if adjustingMinutes { minute = (minute + step + 60) % 60 } else { hour = (hour - 1 + step + 12) % 12 + 1 }
+            if adjustingMinutes { minute = (minute + step + 60) % 60 } else {
+                hour = (hour - 1 + step + 12) % 12 + 1
+                hourChosen = true
+            }
         }
     }
 
@@ -290,6 +319,7 @@ struct AstronomicalTimeInstrument: View {
             hour = h24 % 12 == 0 ? 12 : h24 % 12
             minute = c.minute ?? 0
             isAm = h24 < 12
+            hourChosen = true
         }
     }
 }

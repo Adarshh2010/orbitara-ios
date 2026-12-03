@@ -108,11 +108,41 @@ private struct SignScale: View {
     }
 }
 
-/// One planet: where it is, what it means in plain words, a line of astronomy, whether it is up,
-/// and a question to ask (Android: ExplorePlanetSheet).
+/// One planet at a time, as a page to read; swipe sideways for the next (Android: PlanetSheet).
 struct PlanetPage: View {
     let sky: LiveSkyModel
     let id: String
+    let userSign: String?
+    let profile: UserProfile
+    let onAsk: (String) -> Void
+    @State private var chosen: String?
+
+    var body: some View {
+        let bodies = WesternSky.ordered(sky.bodies ?? [])
+        if bodies.contains(where: { $0.id == id }) {
+            TabView(selection: Binding(get: { chosen ?? id }, set: { chosen = $0 })) {
+                ForEach(Array(bodies.enumerated()), id: \.element.id) { index, body in
+                    PlanetReading(sky: sky, id: body.id, position: "\(index + 1) of \(bodies.count)",
+                                  userSign: userSign, profile: profile, onAsk: onAsk)
+                        .tag(body.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .background(Color.canvas.ignoresSafeArea())
+            .navigationTitle(bodies.first { $0.id == chosen ?? id }?.displayName ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            ContentUnavailableView("The sky couldn't be worked out just now.", systemImage: "moon.stars")
+        }
+    }
+}
+
+/// Where one planet is, what it means in plain words, a line of astronomy, whether it is up, and a
+/// question to ask.
+private struct PlanetReading: View {
+    let sky: LiveSkyModel
+    let id: String
+    let position: String
     let userSign: String?
     let profile: UserProfile
     let onAsk: (String) -> Void
@@ -133,7 +163,15 @@ struct PlanetPage: View {
             List {
                 Section {
                     VStack(spacing: 6) {
-                        if hasSkyBody(body.id) { SkyBodyPicture(id: body.id) }
+                        if hasSkyBody(body.id) {
+                            // A swipe to the next planet turns this one under the finger.
+                            GeometryReader { geo in
+                                let frame = geo.frame(in: .global)
+                                let width = max(frame.width, 1)
+                                SkyBodyPicture(id: body.id, nudge: -Double((frame.midX - UIScreen.main.bounds.width / 2) / width) * 0.35)
+                            }
+                            .frame(height: 248)
+                        }
                         else { Text(body.symbol).textStyle(.ritual.size(44, lineHeight: 48)) }
                         Text(body.displayName).textStyle(.heroHeadline.size(40, lineHeight: 46)).padding(.top, 12)
                         Text("In \(body.sign)  ·  \(body.degree)°" + (body.showsRetrograde ? "  ·  retrograde" : ""))
@@ -177,13 +215,12 @@ struct PlanetPage: View {
                     }
                     .textStyle(.todayBody.weight(.semibold))
                 }
+                Text(position).textStyle(.todayCaption.size(12)).foregroundStyle(.inkMuted)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             .listStyle(.insetGrouped)
             .orbitaraList()
-            .navigationTitle(body.displayName)
-            .navigationBarTitleDisplayMode(.inline)
-        } else {
-            ContentUnavailableView("The sky couldn't be worked out just now.", systemImage: "moon.stars")
         }
     }
 }

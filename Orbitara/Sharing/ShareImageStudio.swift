@@ -24,7 +24,7 @@ struct ShareImageStudio: View {
     }
     private var active: Bool { model.isCurrent && router.tab == hostTab && scenePhase == .active }
     private var editable: Bool { input.kind == .reading || input.kind == .journal }
-    private var namesAllowed: Bool { ![.day, .journal].contains(input.kind) && !input.name.isEmpty }
+    private var namesAllowed: Bool { ![.day, .journal, .twoMoons].contains(input.kind) && !input.name.isEmpty }
 
     var body: some View {
         ScrollView {

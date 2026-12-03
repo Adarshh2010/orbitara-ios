@@ -90,8 +90,8 @@ import PDFKit
         let referencePDF = PDFDocument(url: referenceURL)!
         let referenceText = normalize(referencePDF.page(at: 0)!.string ?? "")
         precondition(referenceText.contains(normalize(referenceRecord.note!)))
-        precondition(referenceText.contains(normalize(referenceRecord.moon)) && referenceText.contains("Unknown"))
-        precondition(referenceText.contains("MOON AT NOON") && referenceText.contains("SUN AT NOON"))
+        precondition(referenceText.contains(normalize(referenceRecord.moon)) )
+        precondition(!referenceText.contains("AT NOON"))
         precondition(!referenceText.contains("0.00° N") && !referenceText.contains("AC"))
         rasterize(referencePDF.page(at: 0)!, to: output.appendingPathComponent("Reference.png"))
         rasterize(referencePDF.page(at: 3)!, to: output.appendingPathComponent("Reading-page.png"))

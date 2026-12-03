@@ -248,8 +248,20 @@ struct ReportReaderView: View {
             } else if !model.statusKnown {
                 PrimaryPill("Check report status") { Task { await model.checkStatus() } }
             } else if model.prepared.kind != .compatibility {
-                Text("The full reading").textStyle(.heroHeadline)
-                Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                if let inside = (model.prepared as? PreparedPersonalReport)?.yearInside, !inside.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Eyebrow("Still to read")
+                        Text("Know your year before it starts").textStyle(.heroHeadline.size(24, lineHeight: 30)).foregroundStyle(.ink).padding(.vertical, 12)
+                        ForEach(inside, id: \.title) { item in
+                            Hairline()
+                            Text(item.title).textStyle(.todayBody.weight(.semibold)).foregroundStyle(.ink).padding(.top, 10)
+                            Text(item.body).textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 2).padding(.bottom, 10)
+                        }
+                    }
+                } else {
+                    Text("The full reading").textStyle(.heroHeadline)
+                    Text(model.prepared.kind.product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
+                }
                 PrimaryPill("Unlock \(model.prepared.kind.title)") { showsPurchase = true }.buyGlow()
                 Text("One-time purchase. No subscription. The PDF comes to your email too.").textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                 // One reader's words in the action area; never on the birth chart report (as on Android).

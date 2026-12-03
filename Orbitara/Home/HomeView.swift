@@ -29,6 +29,7 @@ struct HomeView: View {
     @State private var previewBasis = "SUN"
     @State private var compactProgress: CGFloat = 0
     @State private var skyTension: String?
+    @State private var notice: (text: String, ask: String)?
 
     private static var readingTimeZone: TimeZone {
         if DebugLaunch.readingPreviewDate != nil, let zone = TimeZone(identifier: "Asia/Kolkata") { return zone }
@@ -54,6 +55,7 @@ struct HomeView: View {
     private var dateKey: String { DailyHoroscopeService.dateKey(today, zone: moonZone) }
     private var readingKey: String { "\(AuthService.shared.accountKey):\(dateKey):\(choice?.requested ?? "SUN"):\(readingReady ? sign : "waiting-chart")" }
     private struct LoadKey: Equatable { let profile: UserProfile; let reading: String }
+    private struct NoticeKey: Equatable { let profile: UserProfile; let day: String; let sun: String }
     private var displayedReading: DailyReading? {
         profile == ProfileStore.shared.profile && readingOwner == AuthService.shared.accountKey && readingDate == dateKey && readingSign == sign && readingReady ? reading : nil
     }
@@ -99,13 +101,15 @@ struct HomeView: View {
                                 AnnouncementCard(announcement: announcement).padding(.bottom, 28)
                             }
                             if let choice {
-                                ReadingSignPicker(choice: choice, loading: !readingReady, sunDate: dateLine(includeWeekday: false)) { basis in
+                                ReadingSignPicker(choice: choice, loading: !readingReady) { basis in
                                     if DebugLaunch.readingPreviewDate != nil { previewBasis = basis }
                                     else { selection.select(basis) }
                                 }
                                     .padding(.bottom, 24)
                             }
                             HoroscopeCardView(signName: sign, isSun: choice?.selected == "SUN", reading: reading, picks: picks, day: dateKey, profile: profile,
+                                  choice: choice, personal: notice?.text, moonWindow: moonWindow(reading),
+                                  onAskWhy: AuthService.shared.isSignedIn ? notice.map { n in { router.askDraft(n.ask) } } : nil,
                                   risingLocked: choice?.selected == "RISING" && !AccountPresentation.shared.isPremium).id(readingKey)
                             if reading?.isGeneralGuidance == true {
                                 Button(loadFinished ? "Check for today’s forecast" : "Checking for today’s forecast…") {
@@ -132,6 +136,9 @@ struct HomeView: View {
                                 .tint(.gold).padding(.top, 12)
                             }
                             Hairline().padding(.top, 22)
+                            SectionBreak()
+                            // The season of life this is: Saturn and Jupiter, with their real dates.
+                            YourChaptersView(profile: profile, onAsk: { router.askDraft($0) })
                             SectionBreak()
                             GoFurtherRow(isPro: AccountPresentation.shared.isPremium)
                             if personFirst {
@@ -224,6 +231,7 @@ struct HomeView: View {
                 moon = (plan, plan.sky(at: evening))
             }
         }
+        .task(id: NoticeKey(profile: profile, day: dateKey, sun: sunSign)) { await loadNotice() }
         .task(id: LoadKey(profile: profile, reading: readingKey)) {
             skyTension = SkyTension.shared.today(jd: PlanetaryTransitEngine.shared.julianDay(epochMs: Int64(Date().timeIntervalSince1970 * 1000)))
             if DebugLaunch.readingPreviewDate == nil { StreakStore.shared.checkIn() }
@@ -332,6 +340,29 @@ struct HomeView: View {
         moonHistory = MoonNights(plan: moonPlan, tonight: eveningMoon)
     }
 
+    // MARK: The reader's own chart today
+
+    private func loadNotice() async {
+        let day = dateKey, zone = moonZone.identifier, sun = sunSign, name = firstName
+        let rising = ReaderRising.sign(for: profile)
+        let found = await Task.detached { () -> (text: String, ask: String)? in
+            let sky = YourSkyBridge.shared
+            let solar = rising < 0
+            guard let n = solar ? sky.solarNotice(sunSign: sun, isoDate: day, zoneId: zone)
+                : sky.notice(risingSign: Int32(rising), isoDate: day, zoneId: zone) else { return nil }
+            return (sky.paragraph(notice: n, firstName: name, isoDate: day, solar: solar), n.ask)
+        }.value
+        guard !Task.isCancelled else { return }
+        notice = found
+    }
+
+    /// "In Virgo until 4:12 PM tomorrow, then Libra.", when the reading rests on the Moon there.
+    private func moonWindow(_ reading: DailyReading?) -> String? {
+        guard let reading, !reading.isGeneralGuidance, let stay = MoonStay.current(),
+              reading.why.range(of: "Moon in \(stay.sign)", options: .caseInsensitive) != nil else { return nil }
+        return "In \(stay.sign) \(MoonStay.untilPhrase(stay.leaves)), then \(stay.nextSign)."
+    }
+
     // MARK: Loading
 
     private func recordShownReading() {
@@ -374,7 +405,6 @@ struct HomeView: View {
             reading = requestedSign == "Capricorn" ? try? JSONDecoder().decode(DailyReading.self, from: Data("""
                 {
                   "headline": "Leave the morning open",
-                  "sunLead": "wanting a little more room at home.",
                   "text": "If someone asks about Saturday plans before you’ve even had tea, give yourself a minute to answer. With the Moon in Aries, it’s easy to say yes quickly and find your morning suddenly spoken for.\\n\\nPick one thing you’d like to do at your own pace. Give it the first hour, then see what else fits.",
                   "why": "The Moon moves through your fourth house, bringing home and family into focus.",
                   "todo": "Leave the first hour of your morning unplanned.",

@@ -21,7 +21,7 @@ from kotlin_fixture_tools import source_block as block, compile_and_run
 
 beat_source = block(loop, 'enum class LoopBeat(')
 beats = re.findall(r'^    ([A-Z_]+)\(NotificationCategory\.', beat_source, re.M)
-assert len(beats) == 16, 'Review changed Android beat catalogue'
+assert len(beats) == 17, 'Review changed Android beat catalogue'
 category_names = sorted(set(re.findall(r'NotificationCategory\.([A-Z_]+)', beat_source)))
 channel_names = sorted(set(re.findall(r'NotificationChannels\.([A-Z_]+)', beat_source)))
 functions = '\n'.join(block(loop, name) for name in [

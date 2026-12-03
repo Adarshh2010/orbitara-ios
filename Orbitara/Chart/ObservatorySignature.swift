@@ -50,7 +50,7 @@ private struct CalculationMethodSheet: View {
     private static let credits = [
         "The Moon: NASA’s Scientific Visualization Studio. Public domain.",
         "Planet surface maps: Solar System Scope (solarsystemscope.com/textures), based on NASA imagery, resized. Licensed under CC BY 4.0.",
-        "Space photographs. Cosmic Cliffs: NASA, ESA, CSA, STScI. Whirlpool Galaxy and Horsehead Nebula: NASA, ESA and the Hubble Heritage Team (STScI/AURA). Earthset: NASA. Cropped and toned. NASA does not endorse Orbitara.",
+        "Space photographs. Cosmic Cliffs: NASA, ESA, CSA, STScI. Whirlpool Galaxy and Horsehead Nebula: NASA, ESA and the Hubble Heritage Team (STScI/AURA). Earthset: NASA. 2017 solar eclipse: NASA/Carla Thomas. Cropped and toned. NASA does not endorse Orbitara.",
         "Palm engraving: F. H. van Houe, 1600s, from a book of palmistry, via DPLA and Wikimedia Commons. Ink lifted from the page. Public domain.",
         "Tarot cards: Pamela Colman Smith, 1909, via Wikimedia Commons, toned to ink and paper. Six cards lightly retouched. Public domain.",
     ]

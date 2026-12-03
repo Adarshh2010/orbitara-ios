@@ -77,19 +77,8 @@ final class HistoryURLProtocol: URLProtocol, @unchecked Sendable {
         let leap = ISO8601DateFormatter().date(from: "2024-03-01T00:30:00Z")!
         expect(DailyHoroscopeService.dateKey(leap, zone: TimeZone(identifier: "America/New_York")!) == "2024-02-29")
 
-        let lead = try JSONDecoder().decode(DailyReading.self,
-            from: Data(#"{"text":"A reading from the day.","sunLead":" finding a quieter pace ","risingLead":"some older wording"}"#.utf8))
-        expect(lead.sunOpening(firstName: " Asha ") == "Asha, today may feel like finding a quieter pace.")
-        let legacy = try JSONDecoder().decode(DailyReading.self,
-            from: Data(#"{"text":"A reading from the day.","risingLead":"making room for a conversation."}"#.utf8))
-        expect(legacy.sunOpening(firstName: "") == "Today may feel like making room for a conversation.")
-        let malformed = try JSONDecoder().decode(DailyReading.self,
-            from: Data(#"{"text":"A reading from the day.","sunLead":"Today may feel like time to pause"}"#.utf8))
-        expect(malformed.sunOpening(firstName: "Asha") == "Asha, today may feel like time to pause.")
-        let noLead = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day."}"#.utf8))
-        expect(noLead.sunOpening(firstName: "Asha") == "Asha, today may feel like a day to pause and notice what needs your attention.")
-        let themeOnly = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day.","focus":"One clear reply."}"#.utf8))
-        expect(themeOnly.sunOpening(firstName: "Asha") == "Asha, today may feel like it's all about one clear reply.")
+        let lead = try JSONDecoder().decode(DailyReading.self, from: Data(#"{"text":"A reading from the day.","sunLead":"an older field"}"#.utf8))
+        expect(lead.isPublished)
         await checkDailyRequests(lead)
         print("Published HTTP checks passed: read-only route, query/date boundaries, missing/offline/no fallback, payload validation and Gregorian time-zone keys. HTTP was intercepted locally.")
     }

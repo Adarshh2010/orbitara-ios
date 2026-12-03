@@ -90,8 +90,7 @@ nonisolated private enum StudioPreparation {
                   let rendered = StudioRaster.wheel(data.chart, stock: stock, font: fonts.serif) else { throw ChartPosterWriter.Failure.cannotCreate }
             wheel = rendered
         }
-        let reference = data.record.note == nil ? nil : data.record.sunLabel == "SUN AT NOON"
-            ? "Noon reference · Birth details incomplete" : "Birth details incomplete · Rising unavailable"
+        let reference = data.record.note == nil ? nil : "Birth details incomplete · Rising unavailable"
         let artwork = ChartShareArtwork(chart: data.chart, name: data.record.name, wallpaper: mode == .wallpaper,
                                        night: options.night, includeName: options.includeName, wheel: wheel, reference: reference)
         let renderer = ImageRenderer(content: artwork)

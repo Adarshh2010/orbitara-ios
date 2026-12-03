@@ -12,6 +12,7 @@ nonisolated enum DailyLoopPolicy {
         case streak = "STREAK", journal = "JOURNAL", weekAhead = "WEEK_AHEAD", winBack = "WIN_BACK"
         case askHook = "ASK_HOOK", match = "MATCH", lucky = "LUCKY", practice = "PRACTICE"
         case selfNote = "SELF", tense = "TENSE", read = "READ"
+        case notice = "NOTICE"
     }
     struct Day: Equatable, Sendable {
         let epochDay: Int64
@@ -66,7 +67,7 @@ nonisolated enum DailyLoopPolicy {
         if daysAway >= 14 { return dayOfYear.isMultiple(of: 2) ? 1 : 0 }
         return daysAway >= 3 ? 1 : frequency.cap
     }
-    private static let evening: [Beat] = [.weekAhead, .askThread, .sky, .tense, .person, .selfNote, .askHook, .match, .card, .read]
+    private static let evening: [Beat] = [.weekAhead, .askThread, .sky, .tense, .person, .notice, .selfNote, .askHook, .match, .card, .read]
 
     static func plan(_ input: Context) -> [Item] {
         let cap = budget(frequency: input.frequency, daysAway: input.daysAway, dayOfYear: input.day.dayOfYear)
@@ -95,6 +96,7 @@ nonisolated enum DailyLoopPolicy {
             case .askThread: input.hasOpenQuestion ? 1 : 0
             case .tense: 0.8
             case .person: 0.5
+            case .notice: 0.4
             default: 0
             }
         }
@@ -123,7 +125,7 @@ nonisolated enum DailyLoopPolicy {
         let morning: Beat = input.daysAway >= 3 ? .winBack : .glance
         if available(morning) { add(morning, times.morning) }
         add(pick(evening), times.evening)
-        if let third = pick(evening.filter { reason($0) > 0 }) {
+        if let third = pick(evening.filter { reason($0) > 0 && $0 != .notice }) {
             add(third, third == .tense ? times.afternoon : times.midday)
         } else if (input.recentJournal || input.streak >= 3), available(.journal) {
             add(.journal, times.night)

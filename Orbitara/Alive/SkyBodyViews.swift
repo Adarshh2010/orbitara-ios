@@ -20,11 +20,13 @@ func hasSkyBody(_ id: String?) -> Bool {
 struct SkyBodyPicture: View {
     let id: String
     var moonAngle: Double? = nil
+    /// Extra turn, in revolutions, while a page is being swiped.
+    var nudge = 0.0
 
     var body: some View {
         Group {
             if id == "moon" { PlayfulMoon(rest: moonAngle ?? TonightMoon.angle) }
-            else { PlanetGlobe(id: id, size: id == "saturn" ? 380 : 220, playful: true) }
+            else { PlanetGlobe(id: id, size: id == "saturn" ? 380 : 220, playful: true, nudge: nudge) }
         }
         .frame(maxWidth: .infinity)
         .frame(height: 248)
@@ -54,6 +56,27 @@ private struct PlayfulMoon: View {
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: taps)
+    }
+}
+
+/// The star the Moon stood in when the reader was born (Android: BirthStarReading).
+struct BirthStarReading: View {
+    let star: BirthStars.Star
+    var rule = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if rule { Hairline().padding(.bottom, 20) }
+            Eyebrow("Your birth star")
+            Text(star.name).textStyle(.heroHeadline.size(24, lineHeight: 30)).foregroundStyle(.ink).padding(.top, 6)
+            Text("Its symbol is \(star.symbol). Its deity: \(star.deity).")
+                .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 4)
+            Text(star.you).textStyle(.todayReading).foregroundStyle(.ink).padding(.top, 12)
+            Text("Watch for").textStyle(.todayCaption).foregroundStyle(.inkMuted).padding(.top, 16)
+            Text(star.watch).textStyle(.todayReading.size(16, lineHeight: 24)).foregroundStyle(.ink).padding(.top, 3)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

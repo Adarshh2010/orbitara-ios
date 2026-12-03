@@ -28,6 +28,16 @@ struct NumerologyPage: View {
                     )
                     profileSections(reading, hasPro: hasPro)
                     if reading.results.contains(where: { $0.kind == .lifePath }) {
+                        if let gift = BirthdayNumbers.shared.meaning(day: Int32(clamping: profile.birthDay)) {
+                            Section("Your birthday") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    numberHeading(Int32(clamping: profile.birthDay), title: "The day you were born")
+                                    Text(gift).textStyle(.todayReading).foregroundStyle(.ink)
+                                }
+                                .padding(.vertical, 8)
+                            }
+                            .listRowBackground(Color.card)
+                        }
                         calendarSections(year: Int32(year), month: Int32(month), day: Int32(day),
                             dateKey: DailyHoroscopeService.dateKey(currentDate))
                     }
@@ -60,7 +70,7 @@ struct NumerologyPage: View {
         SkyPhoto(name: "whirlpool", bleed: 0)
             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
         Section {
-            Text("Three traditional readings from your birth date and name. Explore how you make choices, what feels meaningful to you, and how you contribute.")
+            Text("Your birth date and name make three numbers. Here is how each one shows up in real life.")
                 .textStyle(.todayBody)
         } header: {
             Text("Your numbers")
@@ -87,7 +97,7 @@ struct NumerologyPage: View {
             .listRowBackground(Color.card)
         } else if !hasPro, !reading.results.isEmpty {
             Section("Go deeper with Pro") {
-                Text("Read the turning point in each chapter, try a small practice, and see how your three numbers fit together when they’re available.")
+                Text("The hard part of each number and how to handle it, one small thing to try for each, and how your three numbers fit together.")
                     .textStyle(.todayBody)
                 Button("See Pro options") {
                     guard ownsSession else { return }

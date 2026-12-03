@@ -181,6 +181,7 @@ struct PlanetGlobe: View {
     var turnSeconds: Double? = 70
     /// A large globe: it arrives with a sunrise, and a tap turns it once.
     var playful = false
+    var nudge = 0.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
@@ -199,7 +200,7 @@ struct PlanetGlobe: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: small ? 1 / 12 : 1 / 30, paused: !moves || !visible)) { timeline in
             let turn = moves ? OrbitaraMotion.cycle(timeline.date, seconds: turnSeconds ?? 70) : 0.2
-            GlobeFace(id: id, radius: radius, small: small, renderer: renderer, turn: turn,
+            GlobeFace(id: id, radius: radius, small: small, renderer: renderer, turn: turn + nudge,
                       spin: playful && !reduceMotion ? spin : 0, dawn: playful && !reduceMotion ? dawn : 1)
         }
         .frame(width: size, height: size)

@@ -821,6 +821,9 @@ private struct BigThreeSheet: View {
                     .foregroundStyle(.ink)
                     .padding(.top, 18)
                 if point == .moon, let birthMoon = BirthMoon(chart: chart) { BirthMoonRow(moon: birthMoon) }
+                if point == .moon, let star = ReaderRising.birthStar(for: ProfileStore.shared.profile) {
+                    BirthStarReading(star: star, rule: BirthMoon(chart: chart) == nil).padding(.top, 20)
+                }
                 Text(reading.body)
                     .textStyle(.todayBody)
                     .foregroundStyle(.inkSecondary)

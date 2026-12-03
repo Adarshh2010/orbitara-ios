@@ -65,6 +65,20 @@ struct PreparedPersonalReport: PreparedReport {
         return PreparedPersonalReport(kind: kind, payload: payload, key: key, preview: document.preview, facts: facts, birthLabel: label)
     }
 
+    /// What a reader of the year report is buying, counted from their own year (Android: yearInside).
+    var yearInside: [(title: String, body: String)] {
+        guard case .year(let f) = facts else { return [] }
+        let dates = f.months.reduce(0) { $0 + $1.bestDays.count }
+        let care = f.months.reduce(0) { $0 + $1.careDays.count }
+        return [
+            ("All 12 months", "What each month asks of you, and one thing to do in it."),
+            (dates > 0 ? "\(dates) good dates" : "Your good dates",
+             care > 0 ? "Plus \(care) days to take gently, so you can plan around them." : "Days to plan the things that matter."),
+            ("Love, work and money", "Each read on its own, with clear moves to make."),
+            ("A letter for your year", "Three priorities in order, and a letter written to you."),
+        ]
+    }
+
     func document(prose: [String: Any]?) -> ReportDocument? {
         let json = prose.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) }
         let result: String

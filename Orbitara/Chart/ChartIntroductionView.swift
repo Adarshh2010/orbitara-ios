@@ -1,3 +1,4 @@
+import OrbitaraCore
 import SwiftUI
 
 struct ChartIntroductionView: View {
@@ -7,6 +8,7 @@ struct ChartIntroductionView: View {
     let canReadMore: Bool
     /// Their Moon on the night they were born, shown on the Moon page.
     var birthMoon: BirthMoon? = nil
+    var birthStar: BirthStars.Star? = nil
     let onDone: () -> Void
     let onReadMore: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,6 +27,9 @@ struct ChartIntroductionView: View {
                         if let note { Text(note).textStyle(.todayCaption).foregroundStyle(.inkMuted).padding(.top, 8) }
                         Text(reading.line).textStyle(.ritual.size(22, lineHeight: 29)).foregroundStyle(.ink).padding(.top, 10)
                         if reading.point.caseInsensitiveCompare("Moon") == .orderedSame, let birthMoon { BirthMoonRow(moon: birthMoon) }
+                        if reading.point.caseInsensitiveCompare("Moon") == .orderedSame, let birthStar {
+                            BirthStarReading(star: birthStar, rule: birthMoon == nil).padding(.top, 20)
+                        }
                         Text(reading.body).textStyle(.todayReading.size(16, lineHeight: 25))
                             .foregroundStyle(.inkSecondary).padding(.top, 16)
                         Eyebrow("In real life").padding(.top, 26)

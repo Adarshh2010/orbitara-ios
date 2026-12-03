@@ -3,10 +3,8 @@ import SwiftUI
 struct ReadingSignPicker: View {
     let choice: DailyReadingChoice
     let loading: Bool
-    let sunDate: String
     let onSelect: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var guide: ReadingBasisGuideData?
 
     private var selection: Binding<String> {
         Binding(get: { loading ? choice.requested : choice.selected }, set: { basis in
@@ -33,16 +31,6 @@ struct ReadingSignPicker: View {
             }
             if loading {
                 ProgressView("Finding your \(requestedLabel) sign…").textStyle(.todayCaption)
-            } else if let sign = choice.sign, let selected = choice.options.first(where: { $0.basis == choice.selected }) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(choice.selected == "SUN" ? "\(sign) Sun · \(sunDate)" : "\(selected.label) · \(sign)")
-                        .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
-                    Spacer(minLength: 0)
-                    Button { guide = DailyReadingChoiceBridge.guide(choice) } label: {
-                        Image(systemName: "info.circle").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("About your \(selected.label) sign, \(sign)")
-                }
             }
             if !loading, choice.requested != choice.selected {
                 Text("Your \(requestedLabel) sign isn't available from your birth details. Showing your Sun reading for now.")
@@ -50,16 +38,31 @@ struct ReadingSignPicker: View {
             }
         }
         .tint(.gold)
-        .sheet(item: $guide) { ReadingBasisGuideSheet(guide: $0) }
-        .onChange(of: choice.selected) { guide = nil }
-        .onChange(of: choice.sign) { guide = nil }
-        .onChange(of: loading) { if loading { guide = nil } }
     }
 
     @ViewBuilder private var options: some View {
         ForEach(choice.options) { option in
             Text(option.label).tag(option.basis).disabled(option.sign == nil)
                 .accessibilityLabel(option.sign.map { "Read for your \(option.label), \($0)" } ?? "\(option.label) reading unavailable without birth chart details")
+        }
+    }
+}
+
+/// The one place to learn more about the sign a reading is for.
+struct ReadingBasisButton: View {
+    let choice: DailyReadingChoice
+    @State private var guide: ReadingBasisGuideData?
+
+    var body: some View {
+        if let sign = choice.sign, let selected = choice.options.first(where: { $0.basis == choice.selected }) {
+            Button { guide = DailyReadingChoiceBridge.guide(choice) } label: {
+                Image(systemName: "info.circle").frame(width: 44, height: 44)
+            }
+            .tint(.gold)
+            .accessibilityLabel("About your \(selected.label) sign, \(sign)")
+            .sheet(item: $guide) { ReadingBasisGuideSheet(guide: $0) }
+            .onChange(of: choice.selected) { guide = nil }
+            .onChange(of: choice.sign) { guide = nil }
         }
     }
 }

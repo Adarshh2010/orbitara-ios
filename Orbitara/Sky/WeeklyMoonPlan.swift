@@ -40,6 +40,15 @@ nonisolated struct WeeklyMoonPlan: Equatable, Sendable {
         }
     }
 
+    /// The sign the Moon moves into after noon on [day], or nil when it stays where it is.
+    func laterSign(_ day: Day, signAt: (Date) -> Int?) -> Int? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day.date)),
+              let sign = signAt(next.addingTimeInterval(-60)), (0..<12).contains(sign), sign != day.sign else { return nil }
+        return sign
+    }
+
     // Reads like a person typed it: it shows in the chat as the reader's own question (Android:
     // WeeklyMoonPlan.kt). Dates are local days; the Moon was sampled at local noon only.
     func periodQuestion(_ period: Period, signName: String, houseName: String?, theme: String?) -> String {

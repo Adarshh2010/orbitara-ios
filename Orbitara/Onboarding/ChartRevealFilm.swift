@@ -289,7 +289,7 @@ struct RevealPainter {
         let b = CGPoint(x: dayX(birthD), y: y)
         let travel = M.ease(M.window(ms, 200, 900))
         drawPin(ctx, CGPoint(x: center.x + (b.x - center.x) * travel, y: center.y + (b.y - center.y) * travel), 1)
-        Self.label(ctx, facts.knownTime ? "birth" : "birth (noon)", .inkSecondary, CGPoint(x: b.x, y: y + 18), labelsIn)
+        Self.label(ctx, "birth", .inkSecondary, CGPoint(x: b.x, y: y + 18), labelsIn)
         let count = M.ease(M.window(ms, 3900, 600))
         if count > 0 {
             let top = y - 20

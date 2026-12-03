@@ -15,7 +15,7 @@ nonisolated struct DailyLoopSettings: Codable, Equatable, Sendable {
             case .askHook, .askThread: self = .ask
             case .journal: self = .journal
             case .streak: self = .streak
-            case .practice, .selfNote, .read: self = .discoveries
+            case .practice, .selfNote, .read, .notice: self = .discoveries
             }
         }
     }

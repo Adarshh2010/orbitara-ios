@@ -8,16 +8,25 @@ import UIKit
 /// are the houses Ask names.
 enum ReaderRising {
     static func sign(for profile: UserProfile) -> Int {
+        guard let ascendant = chart(for: profile)?.getPlanet(name: "Ascendant")?.longitude else { return -1 }
+        return Int(SkyAheadBridge.shared.signOf(siderealLongitude: ascendant))
+    }
+
+    /// The Moon's star at birth; nil without a real birth time and place.
+    static func birthStar(for profile: UserProfile?) -> BirthStars.Star? {
+        profile.flatMap { YourSkyBridge.shared.birthStar(chart: chart(for: $0)) }
+    }
+
+    private static func chart(for profile: UserProfile) -> NatalChartData? {
         guard let time = BirthClock.shared.normalize(raw: profile.birthTime),
               let year = Int32(profile.birthYear),
               let month = Int32(exactly: profile.birthMonth), let day = Int32(exactly: profile.birthDay),
               let zone = profile.timeZoneId, TimeZone(identifier: zone) != nil,
               let lat = profile.latitude, let lon = profile.longitude,
               let chart = Sky.shared.castNatal(year: year, month: month, day: day, time24: time,
-                                               zoneId: zone, latitude: lat, longitude: lon),
-              let ascendant = chart.getPlanet(name: "Ascendant")?.longitude
-        else { return -1 }
-        return Int(SkyAheadBridge.shared.signOf(siderealLongitude: ascendant))
+                                               zoneId: zone, latitude: lat, longitude: lon)
+        else { return nil }
+        return chart
     }
 }
 
@@ -258,12 +267,7 @@ struct YourWeekPage: View {
             let result = await Task.detached {
                 let start = Int64(requested.start.timeIntervalSince1970 * 1000)
                 let week = SkyAheadBridge.shared.week(risingSign: Int32(sign), epochMs: start, zoneId: requested.zone.identifier)
-                let days = requested.days(rising: sign) { date in
-                    let engine = PlanetaryTransitEngine.shared
-                    let jd = engine.julianDay(epochMs: Int64(date.timeIntervalSince1970 * 1000))
-                    guard let longitude = engine.tropicalLongitudeOf(name: "Moon", jd: jd)?.doubleValue, longitude.isFinite else { return nil }
-                    return Int(SkyAheadBridge.shared.signOf(siderealLongitude: longitude - engine.ayanamsaAt(jd: jd)))
-                }
+                let days = requested.days(rising: sign, signAt: siderealMoonSign)
                 return (week, days)
             }.value
             guard !Task.isCancelled, requested == plan, ProfileStore.shared.isCurrent(session) else { return }
@@ -350,8 +354,10 @@ struct MoonRitualPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let ritual {
                     let item = ritual.item
-                    // A Full Moon is worth a page; a New Moon is a dark disc, so its page stays words.
-                    if !SkyAheadBridge.shared.isNewMoon(item: item) {
+                    // A New Moon is dark; what it looks like is the Sun's light around it.
+                    if SkyAheadBridge.shared.isNewMoon(item: item) {
+                        SkyPhoto(name: "eclipse", bleed: 20).padding(.bottom, 26)
+                    } else {
                         SkyBodyPicture(id: "moon", moonAngle: 180).padding(.bottom, 12)
                     }
                     Eyebrow(SkyAheadDates.label(item))
@@ -359,6 +365,11 @@ struct MoonRitualPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.body).textStyle(.todayReading).foregroundStyle(.ink).padding(.top, 14)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let day = MoonHouses.shared.day(house: SkyAheadBridge.shared.house(item: item)) {
+                        Text("How it may feel").textStyle(.todayCaption).foregroundStyle(.gold).padding(.top, 18)
+                        Text("\(day.feels) \(day.shows)").textStyle(.todayReading).foregroundStyle(.ink).padding(.top, 6)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if SkyAheadBridge.shared.house(item: item) == 0 { BirthTimeNote().padding(.top, 18) }
 
                     Eyebrow("The ritual").padding(.top, 30)
@@ -426,7 +437,7 @@ struct YearAheadInvite: View {
                 Hairline()
                 Eyebrow("The year ahead").padding(.top, 14)
                 Text("Your 2027, month by month").textStyle(.editorialTitle).foregroundStyle(.ink)
-                Text("Every month of next year read from your own chart: love, work, money and the dates that matter, as a book you keep.")
+                Text("Know which months to push, which to rest, and the dates that matter most to your own chart. Love, work and money, in a book you keep.")
                     .textStyle(.todayBody).foregroundStyle(.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(owned ? "Open your 2027" : "See your 2027") { router.open(.year2027) }
@@ -438,10 +449,17 @@ struct YearAheadInvite: View {
     }
 }
 
+/// The Moon's Vedic sign, 0 to 11.
+nonisolated func siderealMoonSign(_ date: Date) -> Int? {
+    let engine = PlanetaryTransitEngine.shared
+    let jd = engine.julianDay(epochMs: Int64(date.timeIntervalSince1970 * 1000))
+    guard let longitude = engine.tropicalLongitudeOf(name: "Moon", jd: jd)?.doubleValue, longitude.isFinite else { return nil }
+    return Int(SkyAheadBridge.shared.signOf(siderealLongitude: longitude - engine.ayanamsaAt(jd: jd)))
+}
+
 /// The week as seven days in a row and the chosen day in full: the Moon's sign and the part of
-/// the reader's life it lights, its phase, any change in the sky that day, and the day's mood with
-/// what it is good for and what to go easy on (shared SkyAhead.MOON_DAYS, the weekly email's
-/// words). Free readers see today in full; the other days are Pro. Android: WeekDays.
+/// the reader's life it lights, how the day tends to feel, what it is good for and what to go easy
+/// on (shared MoonHouses, or the Moon's sign without a birth time). Free readers see today in full; the other days are Pro. Android: WeekDays.
 struct WeekDaysView: View {
     let days: [WeeklyMoonPlan.Day]
     let events: [SkyAhead.Item]
@@ -542,21 +560,39 @@ struct WeekDaysView: View {
         let happening = events.filter { $0.on.description() == key }
         let moons = SkyAhead.shared.MOON_DAYS
         let moon = day.sign >= 0 && day.sign < moons.count ? moons[day.sign] : nil
+        let house = day.house.flatMap { MoonHouses.shared.day(house: Int32($0)) }
+        let place = day.house.map { "The Moon is in your \(SkyAhead.shared.ordinal(n: Int32($0))) house: \(SkyAhead.shared.HOUSE_THEMES[$0 - 1])." }
         return VStack(alignment: .leading, spacing: 10) {
-            if let house = day.house {
-                Text("Your \(SkyAhead.shared.ordinal(n: Int32(house))) house: \(SkyAhead.shared.HOUSE_THEMES[house - 1]).")
-                    .textStyle(.todayReading).foregroundStyle(.ink)
+            // One voice a day: the house when it is known, the Moon's sign only when it is not.
+            if let house {
+                Text(house.feels).textStyle(.ritual).foregroundStyle(.ink)
+                Text(house.shows).textStyle(.todayReading).foregroundStyle(.ink)
+            } else if let moon {
+                Text("The mood is \(moon.mood).").textStyle(.todayReading).foregroundStyle(.ink)
             }
-            Text("\(sky.phaseName), \(sky.illuminatedPercent)% lit.").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-            ForEach(Array(happening.enumerated()), id: \.offset) { _, item in
-                Text("Also that day: \(item.title).").textStyle(.todayBody).foregroundStyle(.inkSecondary)
+            VStack(alignment: .leading, spacing: 10) {
+                if let good = house?.goodFor ?? moon?.goodFor { line("Good for", good) }
+                if let easy = house?.goEasyOn ?? moon?.goEasyOn { line("Go easy on", easy) }
+                ForEach(Array(happening.enumerated()), id: \.offset) { _, item in line("Also", item.title) }
+                if let later = plan.laterSign(day, signAt: siderealMoonSign) {
+                    line("Later", "The Moon moves into \(SkyAhead.shared.SIGNS[later]), so tomorrow’s mood begins.")
+                }
             }
-            if let moon {
-                Text("A \(moon.mood) day. Good for \(moon.goodFor).").textStyle(.todayBody).foregroundStyle(.ink)
-                Text("Go easy on \(moon.goEasyOn).").textStyle(.todayBody).foregroundStyle(.inkSecondary)
-            }
+            .padding(.top, 2)
+            Text([place, "\(sky.phaseName), \(sky.illuminatedPercent)% lit."].compactMap { $0 }.joined(separator: " "))
+                .textStyle(.todayCaption).foregroundStyle(.inkSecondary).padding(.top, 4)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 8)
+    }
+
+    /// A short label and what it says, the same on every day of the week.
+    private func line(_ label: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(label).foregroundStyle(.gold).frame(width: 92, alignment: .leading)
+            Text(text.prefix(1).uppercased() + text.dropFirst()).foregroundStyle(.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .textStyle(.todayBody)
     }
 }

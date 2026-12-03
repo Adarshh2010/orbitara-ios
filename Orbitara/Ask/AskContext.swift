@@ -8,10 +8,12 @@ enum AskContext {
         let hasNatalChart: Bool
         let epochMs: Int64
         let siderealAscendant: Double?
+        /// Traditional meanings of their own placements; last, so a long context drops these first.
+        var meanings = ""
 
         func includingTransits() async -> String {
             let transits = await AskTransitContext.shared.lines(epochMs: epochMs, ascendant: siderealAscendant)
-            return String((text + "\n\n" + transits).prefix(12_000))
+            return String((text + "\n\n" + transits + (meanings.isEmpty ? "" : "\n\n" + meanings)).prefix(12_000))
         }
     }
 
@@ -33,6 +35,7 @@ enum AskContext {
         let time = normalizedTime?.split(separator: ":") ?? []
         var hasNatalChart = false
         var siderealAscendant: Double?
+        var natal: NatalChartData?
         if let year = Int32(profile.birthYear),
            let month = Int32(exactly: profile.birthMonth), let day = Int32(exactly: profile.birthDay),
            time.count == 2, let hour = Int(time[0]), let minute = Int(time[1]),
@@ -44,6 +47,7 @@ enum AskContext {
            let chart = Sky.shared.castNatal(year: year, month: month, day: day,
                                             time24: normalizedTime, zoneId: zone, latitude: lat, longitude: lon) {
             let western = Sky.shared.westernView(chart: chart, year: year, month: month, day: day)
+            natal = chart
             hasNatalChart = !western.planets.isEmpty
             siderealAscendant = chart.getPlanet(name: "Ascendant")?.longitude
             // Same facts as Android: Vedic degrees, nakshatras and lords, all 12 house signs and rulers,
@@ -80,7 +84,10 @@ enum AskContext {
             if let value = positions[name] { lines.append("\(name): \(value.doubleValue)") }
         }
         return Prepared(text: lines.joined(separator: "\n"), hasNatalChart: hasNatalChart, epochMs: epochMs,
-                        siderealAscendant: siderealAscendant)
+                        siderealAscendant: siderealAscendant,
+                        meanings: YourSkyBridge.shared.askFacts(birthDay: Int32(clamping: profile.birthDay), chart: natal,
+                            risingSign: siderealAscendant.map { SkyAheadBridge.shared.signOf(siderealLongitude: $0) } ?? -1,
+                            isoDate: DailyHoroscopeService.dateKey(now), zoneId: TimeZone.current.identifier))
     }
 }
 
