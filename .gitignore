@@ -23,3 +23,6 @@ Frameworks/*.xcframework
 
 # Local endpoints and keys
 Config/Secrets.xcconfig
+
+# Firebase iOS config (provide locally, do not commit)
+Orbitara/Resources/GoogleService-Info.plist
