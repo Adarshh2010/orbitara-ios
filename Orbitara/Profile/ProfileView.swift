@@ -59,8 +59,11 @@ struct ProfileView: View {
                 .listRowBackground(Color.card)
 
                 Section {
-                    ProfileMembershipCard(isPro: account.isPremium) {
-                        if account.isPremium { performMembershipAction(.manage) } else { showsPaywall = true }
+                    ProfileMembershipCard(isPro: account.isPremium, coupon: account.isPremium ? nil : CouponStore.shared.entry) {
+                        if account.isPremium { performMembershipAction(.manage) } else {
+                            CouponStore.shared.noteTap(CouponStore.shared.entry, source: "profile")
+                            showsPaywall = true
+                        }
                     }
                     .disabled(membershipOperation != nil)
                 }

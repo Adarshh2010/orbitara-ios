@@ -24,6 +24,8 @@ final class AppRouter {
     var dailyLoopStory: DailyLoopContent.Destination?
     var dailyLoopReadID: String?
     var inviteRequested = false
+    /// Pro was asked for from outside a page (the NEW15 note): the tab view opens it.
+    var proRequested = false
     /// A question for a new Journal page ("Write about it"); the Journal takes it and clears it.
     var journalPrompt: String?
     private(set) var savedReadingsRequest: ProfileSessionLease?
@@ -56,6 +58,7 @@ final class AppRouter {
         case .week: explorePage = "week"; tab = .explore
         case .skyAhead: explorePage = "skyAhead"; tab = .explore
         case .moonRitual: explorePage = "moonRitual"; tab = .explore
+        case .pro: proRequested = true
         case .sky: explorePage = "sky"; tab = .explore
         case .skyEvents: explorePage = "events"; tab = .explore
         case .skyEvent(let id): skyEventID = id; tab = .explore
@@ -138,7 +141,7 @@ final class AppRouter {
     private func clearPendingNavigation() {
         cancelAutomaticSend()
         homeSection = nil; wellnessPage = nil; explorePage = nil
-        skyEventID = nil; birthChartPoint = nil; inviteRequested = false
+        skyEventID = nil; birthChartPoint = nil; inviteRequested = false; proRequested = false
         dailyLoopStory = nil
         dailyLoopReadID = nil
         savedReadingsRequest = nil

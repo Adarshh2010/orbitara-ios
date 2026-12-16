@@ -71,6 +71,10 @@ struct MainTabView: View {
         .task(id: ChartProfileKey(profile: profile)) {
             _ = await ChartSnapshotBridge.prepare(ChartBirthInput(profile))
         }
+        .sheet(isPresented: Binding(get: { router.proRequested && !AccountPresentation.shared.isPremium },
+                                    set: { if !$0 { router.proRequested = false } })) {
+            PaywallView(reason: .general)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
     }

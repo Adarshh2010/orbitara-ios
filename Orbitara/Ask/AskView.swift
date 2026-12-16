@@ -403,12 +403,30 @@ struct AskView: View {
                 SecondaryPill(title: "Log In") { showsLogin = true }
                     .padding(.top, 16)
             case .allowance, .dailyCap:
+                // A reader's coupon (NEW15 with its clock, or COMEBACK10) rides on the out-of-questions
+                // and Pro cards; the reader applies it on the Pro page (Android: SystemNoticeCard).
+                let coupon = notice.kind == .allowance && !model.canContinueAfterFunding ? CouponStore.shared.entry : nil
+                let source = notice.funding == .question ? "ask_out_of_credits" : "ask_premium_required"
+                if let coupon {
+                    Button {
+                        CouponStore.shared.noteTap(coupon, source: source)
+                        paywall = notice.funding == .question ? .questions : model.category == "Intimacy" ? .intimacy : .deepReading
+                    } label: {
+                        EntryCouponLines(coupon: coupon, lineStyle: .todayCaption.size(14, lineHeight: 19).weight(.semibold), lineColor: .gold)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens Orbitara Pro")
+                    .padding(.top, 12)
+                }
                 if model.canContinueAfterFunding {
                     PrimaryPill("Continue saved question", action: model.retry).padding(.top, 16)
                 } else if notice.funding == .question {
                     PrimaryPill("View question options") { showsQuestions = true }.padding(.top, 16)
                 } else {
                     PrimaryPill("See what's included") {
+                        CouponStore.shared.noteTap(coupon, source: source)
                         paywall = model.category == "Intimacy" ? .intimacy : .deepReading
                     }
                     .padding(.top, 16)

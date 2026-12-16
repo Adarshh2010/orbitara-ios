@@ -18,6 +18,7 @@ struct GoFurtherRow: View {
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var plate: CGFloat = 124
     @State private var showsPro = false
+    @State private var coupons = CouponStore.shared
 
     private struct Place: Identifiable {
         let title: String
@@ -67,18 +68,30 @@ struct GoFurtherRow: View {
             if !isPro {
                 VStack(spacing: 0) {
                     Hairline()
-                    Button { showsPro = true } label: {
+                    // In a new reader's first 48 hours, where the store offers NEW15, the row carries it
+                    // and its live clock; for a reader whose Pro ended, COMEBACK10. A tap only opens
+                    // Pro: the reader applies the coupon themself (Android: TodayProRow).
+                    let coupon = coupons.entry
+                    Button {
+                        coupons.noteTap(coupon, source: "today")
+                        showsPro = true
+                    } label: {
                         HStack {
-                            Text("Orbitara Pro").textStyle(.editorialTitle.size(21, lineHeight: 26)).foregroundStyle(.gold)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Orbitara Pro").textStyle(.editorialTitle.size(21, lineHeight: 26)).foregroundStyle(.gold)
+                                if let coupon { EntryCouponLines(coupon: coupon) }
+                            }
                             Spacer()
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.gold)
                                 .accessibilityHidden(true)
                         }
+                        .padding(.vertical, 12)
                         .frame(minHeight: 56)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Orbitara Pro. Ten questions a day, Deep Readings and your full chart")
+                    .accessibilityElement(children: coupon == nil ? .ignore : .combine)
+                    .accessibilityLabel(coupon == nil ? "Orbitara Pro. Ten questions a day, Deep Readings and your full chart" : "Orbitara Pro")
                     Hairline()
                 }
                 .padding(.top, 2)

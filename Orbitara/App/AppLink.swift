@@ -4,7 +4,7 @@ import Foundation
 nonisolated enum AppLink: Equatable, Sendable {
     case home, moon, ask(String?), journal, explore, profile, orba, sound
     case tarot, palm, compatibility, year2027, birthChart, numerology
-    case week, skyAhead, moonRitual
+    case week, skyAhead, moonRitual, pro
     case invite(String?)
     case sky, skyEvents, skyEvent(String), read(String), bigThree(String), chartStudio
 
@@ -39,6 +39,8 @@ nonisolated enum AppLink: Equatable, Sendable {
         case "week", "your-week": return .week
         case "sky-ahead", "transits": return .skyAhead
         case "moon-ritual", "ritual": return .moonRitual
+        // Opens Pro with nothing applied (the coupon note links here).
+        case "pro", "premium": return .pro
         case "sky", "celestial":
             guard let id = fields.first(where: { $0.name == "event" }) else { return host == "sky" ? .sky : .skyEvents }
             guard let value = id.value, validID(value) else { return nil }
