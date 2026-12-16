@@ -54,6 +54,9 @@ struct OrbitaraApp: App {
                     AskedMemory.shared.activate(key)
                     ReadingRecordStore.shared.reset(for: key)
                     if key != "local" { await PurchaseService.shared.bind(uid: key) }
+                    // Plans and the coupons the store offers this account load with it, as on
+                    // Android, so Today, Ask and Profile can name a coupon before Pro is opened.
+                    if AuthService.shared.isSignedIn, key == AuthService.shared.accountKey { await PurchaseService.shared.loadPackages() }
                 }
                 .task(id: scenePhase == .active && profiles.profile != nil ? profiles.lease : nil) {
                     guard scenePhase == .active, profiles.profile != nil else { return }

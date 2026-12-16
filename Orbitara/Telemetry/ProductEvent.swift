@@ -130,6 +130,21 @@ nonisolated struct ProductEvent: Equatable, Sendable {
     static func restored(succeeded: Bool, entitlements: Int) -> Self {
         Self("restore_purchases", ["succeeded": .flag(succeeded), "entitlements_found": .integer(max(0, min(10, entitlements)))], ops: OpsEvent(.restorePurchases))
     }
+    /// Coupon events, named as on Android (AnalyticsManager.logOffer): offer_shown, offer_applied,
+    /// offer_purchase and offer_entry_tapped, with the coupon's own catalogue values only.
+    enum OfferEvent: String, CaseIterable { case offerShown = "offer_shown", offerApplied = "offer_applied", offerPurchase = "offer_purchase", offerEntryTapped = "offer_entry_tapped" }
+    static let offerSources: Set<String> = ["today", "ask_out_of_credits", "ask_premium_required", "profile"]
+    /// The coupon catalogue's own values (Coupons.catalogue), so nothing else reaches reporting.
+    static let offerIds: Set<String> = ["annual-15off", "annual-10off", "annual-5off", "monthly-10off"]
+    static let offerCodes: Set<String> = ["NEW15", "FIRST10", "COMEBACK10", "MONTH10", "ORB5"]
+    static func offer(_ kind: OfferEvent, offerId: String, productId: String, code: String, source: String? = nil) -> Self {
+        var fields: [String: TelemetryValue] = [:]
+        if offerIds.contains(offerId) { fields["offer_id"] = .text(offerId) }
+        if safeProduct(productId) { fields["product_id"] = .text(productId) }
+        if offerCodes.contains(code) { fields["coupon_code"] = .text(code) }
+        if let source, offerSources.contains(source) { fields["source"] = .text(source) }
+        return Self(kind.rawValue, fields)
+    }
     static func backend(_ endpoint: TelemetryEndpoint, status: Int, milliseconds: Int) -> Self {
         Self("backend_api_call", ["endpoint": .text(endpoint.rawValue), "status_code": .integer(max(-1, min(599, status))), "duration_ms": .integer(max(0, min(600000, milliseconds)))])
     }

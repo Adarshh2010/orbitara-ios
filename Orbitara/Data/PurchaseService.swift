@@ -203,10 +203,14 @@ final class PurchaseService {
     }
 
     /// Products bought from an offering go through the offering, so RevenueCat can attribute them.
-    private func buy(_ package: Package) async throws -> PurchaseResultData {
+    /// With a coupon, the purchase is made on its signed App Store promotional offer, so the store
+    /// charges the price the page showed.
+    private func buy(_ package: Package, offer: PromotionalOffer? = nil) async throws -> PurchaseResultData {
         if package.presentedOfferingContext.offeringIdentifier == Self.storeOffering {
+            if let offer { return try await Purchases.shared.purchase(product: package.storeProduct, promotionalOffer: offer) }
             return try await Purchases.shared.purchase(product: package.storeProduct)
         }
+        if let offer { return try await Purchases.shared.purchase(package: package, promotionalOffer: offer) }
         return try await Purchases.shared.purchase(package: package)
     }
 
@@ -320,6 +324,7 @@ final class PurchaseService {
         proEntitled = false
         storeProRecorded = false
         natalEntitled = false
+        CouponStore.shared.clear()
         guard isConfigured, hadBoundUser else { return }
         _ = try? await Purchases.shared.logOut()
     }
@@ -389,6 +394,9 @@ final class PurchaseService {
             annualTrialEligible = false
         }
         loadFailed = packages.isEmpty
+        // Which coupons the store offers this account, from the same plans (Android: on product load).
+        await CouponStore.shared.refresh(annual: packages.first { $0.packageType == .annual }?.storeProduct,
+                                         monthly: packages.first { $0.packageType == .monthly }?.storeProduct)
     }
 
     /// Recovery is durable before StoreKit opens, and stays pending until server delivery.
@@ -492,7 +500,7 @@ final class PurchaseService {
             purchaseConfirmed: result["questionPurchaseConfirmed"] as? Bool)
     }
 
-    func purchase(_ package: Package, expected session: ProfileSessionLease, fromAsk: Bool = false) async -> Outcome {
+    func purchase(_ package: Package, expected session: ProfileSessionLease, fromAsk: Bool = false, coupon: Coupons.Coupon? = nil) async -> Outcome {
         guard !AdminPreviewStore.shared.isActive else { return .failure("Turn off local preview mode before making a purchase.") }
         guard isConfigured else { return .failure("The store is unavailable. Please reopen Orbitara and try again.") }
         guard ProfileStore.shared.isCurrent(session), AuthService.shared.isSignedIn else {
@@ -509,14 +517,25 @@ final class PurchaseService {
         }
         guard !needsProActivation else { return .failure(Self.proActivationMessage) }
         guard !AccountState.shared.isPremium else { return .failure("Orbitara Pro is already active on your account.") }
+        // A coupon is signed fresh at the tap. If the store will not sign it, nothing is charged.
+        var offer: PromotionalOffer?
+        if let coupon {
+            guard package.storeProduct.productIdentifier == coupon.productId,
+                  let discount = package.storeProduct.discounts.first(where: { Coupons.sameOffer($0.offerIdentifier, coupon.offerId) }),
+                  let signed = try? await Purchases.shared.promotionalOffer(forProductDiscount: discount, product: package.storeProduct)
+            else { return .failure("\(coupon.code) isn't available on your account right now. Remove it to continue at the full price.") }
+            guard ProfileStore.shared.isCurrent(session), uid == AuthService.shared.accountKey else { return .cancelled }
+            offer = signed
+        }
         do {
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: false, owner: uid)
-            let result = try await buy(package)
+            let result = try await buy(package, offer: offer)
             if result.userCancelled { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             guard ProfileStore.shared.isCurrent(session), boundUser == uid, Purchases.shared.appUserID == uid else {
                 return .failure("Your account changed. Sign back in to check your purchase.")
             }
             Telemetry.checkout(package.storeProduct, surface: .subscription, completed: true, owner: uid)
+            if let coupon, offer != nil { CouponStore.shared.log(.offerPurchase, coupon) }
             var askStart: ProductEvent.AskProStart?
             if fromAsk {
                 let product = package.storeProduct
@@ -537,6 +556,9 @@ final class PurchaseService {
             if let rc = error as? RevenueCat.ErrorCode, rc == .purchaseCancelledError { Telemetry.shared.record(.purchaseFailed(.subscription, reason: .cancelled), owner: uid); return .cancelled }
             Telemetry.shared.record(.purchaseFailed(.subscription, reason: .store), owner: uid)
             Telemetry.shared.report(.purchase, .store, owner: uid)
+            if let coupon, let rc = error as? RevenueCat.ErrorCode, rc == .ineligibleError || rc == .invalidPromotionalOfferError {
+                return .failure("The App Store didn't accept \(coupon.code) for this Apple Account. Remove it to continue at the full price.")
+            }
             return .failure("Couldn't confirm the purchase. Check your subscription in Settings or use Restore before trying again.")
         }
     }
@@ -611,6 +633,7 @@ final class PurchaseService {
         proEntitled = Self.proEntitlements.contains { active[$0] != nil } || active.values.contains { $0.expirationDate != nil }
         storeProRecorded = proEntitled || info.activeSubscriptions.contains { Self.planProducts[$0] != nil }
         natalEntitled = Self.natalEntitlements.contains { active[$0] != nil }
+        if hasCurrentAccount { CouponStore.shared.noteProHistory(info) }
     }
 }
 
