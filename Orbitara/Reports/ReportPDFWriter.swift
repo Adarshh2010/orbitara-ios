@@ -61,7 +61,7 @@ nonisolated enum ReportPDFWriter {
             context.move(to: CGPoint(x: 52, y: 46))
             context.addLine(to: CGPoint(x: bounds.width - 52, y: 46))
             context.strokePath()
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "ORBITARA  ·  " + document.reportKind.title.uppercased(), attributes: attributes(style.caption, style.muted)))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "ORBITARA     " + document.reportKind.title.uppercased(), attributes: attributes(style.caption, style.muted)))
             context.textMatrix = .identity
             context.textPosition = CGPoint(x: 52, y: 30)
             CTLineDraw(line, context)

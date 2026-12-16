@@ -199,7 +199,7 @@ struct QuestionStoreView: View {
                     enabled: !working && !store.checkoutInProgress && !store.loadingPackages && selectedPackage != nil) {
                         if let selected { buy(selected) }
                     }
-                Text("Charged once. Questions are added after payment is confirmed.")
+                Text((selectedPackage.map { "\($0.storeProduct.localizedPriceString), paid once. " } ?? "Charged once. ") + "Questions are added after payment is confirmed.")
                     .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -230,7 +230,9 @@ struct QuestionStoreView: View {
     private var selectedPackage: Package? { selected.flatMap { store.questionPackages[$0.rawValue] } }
     private var buyTitle: String {
         guard let selected, let package = selectedPackage else { return "Choose a question pack" }
-        return "Buy \(selected.questions) questions · \(package.storeProduct.localizedPriceString)"
+        // The action only; each pack's price is on its own row and in full below the button.
+        _ = package
+        return "Get \(selected.questions) questions"
     }
     private func selectAvailablePack() {
         if selectedPackage == nil { selected = QuestionPack.allCases.first { store.questionPackages[$0.rawValue] != nil } }

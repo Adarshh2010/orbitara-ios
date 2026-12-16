@@ -109,8 +109,8 @@ struct TrialPromoView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let firstName { Eyebrow("For \(firstName)").padding(.bottom, 10) }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Start your \(terms.days)-day").foregroundStyle(.ink)
-                        Text("free trial.").italic().foregroundStyle(.gold)
+                        Text("Your first \(terms.days) days").foregroundStyle(.ink)
+                        Text("are free.").italic().foregroundStyle(.gold)
                     }
                     .textStyle(Self.headlineStyle)
                     .fixedSize(horizontal: false, vertical: true)

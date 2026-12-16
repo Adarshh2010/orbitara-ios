@@ -71,9 +71,9 @@ struct ReaderVoices: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "Sana, 27 · United Kingdom": the name and description exactly as the reviewer agreed.
+    /// "Sana, 27, United Kingdom": the name and description as the reviewer agreed, commas for dots.
     static func byline(_ review: VerifiedReview) -> String {
-        [review.author, review.about].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        [review.author, review.about.replacingOccurrences(of: " · ", with: ", ")].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

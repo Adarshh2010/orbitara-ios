@@ -55,7 +55,7 @@ struct PreparedPersonalReport: PreparedReport {
         }
         guard let payload = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let key = ReportArchive.key(facts: payload, kind: kind) else { return nil }
-        let label = input.date + (profile.birthPlace.isEmpty ? "" : " · " + profile.birthPlace)
+        let label = input.date + (profile.birthPlace.isEmpty ? "" : ", " + profile.birthPlace)
         let fullJSON: String
         switch facts {
         case .natal(let f): fullJSON = ReportContent.shared.natalDocument(facts: f, proseJson: nil, birthLabel: label)

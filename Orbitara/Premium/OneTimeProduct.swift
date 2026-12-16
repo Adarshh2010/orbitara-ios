@@ -25,5 +25,23 @@ nonisolated enum OneTimeProduct: String, CaseIterable, Identifiable, Codable, Se
         }
     }
 
+    /// The buy button names only the action (Android 83838a94); the price sits in full above it.
+    var buyTitle: String {
+        switch self {
+        case .compatibilityReport: "Get this match"
+        case .partnerChange: "Get one more change"
+        case .natalChart: "Get my birth chart"
+        case .year2027: "Get your 2027"
+        }
+    }
+    /// What follows "₹449, paid once." beside the button.
+    var priceDetail: String? {
+        switch self {
+        case .natalChart: "Your whole chart, yours to keep."
+        case .year2027, .compatibilityReport: "Yours to keep."
+        case .partnerChange: nil
+        }
+    }
+
     var isConsumable: Bool { self == .compatibilityReport || self == .partnerChange }
 }

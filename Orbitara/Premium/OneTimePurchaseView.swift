@@ -18,7 +18,6 @@ struct OneTimePurchaseView: View {
                 Section {
                     Text(product.title).textStyle(.heroHeadline)
                     Text(product.detail).textStyle(.todayBody).foregroundStyle(.inkSecondary)
-                    Text("One-time purchase. No subscription.").textStyle(.todayCaption)
                     if product == .partnerChange, let next = YourPersonStore.shared.nextFreeChangeAt {
                         Text("Or wait for a free change on \(next.formatted(.dateTime.day().month(.wide))).")
                             .textStyle(.todayCaption).foregroundStyle(.inkSecondary)
@@ -37,9 +36,11 @@ struct OneTimePurchaseView: View {
                             if let url = URL(string: "mailto:support@myorbitara.app") { openURL(url) }
                         }
                     } else if let package = store.productPackages[product.rawValue] {
-                        Button("Buy · \(package.storeProduct.localizedPriceString)") { buy() }
+                        // The price in full beside the button, which names only the action.
+                        OneTimePriceLine(price: package.storeProduct.localizedPriceString, detail: product.priceDetail)
+                        Button(product.buyTitle) { buy() }
                             .frame(minHeight: 44).disabled(working || store.checkoutInProgress)
-                            .accessibilityLabel("Buy \(product.title) for \(package.storeProduct.localizedPriceString). One-time purchase.")
+                            .accessibilityHint("\(package.storeProduct.localizedPriceString), paid once.")
                     } else if store.loadingPackages {
                         ProgressView("Loading price…")
                     } else {
@@ -115,6 +116,25 @@ struct OneTimePurchaseView: View {
             guard uid == AuthService.shared.accountKey else { return }
             delivered = ready
             message = ready ? nil : "We couldn’t confirm this report purchase. Check that you’re using the same Apple Account and Orbitara account, then try again when you’re online."
+        }
+    }
+}
+
+/// The price of a one-time purchase, beside its button (Android: OneTimePriceLine): "₹449, paid
+/// once." in ink, then what it buys. The button names only the action.
+struct OneTimePriceLine: View {
+    let price: String?
+    let detail: String?
+
+    var body: some View {
+        if price != nil || !(detail ?? "").isEmpty {
+            (Text(price ?? "").fontWeight(.semibold).foregroundColor(Color.ink)
+                + Text(price == nil ? "" : ", paid once." + ((detail ?? "").isEmpty ? "" : " "))
+                + Text(detail ?? ""))
+                .textStyle(.todayCaption.size(13, lineHeight: 18))
+                .monospacedDigit()
+                .foregroundStyle(.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
